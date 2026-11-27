@@ -270,7 +270,12 @@ pub(super) fn grey_to_mirrored_bgr_mat(
     for (y, dst_row) in dst.chunks_exact_mut(dst_row_bytes).enumerate() {
         let row_start = y * bytesperline;
         let src_row = &src[row_start..row_start + width];
-        for (dst_pixel, &v) in dst_row.chunks_exact_mut(3).zip(src_row.iter().rev()) {
+        for (dst_pixel, &v) in dst_row
+            .as_chunks_mut::<3>()
+            .0
+            .iter_mut()
+            .zip(src_row.iter().rev())
+        {
             dst_pixel[0] = v;
             dst_pixel[1] = v;
             dst_pixel[2] = v;
