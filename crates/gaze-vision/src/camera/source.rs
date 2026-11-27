@@ -1,4 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Gundu Labs
+// SPDX-FileCopyrightText: 2026 Hamza Gouda
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use std::os::fd::AsRawFd;
@@ -156,6 +157,12 @@ pub fn resolve_node_for(source: &str, want_color: bool) -> Option<String> {
 
     let target = target.trim_matches(|c| c == '"' || c == '\'');
 
+    // Fast path: resolve udev /dev/v4l/by-path directly without spawning GstDeviceMonitor
+    // (which probes libcamera and blocks ~230ms per unlock).
+    if let Some(node) = node_from_pipewire_target(target, want_color) {
+        return Some(node);
+    }
+
     gstreamer::init().ok()?;
     let monitor = gstreamer::DeviceMonitor::new();
     let caps = gstreamer::Caps::builder("video/x-raw").build();
@@ -175,9 +182,7 @@ pub fn resolve_node_for(source: &str, want_color: bool) -> Option<String> {
         }
     }
 
-    // Without a PipeWire session the target names no device the monitor saw, but udev still
-    // links the node it was named after.
-    node_from_pipewire_target(target, want_color)
+    None
 }
 
 /// A GStreamer source element, or a request to resolve a USB VID:PID to a
@@ -578,6 +583,8 @@ pub(super) fn libcamera_fallback_applies(
 
 pub(super) const VIDIOC_QUERYCAP: libc::c_ulong = 0x8068_5600;
 
+pub(super) const V4L2_CAP_VIDEO_CAPTURE: u32 = 0x0000_0001;
+
 pub(super) const V4L2_CAP_IO_MC: u32 = 0x2000_0000;
 
 pub(super) const V4L2_CAP_DEVICE_CAPS: u32 = 0x8000_0000;
@@ -601,16 +608,14 @@ pub(super) fn effective_device_caps(capabilities: u32, device_caps: u32) -> u32 
     }
 }
 
-pub(super) fn node_requires_media_controller(node: &str) -> bool {
+pub(super) fn query_v4l2_device_caps(node: &str) -> Option<u32> {
     use std::os::unix::fs::OpenOptionsExt;
 
-    let Ok(file) = std::fs::OpenOptions::new()
+    let file = std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NONBLOCK)
         .open(node)
-    else {
-        return false;
-    };
+        .ok()?;
     let mut cap = V4l2Capability {
         _driver: [0; 16],
         _card: [0; 32],
@@ -623,11 +628,19 @@ pub(super) fn node_requires_media_controller(node: &str) -> bool {
     let ret = unsafe {
         libc::ioctl(
             file.as_raw_fd(),
-            VIDIOC_QUERYCAP,
+            VIDIOC_QUERYCAP as libc::Ioctl,
             &mut cap as *mut V4l2Capability,
         )
     };
-    ret == 0 && effective_device_caps(cap.capabilities, cap.device_caps) & V4L2_CAP_IO_MC != 0
+    (ret == 0).then(|| effective_device_caps(cap.capabilities, cap.device_caps))
+}
+
+pub(super) fn node_supports_video_capture(node: &str) -> bool {
+    query_v4l2_device_caps(node).is_some_and(|caps| caps & V4L2_CAP_VIDEO_CAPTURE != 0)
+}
+
+pub(super) fn node_requires_media_controller(node: &str) -> bool {
+    query_v4l2_device_caps(node).is_some_and(|caps| caps & V4L2_CAP_IO_MC != 0)
 }
 
 pub(super) fn libcamera_color_source() -> Option<String> {
@@ -862,18 +875,42 @@ pub fn camera_disconnected(source: &str, want_color: bool, allow_nonphysical: bo
     names_device && resolve_privileged_node(source, want_color, allow_nonphysical).is_none()
 }
 
+pub(super) fn select_capture_nodes(
+    nodes: &[String],
+    mut is_capture: impl FnMut(&str) -> bool,
+) -> Vec<String> {
+    nodes
+        .iter()
+        .filter(|node| is_capture(node))
+        .cloned()
+        .collect()
+}
+
 /// Resolves a pinned PipeWire target to its V4L2 node. A device may link several nodes, including
-/// non-capture nodes such as metadata; negotiated caps distinguish the usable camera node.
+/// non-capture nodes such as metadata; VIDIOC_QUERYCAP filters capture nodes directly before
+/// falling back to negotiated GStreamer caps if multiple capture nodes share one interface.
 pub(super) fn node_from_pipewire_target(target: &str, want_color: bool) -> Option<String> {
     let nodes = pipewire_target_nodes(target)?;
+    if nodes.is_empty() {
+        return None;
+    }
     if let [only] = nodes.as_slice() {
         return Some(only.clone());
     }
+    let capture_nodes = select_capture_nodes(&nodes, node_supports_video_capture);
+    if let [only] = capture_nodes.as_slice() {
+        return Some(only.clone());
+    }
+    let candidates = if capture_nodes.is_empty() {
+        &nodes
+    } else {
+        &capture_nodes
+    };
     let capturable = v4l2_nodes_with_color(want_color);
-    nodes
+    candidates
         .iter()
         .find(|node| capturable.contains(node))
-        .or_else(|| nodes.first())
+        .or_else(|| candidates.first())
         .cloned()
 }
 
@@ -1730,5 +1767,19 @@ mod tests {
         ])));
         assert!(!acl_xattr_grants_named_write(&[2, 0, 0, 0]));
         assert!(!acl_xattr_grants_named_write(&[2, 0, 0]));
+    }
+
+    #[test]
+    fn select_capture_nodes_drops_metadata_siblings() {
+        let siblings = vec!["/dev/video2".to_string(), "/dev/video3".to_string()];
+        let selected = select_capture_nodes(&siblings, |node| node == "/dev/video2");
+        assert_eq!(selected, vec!["/dev/video2".to_string()]);
+    }
+
+    #[test]
+    fn v4l2_video_capture_cap_bit_matches_kernel_uapi() {
+        assert_eq!(V4L2_CAP_VIDEO_CAPTURE, 0x0000_0001);
+        assert_eq!(V4L2_CAP_IO_MC, 0x2000_0000);
+        assert_eq!(V4L2_CAP_DEVICE_CAPS, 0x8000_0000);
     }
 }
