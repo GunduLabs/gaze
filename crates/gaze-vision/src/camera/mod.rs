@@ -12,6 +12,7 @@ use tracing::{error, info, warn};
 
 mod enumerate;
 mod source;
+mod v4l2;
 
 pub use enumerate::*;
 pub use source::*;
@@ -59,7 +60,7 @@ const PRIVILEGED_BUSY_ATTEMPTS: u32 = 3;
 const PRIVILEGED_BUSY_RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(250);
 const PIPELINE_STOP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
 
-enum FramePoll {
+pub(super) enum FramePoll {
     Frame(Mat),
     Timeout,
     Ended,
@@ -204,17 +205,26 @@ struct V4l2Retry {
     frame_size: Option<(u32, u32)>,
 }
 
-pub struct Camera {
+struct GStreamerCamera {
     pipeline: gstreamer::Pipeline,
     appsink: gstreamer_app::AppSink,
     /// Keeps the socket open while the pipeline can use it. GStreamer caches its `pw_core` by
     /// fd number, so recycling the number early could hand a later capture this one's core.
     _pipewire: Option<PipeWireSession>,
-    /// Records why the stream ended and when the pipeline reported it. Without this detail, a
-    /// stopped frame loop could look like an attempt that simply never detected a face.
-    stream_error: Option<String>,
     fps: Mutex<Option<f64>>,
     v4l2_retry: Option<V4l2Retry>,
+}
+
+enum CameraBackend {
+    GStreamer(GStreamerCamera),
+    V4l2Ir(v4l2::V4l2IrCamera),
+}
+
+pub struct Camera {
+    backend: CameraBackend,
+    /// Records why the stream ended and when the pipeline or V4L2 device reported it. Without
+    /// this detail, a stopped frame loop could look like an attempt that never detected a face.
+    stream_error: Option<String>,
 }
 
 fn stop_pipeline(pipeline: &gstreamer::Pipeline) {
@@ -239,7 +249,7 @@ fn stop_pipeline(pipeline: &gstreamer::Pipeline) {
     }
 }
 
-impl Drop for Camera {
+impl Drop for GStreamerCamera {
     fn drop(&mut self) {
         let pipeline = self.pipeline.clone();
         let (done_tx, done_rx) = std::sync::mpsc::channel();
@@ -489,6 +499,33 @@ impl Camera {
             return Self::open_libcamera_fallback(camera_source, want_color, None, err);
         }
         let force_ir_yuy2 = node_requires_forced_ir_yuy2(&node, want_color);
+        if !want_color && !force_ir_yuy2 {
+            match retry_while_busy(&node, PRIVILEGED_BUSY_RETRY_DELAY, || {
+                v4l2::V4l2IrCamera::open(&node, frame_size)
+            }) {
+                Ok(cam) => {
+                    info!(
+                        node = %node,
+                        width = cam.width(),
+                        height = cam.height(),
+                        fps = cam.fps(),
+                        "Opened direct V4L2 IR camera"
+                    );
+                    return Ok(Self {
+                        backend: CameraBackend::V4l2Ir(cam),
+                        stream_error: None,
+                    });
+                }
+                Err(err) if device_is_busy(&format!("{err:#}")) => return Err(err),
+                Err(err) => {
+                    info!(
+                        node = %node,
+                        reason = %err,
+                        "Direct V4L2 IR capture unavailable; falling back to GStreamer"
+                    );
+                }
+            }
+        }
         let src_element = format!("v4l2src device={node}");
         Self::open_with_frame_size_fallback(camera_source, frame_size, |size| {
             retry_while_busy(&node, PRIVILEGED_BUSY_RETRY_DELAY, || {
@@ -612,8 +649,10 @@ impl Camera {
         let fallback = v4l2_fallback_for(&src_element);
         match Self::open_with_frame_size_fallback(camera_source, frame_size, open) {
             Ok(mut camera) => {
-                if fallback != V4l2Fallback::None {
-                    camera.v4l2_retry = Some(V4l2Retry {
+                if fallback != V4l2Fallback::None
+                    && let CameraBackend::GStreamer(gst) = &mut camera.backend
+                {
+                    gst.v4l2_retry = Some(V4l2Retry {
                         fallback,
                         camera_source: camera_source.to_string(),
                         want_color,
@@ -728,15 +767,98 @@ impl Camera {
         Self::start_pipeline(&pipeline, camera_source)?;
 
         Ok(Self {
-            pipeline,
-            appsink,
-            _pipewire: pipewire,
+            backend: CameraBackend::GStreamer(GStreamerCamera {
+                pipeline,
+                appsink,
+                _pipewire: pipewire,
+                fps: Mutex::new(None),
+                v4l2_retry: None,
+            }),
             stream_error: None,
-            fps: Mutex::new(None),
-            v4l2_retry: None,
         })
     }
 
+    fn poll_frame(&mut self, timeout_ms: i32) -> FramePoll {
+        match &mut self.backend {
+            CameraBackend::GStreamer(gst) => gst.poll_frame(
+                gstreamer::ClockTime::from_mseconds(timeout_ms.max(0) as u64),
+                &mut self.stream_error,
+            ),
+            CameraBackend::V4l2Ir(v4l2) => v4l2.poll_frame(timeout_ms, &mut self.stream_error),
+        }
+    }
+
+    pub fn take_stream_error(&mut self) -> Option<String> {
+        self.stream_error.take()
+    }
+
+    pub fn fall_back_to_v4l2(&mut self) -> Option<String> {
+        let CameraBackend::GStreamer(gst) = &mut self.backend else {
+            return None;
+        };
+        let retry = gst.v4l2_retry.take()?;
+        let node = match &retry.fallback {
+            V4l2Fallback::AnyDevice => first_v4l2_node(retry.want_color),
+            V4l2Fallback::SameNode(target) => node_from_pipewire_target(target, retry.want_color),
+            V4l2Fallback::None => None,
+        }?;
+
+        if let Err(err) = gst.pipeline.set_state(gstreamer::State::Null) {
+            warn!("Failed to stop the PipeWire pipeline before the V4L2 retry: {err}");
+            return None;
+        }
+        let _ = gst
+            .pipeline
+            .state(Some(gstreamer::ClockTime::from_seconds(2)));
+        gst._pipewire = None;
+
+        let force_ir_yuy2 = node_requires_forced_ir_yuy2(&node, retry.want_color);
+        let src_element = format!("v4l2src device={node}");
+        match Self::open_with_frame_size_fallback(&retry.camera_source, retry.frame_size, |size| {
+            Self::open_source_element(
+                &src_element,
+                &retry.camera_source,
+                force_ir_yuy2,
+                None,
+                size,
+            )
+        }) {
+            Ok(camera) => {
+                info!("Retrying the dark PipeWire stream on V4L2 camera node {node}");
+                *self = camera;
+                Some(node)
+            }
+            Err(err) => {
+                warn!("V4L2 retry for {} failed: {err:#}", retry.camera_source);
+                self.stream_error = Some(format!(
+                    "The camera streamed only dark frames and its V4L2 node could not be opened: {err}"
+                ));
+                None
+            }
+        }
+    }
+
+    pub fn fps(&self) -> f64 {
+        match &self.backend {
+            CameraBackend::GStreamer(gst) => gst.fps(),
+            CameraBackend::V4l2Ir(v4l2) => v4l2.fps(),
+        }
+    }
+
+    pub fn next_interruptible(&mut self, stop: &AtomicBool) -> Option<Mat> {
+        while !stop.load(Ordering::Relaxed) {
+            match self.poll_frame(INTERRUPTIBLE_POLL_TIMEOUT_MS as i32) {
+                FramePoll::Frame(frame) => return Some(frame),
+                FramePoll::Timeout => {}
+                FramePoll::Ended => return None,
+            }
+        }
+
+        None
+    }
+}
+
+impl GStreamerCamera {
     fn sample_to_mat(&self, sample: &gstreamer::Sample) -> anyhow::Result<Mat> {
         let buffer = sample
             .buffer()
@@ -758,7 +880,11 @@ impl Camera {
         mirrored_bgr_frame(buffer, &video_info)
     }
 
-    fn poll_frame(&mut self, timeout: gstreamer::ClockTime) -> FramePoll {
+    fn poll_frame(
+        &mut self,
+        timeout: gstreamer::ClockTime,
+        stream_error: &mut Option<String>,
+    ) -> FramePoll {
         if let Some(sample) = self.appsink.try_pull_sample(timeout) {
             return match self.sample_to_mat(&sample) {
                 Ok(mat) => FramePoll::Frame(mat),
@@ -791,7 +917,7 @@ impl Camera {
                         }
                         let detail =
                             format!("{}: {}", err.error(), err.debug().unwrap_or_default());
-                        self.stream_error = Some(if device_is_busy(&detail) {
+                        *stream_error = Some(if device_is_busy(&detail) {
                             format!("The camera is already in use by another program: {detail}")
                         } else {
                             detail
@@ -819,54 +945,7 @@ impl Camera {
         FramePoll::Timeout
     }
 
-    pub fn take_stream_error(&mut self) -> Option<String> {
-        self.stream_error.take()
-    }
-
-    pub fn fall_back_to_v4l2(&mut self) -> Option<String> {
-        let retry = self.v4l2_retry.take()?;
-        let node = match &retry.fallback {
-            V4l2Fallback::AnyDevice => first_v4l2_node(retry.want_color),
-            V4l2Fallback::SameNode(target) => node_from_pipewire_target(target, retry.want_color),
-            V4l2Fallback::None => None,
-        }?;
-
-        if let Err(err) = self.pipeline.set_state(gstreamer::State::Null) {
-            warn!("Failed to stop the PipeWire pipeline before the V4L2 retry: {err}");
-            return None;
-        }
-        let _ = self
-            .pipeline
-            .state(Some(gstreamer::ClockTime::from_seconds(2)));
-        self._pipewire = None;
-
-        let force_ir_yuy2 = node_requires_forced_ir_yuy2(&node, retry.want_color);
-        let src_element = format!("v4l2src device={node}");
-        match Self::open_with_frame_size_fallback(&retry.camera_source, retry.frame_size, |size| {
-            Self::open_source_element(
-                &src_element,
-                &retry.camera_source,
-                force_ir_yuy2,
-                None,
-                size,
-            )
-        }) {
-            Ok(camera) => {
-                info!("Retrying the dark PipeWire stream on V4L2 camera node {node}");
-                *self = camera;
-                Some(node)
-            }
-            Err(err) => {
-                warn!("V4L2 retry for {} failed: {err:#}", retry.camera_source);
-                self.stream_error = Some(format!(
-                    "The camera streamed only dark frames and its V4L2 node could not be opened: {err}"
-                ));
-                None
-            }
-        }
-    }
-
-    pub fn fps(&self) -> f64 {
+    fn fps(&self) -> f64 {
         if let Ok(guard) = self.fps.lock()
             && let Some(fps) = *guard
             && fps > 0.0
@@ -887,20 +966,6 @@ impl Camera {
             return fps_val;
         }
         gaze_core::config::DEFAULT_CAMERA_FPS
-    }
-
-    pub fn next_interruptible(&mut self, stop: &AtomicBool) -> Option<Mat> {
-        while !stop.load(Ordering::Relaxed) {
-            match self.poll_frame(gstreamer::ClockTime::from_mseconds(
-                INTERRUPTIBLE_POLL_TIMEOUT_MS,
-            )) {
-                FramePoll::Frame(frame) => return Some(frame),
-                FramePoll::Timeout => {}
-                FramePoll::Ended => return None,
-            }
-        }
-
-        None
     }
 }
 
@@ -931,7 +996,7 @@ impl Iterator for Camera {
 
     fn next(&mut self) -> Option<Self::Item> {
         loop {
-            match self.poll_frame(gstreamer::ClockTime::from_seconds(5)) {
+            match self.poll_frame(5_000) {
                 FramePoll::Frame(frame) => return Some(frame),
                 FramePoll::Timeout => {}
                 FramePoll::Ended => return None,
