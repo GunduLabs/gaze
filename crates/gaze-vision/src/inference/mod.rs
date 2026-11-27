@@ -1,4 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Gundu Labs
+// SPDX-FileCopyrightText: 2026 Hamza Gouda
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use anyhow::Context;
@@ -132,7 +133,9 @@ fn session_builder(library: &RuntimeLibrary) -> anyhow::Result<SessionBuilder> {
 }
 
 fn inference_threads(available: usize) -> usize {
-    available.clamp(1, 2)
+    // Allow up to 4 intra-op threads to accelerate batch-1 SCRFD/ArcFace CPU inference
+    // without triggering cross-CCD/P-E core synchronization overhead or excessive pool RAM.
+    available.clamp(1, 4)
 }
 
 fn build_cpu_session(library: &RuntimeLibrary, model: &ModelFile) -> anyhow::Result<Session> {
@@ -475,8 +478,10 @@ mod tests {
     fn session_thread_counts_are_bounded_on_small_and_large_hosts() {
         assert_eq!(inference_threads(0), 1);
         assert_eq!(inference_threads(1), 1);
-        for available in [2, 4, 16, 256] {
-            assert_eq!(inference_threads(available), 2);
+        assert_eq!(inference_threads(2), 2);
+        assert_eq!(inference_threads(3), 3);
+        for available in [4, 16, 256] {
+            assert_eq!(inference_threads(available), 4);
         }
     }
 
