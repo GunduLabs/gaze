@@ -222,7 +222,7 @@ impl IrDarkFrameGate {
         (self.classify_luma(luma), luma)
     }
 
-    fn classify_luma(&mut self, luma: u8) -> IrFrameKind {
+    pub fn classify_luma(&mut self, luma: u8) -> IrFrameKind {
         if luma >= self.threshold {
             self.consecutive_dark = 0;
             return IrFrameKind::Lit;

@@ -1158,20 +1158,27 @@ impl AuthDaemon {
                         let mut attention = AttentionTracker::default();
                         let mut attention_blocked = false;
 
-                        while let Some(frame) = cam.next_interruptible(&stop_clone) {
+                        while let Some(sample) = cam.next_ir_sample_interruptible(
+                            &stop_clone,
+                            config_clone.cameras.dark_luma_threshold,
+                        ) {
                             if stop_clone.load(std::sync::atomic::Ordering::Relaxed) {
                                 break;
                             }
                             emitter.stream_started();
 
-                            let (frame_kind, luma) = dark_gate.classify_with_luma(&frame);
+                            let (luma, frame_opt) = match sample {
+                                IrSample::Lit { frame, luma } => (luma, Some(frame)),
+                                IrSample::Dark { luma } => (luma, None),
+                            };
+                            let frame_kind = dark_gate.classify_luma(luma);
                             tracing::debug!(
                                 mean_luma = luma,
                                 threshold = config_clone.cameras.dark_luma_threshold,
                                 ?frame_kind,
                                 "IR frame exposure"
                             );
-                            match frame_kind {
+                            let frame = match frame_kind {
                                 IrFrameKind::Lit => {
                                     if !logged_lit_luma {
                                         let message = format!(
@@ -1180,6 +1187,10 @@ impl AuthDaemon {
                                         info!("{message}");
                                         let _ = tx.blocking_send(VerifyMsg::Diagnostic(message));
                                         logged_lit_luma = true;
+                                    }
+                                    match frame_opt {
+                                        Some(frame) => frame,
+                                        None => continue,
                                     }
                                 }
                                 // A gap between emitter strobes, not a fault, so drop it silently.
@@ -1196,7 +1207,7 @@ impl AuthDaemon {
                                     let _ = tx.try_send(VerifyMsg::Status(Spectrum::Ir, CaptureStatus::TooDark, None, cam.fps()));
                                     continue;
                                 }
-                            }
+                            };
 
                             let frame = checker.orient(frame);
                             let (status, embed_opt) = {

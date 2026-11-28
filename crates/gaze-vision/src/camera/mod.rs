@@ -66,6 +66,11 @@ pub(super) enum FramePoll {
     Ended,
 }
 
+pub enum IrSample {
+    Lit { frame: Mat, luma: u8 },
+    Dark { luma: u8 },
+}
+
 /// An open connection to one user's PipeWire socket, passed to `pipewiresrc` as `fd=` because
 /// its `pw_core` cache is keyed on that fd: the shared default `-1` would merge two sessions.
 pub struct PipeWireSession(UnixStream);
@@ -468,7 +473,6 @@ impl Camera {
         bridge: Option<gaze_core::config::BridgeSource<'_>>,
         opt_in: gaze_core::config::NonphysicalRgbOptIn,
     ) -> anyhow::Result<Self> {
-        gstreamer::init()?;
         // A `libcamera:<name>` source names a camera only libcamera can drive (Intel IPU6/IPU7
         // MIPI sensors). The daemon runs libcamera itself, exactly as the `primary` fallback
         // does, so no user-session PipeWire is involved and no injected frames can reach it.
@@ -526,6 +530,7 @@ impl Camera {
                 }
             }
         }
+        gstreamer::init()?;
         let src_element = format!("v4l2src device={node}");
         Self::open_with_frame_size_fallback(camera_source, frame_size, |size| {
             retry_while_busy(&node, PRIVILEGED_BUSY_RETRY_DELAY, || {
@@ -539,6 +544,7 @@ impl Camera {
         camera_source: &str,
         frame_size: Option<(u32, u32)>,
     ) -> anyhow::Result<Self> {
+        gstreamer::init()?;
         let retryable = |detail: &str| device_is_busy(detail) || libcamera_camera_missing(detail);
         Self::open_with_frame_size_fallback(camera_source, frame_size, |size| {
             retry_while(
@@ -574,6 +580,7 @@ impl Camera {
         if !libcamera_fallback_applies(camera_source, want_color, failed_node) {
             return Err(err);
         }
+        gstreamer::init()?;
         let Some(src_element) = libcamera_color_source() else {
             return Err(err);
         };
@@ -851,6 +858,41 @@ impl Camera {
                 FramePoll::Frame(frame) => return Some(frame),
                 FramePoll::Timeout => {}
                 FramePoll::Ended => return None,
+            }
+        }
+
+        None
+    }
+
+    pub fn next_ir_sample_interruptible(
+        &mut self,
+        stop: &AtomicBool,
+        dark_luma_threshold: u8,
+    ) -> Option<IrSample> {
+        while !stop.load(Ordering::Relaxed) {
+            match &mut self.backend {
+                CameraBackend::V4l2Ir(v4l2) => {
+                    match v4l2.poll_ir_sample(
+                        INTERRUPTIBLE_POLL_TIMEOUT_MS as i32,
+                        dark_luma_threshold,
+                        &mut self.stream_error,
+                    ) {
+                        v4l2::IrSamplePoll::Lit(frame, luma) => {
+                            return Some(IrSample::Lit { frame, luma });
+                        }
+                        v4l2::IrSamplePoll::Dark(luma) => return Some(IrSample::Dark { luma }),
+                        v4l2::IrSamplePoll::Timeout => {}
+                        v4l2::IrSamplePoll::Ended => return None,
+                    }
+                }
+                CameraBackend::GStreamer(_) => {
+                    let frame = self.next_interruptible(stop)?;
+                    let luma = crate::face::frame_mean_luma(&frame).unwrap_or(0);
+                    if luma < dark_luma_threshold {
+                        return Some(IrSample::Dark { luma });
+                    }
+                    return Some(IrSample::Lit { frame, luma });
+                }
             }
         }
 
