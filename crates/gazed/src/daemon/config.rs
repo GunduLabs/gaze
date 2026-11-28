@@ -1,4 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Gundu Labs
+// SPDX-FileCopyrightText: 2026 Hamza Gouda
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::*;
@@ -107,8 +108,8 @@ impl ModelReloads {
             detector: inference || loaded.security.detector() != requested.security.detector(),
             recognizer: inference
                 || loaded.security.recognizer() != requested.security.recognizer(),
-            liveness: loaded.liveness.enabled != requested.liveness.enabled
-                || (inference && requested.liveness.enabled),
+            liveness: rgb_liveness_needed(loaded) != rgb_liveness_needed(requested)
+                || (inference && rgb_liveness_needed(requested)),
             inference,
         }
     }
@@ -216,8 +217,12 @@ impl PreparedConfig {
         current_models: &ModelSessions,
     ) -> fdo::Result<Self> {
         let reload = ModelReloads::between(current, requested);
+        let add_rgb = rgb_models_needed(requested) && current_models.rgb.is_none();
         let add_ir = ir_models_needed(requested) && current_models.ir.is_none();
         let mut models = current_models.clone();
+        if !rgb_models_needed(requested) {
+            models.rgb = None;
+        }
         if !ir_models_needed(requested) {
             models.ir = None;
         }
@@ -230,7 +235,7 @@ impl PreparedConfig {
             device = requested.inference.device,
             "Preparing model settings"
         );
-        let paths = if reload.detector || reload.recognizer || add_ir {
+        let paths = if reload.detector || reload.recognizer || add_rgb || add_ir {
             Some(
                 crate::models::ensure_models(
                     gaze_core::config::MODELS_DIR,
@@ -243,7 +248,10 @@ impl PreparedConfig {
             None
         };
         if let Some((detector, recognizer)) = paths.as_ref() {
-            for (spectrum, capture) in std::iter::once(("RGB", &mut models.rgb))
+            for (spectrum, capture) in models
+                .rgb
+                .iter_mut()
+                .map(|capture| ("RGB", capture))
                 .chain(models.ir.iter_mut().map(|capture| ("IR", capture)))
             {
                 if reload.detector {
@@ -268,6 +276,13 @@ impl PreparedConfig {
                     ));
                 }
             }
+            if add_rgb {
+                models.rgb = Some(
+                    CaptureModels::load(detector, recognizer, &requested.inference).map_err(
+                        |e| fdo::Error::Failed(format!("Failed to load RGB models: {e:#}")),
+                    )?,
+                );
+            }
             if add_ir {
                 models.ir = Some(
                     CaptureModels::load(detector, recognizer, &requested.inference).map_err(
@@ -276,7 +291,7 @@ impl PreparedConfig {
                 );
             }
         }
-        let liveness = if reload.liveness && requested.liveness.enabled {
+        let liveness = if reload.liveness && rgb_liveness_needed(requested) {
             let path = crate::models::ensure_liveness_model(gaze_core::config::MODELS_DIR)
                 .map_err(|e| fdo::Error::Failed(format!("Failed to ensure liveness model: {e}")))?;
             Some(
@@ -839,5 +854,15 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(settings.read().await.security.level, "high");
+    }
+
+    #[test]
+    fn switching_between_ir_only_and_rgb_toggles_liveness_reload() {
+        let mut ir_only = Config::default();
+        ir_only.cameras.rgb = "".into();
+        ir_only.cameras.ir = "/dev/video2".into();
+        let with_rgb = Config::default();
+        assert_reloads(&ir_only, &with_rgb, (false, false, true, false));
+        assert_reloads(&with_rgb, &ir_only, (false, false, true, false));
     }
 }

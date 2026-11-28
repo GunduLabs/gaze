@@ -132,10 +132,14 @@ fn session_builder(library: &RuntimeLibrary) -> anyhow::Result<SessionBuilder> {
         .map_err(configure_error)
 }
 
-fn inference_threads(available: usize) -> usize {
+pub(crate) fn inference_threads(available: usize) -> usize {
     // Allow up to 4 intra-op threads to accelerate batch-1 SCRFD/ArcFace CPU inference
     // without triggering cross-CCD/P-E core synchronization overhead or excessive pool RAM.
     available.clamp(1, 4)
+}
+
+pub(crate) fn default_inference_threads() -> usize {
+    inference_threads(std::thread::available_parallelism().map_or(1, usize::from))
 }
 
 fn build_cpu_session(library: &RuntimeLibrary, model: &ModelFile) -> anyhow::Result<Session> {

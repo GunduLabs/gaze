@@ -1,4 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Gundu Labs
+// SPDX-FileCopyrightText: 2026 Hamza Gouda
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::*;
@@ -344,8 +345,7 @@ impl AuthDaemon {
             replace_claim_task(&self.claim_state, &self.active_cancel, claim.epoch).await?;
         let config = self.settings.for_run(&mut rx).await?;
         let sessions = self.capture_models(&config)?;
-        let detector_arc = sessions.rgb.detector;
-        let recognizer_rgb_arc = sessions.rgb.recognizer;
+        let rgb_models = sessions.rgb;
         let ir_models = sessions.ir;
         let Some(cameras) = config
             .cameras
@@ -442,7 +442,9 @@ impl AuthDaemon {
             let step_signal = Arc::new(StepSignal::default());
 
             let mut rgb_thread = None;
-            if run_rgb {
+            if let Some(rgb_models) = rgb_models.filter(|_| run_rgb) {
+                let detector_arc = rgb_models.detector;
+                let recognizer_rgb_arc = rgb_models.recognizer;
                 let stop_clone = stop_flag.clone();
                 let tx = enroll_tx.clone();
                 let detector_arc = detector_arc.clone();

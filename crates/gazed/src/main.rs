@@ -1,4 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Gundu Labs
+// SPDX-FileCopyrightText: 2026 Hamza Gouda
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 mod align;
@@ -136,6 +137,9 @@ fn main() -> anyhow::Result<()> {
     }
 
     gaze_vision::inference::prepare_environment(&config.inference)?;
+    // OpenCV's TBB backend otherwise spawns a worker thread per logical CPU just for
+    // small frame resizes; one thread is faster and avoids idle worker threads and arenas.
+    let _ = opencv::core::set_num_threads(1);
     run(config)
 }
 
@@ -146,7 +150,7 @@ fn storage_blocked(message: impl std::fmt::Display) -> ! {
     std::process::exit(i32::from(EXIT_STORAGE_BLOCKED));
 }
 
-#[tokio::main]
+#[tokio::main(worker_threads = 2)]
 async fn run(mut config: Config) -> anyhow::Result<()> {
     gaze_vision::inference::initialize_runtime(&config.inference)?;
 
@@ -175,7 +179,7 @@ async fn run(mut config: Config) -> anyhow::Result<()> {
 
     let sessions = daemon::ModelSessions::load(&det_path, &rec_path, &config)?;
 
-    let liveness_detector = if config.liveness.enabled {
+    let liveness_detector = if daemon::rgb_liveness_needed(&config) {
         let path = models::ensure_liveness_model(MODELS_DIR)?;
         Some(liveness::LivenessDetector::new_with_inference(
             &path,

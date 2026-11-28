@@ -1,4 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Gundu Labs
+// SPDX-FileCopyrightText: 2026 Hamza Gouda
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use anyhow::Context;
@@ -226,8 +227,17 @@ pub fn initialize_runtime(config: &InferenceConfig) -> anyhow::Result<&'static R
         let path = path.canonicalize().unwrap_or(path);
         let attempt = (|| {
             let version = library_version(&path)?;
-            let environment = ort::init_from(&path)?
+            // `init_from` must run before any other `ort` API (including `GlobalThreadPoolOptions::default`)
+            // so the resolved ONNX Runtime dylib is loaded first.
+            let builder = ort::init_from(&path)?;
+            let threads = super::default_inference_threads();
+            let pool = ort::environment::GlobalThreadPoolOptions::default()
+                .with_intra_threads(threads)?
+                .with_inter_threads(1)?
+                .with_spin_control(false)?;
+            let environment = builder
                 .with_name("gazed")
+                .with_global_thread_pool(pool)
                 .with_logger(std::sync::Arc::new(
                     |level, category, _id, _location, message| {
                         tracing::debug!(target: "ort", "[{category}] ({level:?}) {message}");

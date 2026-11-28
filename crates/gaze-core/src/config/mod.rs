@@ -1,4 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Gundu Labs
+// SPDX-FileCopyrightText: 2026 Hamza Gouda
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use anyhow::Context;
@@ -637,6 +638,10 @@ impl CameraConfig {
         self.systems()
             .iter()
             .any(|system| !system.ir.trim().is_empty())
+    }
+
+    pub fn has_rgb(&self) -> bool {
+        self.systems().iter().any(|system| !system.rgb.is_empty())
     }
 
     pub fn fallback_budget(&self) -> std::time::Duration {
@@ -1661,7 +1666,14 @@ mod tests {
             ..CameraConfig::default()
         };
         assert!(ir_only_primary.has_ir());
+        assert!(ir_only_primary.has_rgb());
         assert!(!CameraConfig::default().has_ir());
+        assert!(CameraConfig::default().has_rgb());
+        let no_cameras = CameraConfig {
+            rgb: "".into(),
+            ..CameraConfig::default()
+        };
+        assert!(!no_cameras.has_rgb());
     }
 
     #[test]
