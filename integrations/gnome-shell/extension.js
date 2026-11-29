@@ -47,6 +47,7 @@ const GAZE_DBUS_INTERFACE = `
 const GazeProxy = Gio.DBusProxy.makeProxyWrapper(GAZE_DBUS_INTERFACE);
 
 const FACE_SERVICE_NAME = "gdm-face";
+const FACE_START_DELAY_MS = 300;
 // GNOME 51 moved these out of gdm/util.js without leaving a re-export behind.
 // The values are part of the GDM wire protocol, so hardcoding is safe.
 const MESSAGE_TYPE = Util.MessageType ?? {
@@ -1269,11 +1270,21 @@ export default class GazeFaceAuthExtension extends Extension {
           (original) => {
             return function (...args) {
               const result = original.apply(this, args);
-              try {
-                beginFaceOnServices(this);
-              } catch (e) {
-                logError(e, "[gaze] Failed to start face authentication");
-              }
+              const cancellable = this._cancellable;
+              GLib.timeout_add(GLib.PRIORITY_DEFAULT, FACE_START_DELAY_MS, () => {
+                if (
+                  extension._gazeEnableToken === enableToken &&
+                  this._cancellable === cancellable &&
+                  !cancellable?.is_cancelled()
+                ) {
+                  try {
+                    beginFaceOnServices(this);
+                  } catch (e) {
+                    logError(e, "[gaze] Failed to start face authentication");
+                  }
+                }
+                return GLib.SOURCE_REMOVE;
+              });
               return result;
             };
           },
