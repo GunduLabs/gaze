@@ -153,6 +153,7 @@ async function environment(version, options = {}) {
     const answers = [];
     const starts = [];
     const deferred = [];
+    const timers = [];
     const settings = {
         get_boolean: key => key === 'enable-face-authentication'
             ? options.enabled !== false : key === 'enable-password-authentication',
@@ -185,7 +186,10 @@ async function environment(version, options = {}) {
         DBusProxy: {makeProxyWrapper: () => DBusProxy},
         DBusInterfaceInfo: {new_for_xml: () => ({})},
         DBus: {system: {}}, _promisify() {},
-        Cancellable: class { cancel() {} },
+        Cancellable: class {
+            cancel() { this.cancelled = true; }
+            is_cancelled() { return this.cancelled === true; }
+        },
         Settings: class extends Emitter {
             get_boolean(key) { return settings.get_boolean(key); }
             get_int(key) { return settings.get_int(key); }
@@ -195,7 +199,9 @@ async function environment(version, options = {}) {
         'UserVerifierChoiceListProxy', 'UserVerifierCustomJSONProxy'].map(name => [name, class {}]));
     const GLib = {
         getenv: () => null, source_remove() {},
-        timeout_add: () => 1, timeout_add_once: () => 1,
+        PRIORITY_DEFAULT: 0, SOURCE_REMOVE: false,
+        timeout_add: (_priority, _interval, callback) => timers.push(callback),
+        timeout_add_once: () => 1,
         timeout_add_seconds_once: () => 1,
         Source: {set_name_by_id() {}}, Error,
     };
@@ -331,7 +337,11 @@ async function environment(version, options = {}) {
         else prompt._onAskQuestion(verifier, ...args);
     });
     return {version, extension, verifier, services, prompt, remote, proxy, errors,
-        answers, starts, deferred, Batch, Clutter, PolkitAgent, AuthPrompt, overrides};
+        answers, starts, deferred, timers, Batch, Clutter, PolkitAgent, AuthPrompt, overrides};
+}
+
+function runTimers(env) {
+    while (env.timers.length) env.timers.shift()();
 }
 
 function pressKey(env, symbol) {
@@ -344,8 +354,10 @@ async function flush() {
 }
 
 async function begin(env) {
-    if (env.services) await env.verifier.begin('alice', new env.Batch.Hold());
-    else env.verifier._beginVerification();
+    if (env.services) {
+        await env.verifier.begin('alice', new env.Batch.Hold());
+        runTimers(env);
+    } else env.verifier._beginVerification();
     await flush();
 }
 
@@ -577,6 +589,24 @@ for (const retryMode of ['disabled', 'fixed', 'infinite']) {
         } finally { env.extension.disable(); }
     });
 }
+
+test('51.0: a superseded verification never spawns gdm-face', async () => {
+    const env = await environment('51.0');
+    try {
+        const faceStarts = () => env.starts.filter(([service]) => service === 'gdm-face');
+        await env.verifier.begin('alice', new env.Batch.Hold());
+        env.verifier.cancel();
+        runTimers(env);
+        await flush();
+        assert.deepEqual(faceStarts(), []);
+        await env.verifier.begin('alice', new env.Batch.Hold());
+        await env.verifier.begin('alice', new env.Batch.Hold());
+        runTimers(env);
+        await flush();
+        assert.deepEqual(faceStarts(), [['gdm-face', 'alice']]);
+        assert.equal(env.errors.length, 0, env.errors.map(String).join('\n'));
+    } finally { env.extension.disable(); }
+});
 
 test('51.0: cancelled confirmation does not send a delayed answer', async () => {
     const env = await environment('51.0');
