@@ -19,6 +19,8 @@ A successful update cancels active capture and waits for its threads to stop bef
 publishing the new settings and models. Failed preparation leaves the current run alone.
 Manual file edits, including `[duress]`, take effect after `sudo systemctl restart gazed`;
 the running daemon keeps its applied configuration if the file is edited or removed.
+Until you restart it, the GUI and `gaze config` refuse to save, so they cannot
+overwrite your edits with the settings the daemon is still running.
 
 ::: tip Editing config requires admin privileges
 The daemon requires authorization before saving changes. `gaze config` prompts

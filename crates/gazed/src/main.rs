@@ -92,6 +92,7 @@ fn main() -> anyhow::Result<()> {
         "unknown argument; supported maintenance option: --migrate-legacy-templates"
     );
     Config::migrate_file(CONFIG_PATH);
+    let config_file = std::fs::read(CONFIG_PATH).ok();
     let config = Config::load()?;
     let rgb_opt_in = config.cameras.nonphysical_rgb_opt_in();
     if rgb_opt_in.allow_untrusted_writers {
@@ -141,7 +142,7 @@ fn main() -> anyhow::Result<()> {
     if let Err(error) = opencv::core::set_num_threads(1) {
         warn!("failed to limit OpenCV to one thread: {error}");
     }
-    run(config)
+    run(config, config_file)
 }
 
 const EXIT_STORAGE_BLOCKED: u8 = 77;
@@ -152,7 +153,7 @@ fn storage_blocked(message: impl std::fmt::Display) -> ! {
 }
 
 #[tokio::main(worker_threads = 2)]
-async fn run(mut config: Config) -> anyhow::Result<()> {
+async fn run(mut config: Config, mut config_file: Option<Vec<u8>>) -> anyhow::Result<()> {
     gaze_vision::inference::initialize_runtime(&config.inference)?;
 
     info!("Initializing Gaze Daemon...");
@@ -237,6 +238,8 @@ async fn run(mut config: Config) -> anyhow::Result<()> {
         } else if let Err(e) = config.save_to(CONFIG_PATH) {
             warn!("Could not record encrypt_templates = false in {CONFIG_PATH}: {e}");
             record_store_format = false;
+        } else {
+            config_file = std::fs::read(CONFIG_PATH).ok();
         }
     }
 
@@ -352,7 +355,7 @@ async fn run(mut config: Config) -> anyhow::Result<()> {
         eye_state: Arc::new(Mutex::new(eye_state)),
         duress_lockout: Arc::new(duress::DuressLockout::new(duress::DURESS_DIR)),
         db: Arc::new(Mutex::new(db)),
-        settings: daemon::ConfigState::new(config),
+        settings: daemon::ConfigState::new(config).tracking_file(CONFIG_PATH, config_file),
         claim_state: claim_state.clone(),
         active_cancel: active_cancel.clone(),
         pam_internal: pam_internal.clone(),
