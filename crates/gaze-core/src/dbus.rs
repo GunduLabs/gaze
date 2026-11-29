@@ -567,14 +567,19 @@ pub fn verify_client_timeout(cameras: &CameraConfig) -> std::time::Duration {
 }
 
 pub async fn connect_gaze() -> zbus::Result<GazeProxy<'static>> {
-    // PAM hosts must never interpret caller-controlled bus addresses, including unixexec.
-    let connection = zbus::connection::Builder::address("unix:path=/run/dbus/system_bus_socket")
-        .build()
-        .await?;
-    trusted_gaze_proxy_on(&connection).await
+    trusted_gaze_proxy_on(&connect_system_bus().await?).await
 }
 
-async fn trusted_gaze_proxy_on(connection: &zbus::Connection) -> zbus::Result<GazeProxy<'static>> {
+pub async fn connect_system_bus() -> zbus::Result<zbus::Connection> {
+    // PAM hosts must never interpret caller-controlled bus addresses, including unixexec.
+    zbus::connection::Builder::address("unix:path=/run/dbus/system_bus_socket")
+        .build()
+        .await
+}
+
+pub async fn trusted_gaze_proxy_on(
+    connection: &zbus::Connection,
+) -> zbus::Result<GazeProxy<'static>> {
     let bus = zbus::fdo::DBusProxy::new(connection).await?;
     let owner = bus.get_name_owner("com.gundulabs.Gaze".try_into()?).await?;
     let uid = bus.get_connection_unix_user(owner.clone().into()).await?;

@@ -156,8 +156,11 @@ pub(super) async fn read_daemon_config(
 /// Whether `gazed` currently owns its well-known name, retrying for `ready_wait` so a
 /// daemon still downloading models is not mistaken for one that will never appear.
 /// Connecting to the system bus succeeds regardless, so only this distinguishes the two.
-pub(super) async fn gaze_name_has_owner(proxy: &GazeProxy<'_>, ready_wait: Duration) -> bool {
-    let Ok(dbus) = zbus::fdo::DBusProxy::new(proxy.inner().connection()).await else {
+pub(super) async fn gaze_name_has_owner(
+    connection: &zbus::Connection,
+    ready_wait: Duration,
+) -> bool {
+    let Ok(dbus) = zbus::fdo::DBusProxy::new(connection).await else {
         return false;
     };
     let Ok(name) = zbus::names::BusName::try_from(GAZE_BUS_NAME) else {
@@ -181,29 +184,28 @@ pub(super) struct Daemon {
 }
 
 pub(super) async fn connect_daemon(report: &mut Report) -> Option<Daemon> {
-    let proxy = match tokio::time::timeout(DAEMON_TIMEOUT, gaze_core::dbus::connect_gaze()).await {
-        Ok(Ok(proxy)) => proxy,
-        Ok(Err(err)) => {
-            report.error(
-                "DBus",
-                format!("could not reach the system bus: {err}"),
-                "Run `systemctl status dbus` and confirm the system bus socket exists.",
-            );
-            return None;
-        }
-        Err(_) => {
-            report.error(
-                "DBus",
-                "timed out connecting to the system bus",
-                "Run `systemctl status dbus` and confirm the system bus socket exists.",
-            );
-            return None;
-        }
-    };
+    let connection =
+        match tokio::time::timeout(DAEMON_TIMEOUT, gaze_core::dbus::connect_system_bus()).await {
+            Ok(Ok(connection)) => connection,
+            Ok(Err(err)) => {
+                report.error(
+                    "DBus",
+                    format!("could not reach the system bus: {err}"),
+                    "Run `systemctl status dbus` and confirm the system bus socket exists.",
+                );
+                return None;
+            }
+            Err(_) => {
+                report.error(
+                    "DBus",
+                    "timed out connecting to the system bus",
+                    "Run `systemctl status dbus` and confirm the system bus socket exists.",
+                );
+                return None;
+            }
+        };
 
-    let unit_state = gaze_core::dbus::gazed_unit_state_on(proxy.inner().connection())
-        .await
-        .ok();
+    let unit_state = gaze_core::dbus::gazed_unit_state_on(&connection).await.ok();
     let daemon_starting = unit_state == Some(gaze_core::dbus::DaemonState::Starting);
     let ready_wait = if daemon_starting {
         DAEMON_READY_TIMEOUT
@@ -212,14 +214,12 @@ pub(super) async fn connect_daemon(report: &mut Report) -> Option<Daemon> {
     };
 
     let name_wait_started = Instant::now();
-    let name_owned = gaze_name_has_owner(&proxy, ready_wait).await;
+    let name_owned = gaze_name_has_owner(&connection, ready_wait).await;
     // `gazed` downloads models before claiming its name. Once it is on the bus,
     // the remaining budget is enough for the config call; do not apply it twice.
     let ready_wait = ready_wait.saturating_sub(name_wait_started.elapsed());
 
-    if name_owned {
-        report.pass("DBus", "gazed owns com.gundulabs.Gaze on the system bus");
-    } else {
+    if !name_owned {
         // Later calls would fail with the same "not activatable" error. Report the cause
         // once rather than repeating it as separate camera and enrollment faults.
         let (message, fix) = if daemon_starting && gaze_core::cpu::supports_inference() {
@@ -230,11 +230,56 @@ pub(super) async fn connect_daemon(report: &mut Report) -> Option<Daemon> {
                     .to_string(),
             )
         } else {
-            gaze_core::dbus::daemon_unavailable_hint(proxy.inner().connection()).await
+            gaze_core::dbus::daemon_unavailable_hint(&connection).await
         };
         report.error("DBus", message, fix);
         return None;
     }
+
+    let proxy = match tokio::time::timeout(
+        DAEMON_TIMEOUT,
+        gaze_core::dbus::trusted_gaze_proxy_on(&connection),
+    )
+    .await
+    {
+        Ok(Ok(proxy)) => proxy,
+        Ok(Err(err)) if dbus_is_access_denied(&err) => {
+            report.error(
+                "DBus",
+                format!(
+                    "com.gundulabs.Gaze is not owned by root: {}",
+                    dbus_error_message(&err)
+                ),
+                "Stop the process holding com.gundulabs.Gaze, then run `sudo systemctl restart gazed`.",
+            );
+            return None;
+        }
+        Ok(Err(err)) if dbus_is_not_activatable(&err) => {
+            report.error(
+                "DBus",
+                "gazed left the system bus while doctor was connecting to it",
+                "Run `journalctl -u gazed -n 100 --no-pager` to see why it exited.",
+            );
+            return None;
+        }
+        Ok(Err(err)) => {
+            report.error(
+                "DBus",
+                format!("could not connect to gazed: {}", dbus_error_message(&err)),
+                "Restart gazed and inspect its journal.",
+            );
+            return None;
+        }
+        Err(_) => {
+            report.error(
+                "DBus",
+                "timed out connecting to gazed",
+                "Restart gazed and inspect its journal.",
+            );
+            return None;
+        }
+    };
+    report.pass("DBus", "gazed owns com.gundulabs.Gaze on the system bus");
 
     let config = match tokio::time::timeout(
         ready_wait + DAEMON_TIMEOUT,
