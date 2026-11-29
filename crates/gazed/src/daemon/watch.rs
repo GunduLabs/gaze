@@ -4,6 +4,92 @@
 use super::*;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 
+#[derive(Clone)]
+pub struct WakePrewarm {
+    pub warm_ir: WarmIrHandle,
+    pub settings: ConfigState,
+    pub camera_lease: CameraLease,
+    pub sleeping: tokio::sync::watch::Receiver<bool>,
+}
+
+static WARM_IR_GENERATION: AtomicU64 = AtomicU64::new(1);
+
+async fn trigger_wake_prewarm(prewarm: WakePrewarm) {
+    if *prewarm.sleeping.borrow() {
+        return;
+    }
+    let Some(cameras) = ({
+        let config = prewarm.settings.read().await;
+        if config.auth.abort_if_lid_closed && AuthDaemon::is_lid_closed().await {
+            return;
+        }
+        config.cameras.systems().into_iter().next()
+    }) else {
+        return;
+    };
+    if cameras.ir.trim().is_empty() {
+        return;
+    }
+    if prewarm.camera_lease.try_lock().is_err() {
+        return;
+    }
+
+    let opened = tokio::task::spawn_blocking(move || {
+        Camera::prewarm_ir_privileged(
+            &cameras.ir,
+            cameras.ir_frame_size(),
+            cameras.ir_bridge_source(),
+        )
+    })
+    .await;
+
+    let cam = match opened {
+        Ok(Ok(cam)) => cam,
+        Ok(Err(err)) => {
+            tracing::debug!(error = %err, "Wake IR prewarm skipped");
+            return;
+        }
+        Err(err) => {
+            tracing::debug!(error = %err, "Wake IR prewarm task failed");
+            return;
+        }
+    };
+
+    if *prewarm.sleeping.borrow() || prewarm.camera_lease.try_lock().is_err() {
+        tokio::task::spawn_blocking(move || drop(cam));
+        return;
+    }
+
+    let generation = WARM_IR_GENERATION.fetch_add(1, Ordering::Relaxed);
+    let previous = {
+        let mut slot = prewarm.warm_ir.lock().unwrap_or_else(|e| e.into_inner());
+        slot.replace(WarmIrSlot {
+            camera: cam,
+            generation,
+        })
+    };
+    if let Some(prev) = previous {
+        tokio::task::spawn_blocking(move || drop(prev));
+    }
+
+    let warm_ir = prewarm.warm_ir.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(WARM_IR_TTL).await;
+        let expired = {
+            let mut slot = warm_ir.lock().unwrap_or_else(|e| e.into_inner());
+            if slot.as_ref().is_some_and(|s| s.generation == generation) {
+                slot.take()
+            } else {
+                None
+            }
+        };
+        if let Some(slot) = expired {
+            tokio::task::spawn_blocking(move || drop(slot));
+            tracing::debug!(generation, "Expired unused wake-prewarmed IR camera");
+        }
+    });
+}
+
 const RESUME_SEEN_MARKER: &str = "/run/gaze/resume-seen";
 
 pub fn resume_seen_marker_exists() -> bool {
@@ -54,6 +140,7 @@ pub async fn watch_resume(
     resume_pending: Arc<AtomicBool>,
     resume_seen: Arc<AtomicBool>,
     sleeping: tokio::sync::watch::Sender<bool>,
+    wake_prewarm: Option<WakePrewarm>,
 ) -> zbus::Result<()> {
     let mut stream = prepare_for_sleep_stream(&conn).await?;
 
@@ -73,6 +160,9 @@ pub async fn watch_resume(
         };
         match msg.body().deserialize::<bool>() {
             Ok(true) => {
+                if let Some(prewarm) = wake_prewarm.as_ref() {
+                    clear_warm_ir(&prewarm.warm_ir);
+                }
                 sleeping.send_replace(true);
             }
             Ok(false) => {
@@ -84,6 +174,9 @@ pub async fn watch_resume(
                     resume_seen.store(true, Ordering::SeqCst);
                     *state = false;
                 });
+                if let Some(prewarm) = wake_prewarm.as_ref() {
+                    tokio::spawn(trigger_wake_prewarm(prewarm.clone()));
+                }
             }
             Err(_) => {}
         }

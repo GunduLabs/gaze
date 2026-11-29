@@ -577,6 +577,7 @@ impl AuthDaemon {
         let duress_lockout = self.duress_lockout.clone();
         let duress_locked = duress_lockout.is_locked(&username);
         let camera_lease = self.camera_lease.clone();
+        let warm_ir = self.warm_ir.clone();
         let conn = ctxt.connection().clone();
         let path = ctxt.path().to_owned();
 
@@ -814,6 +815,17 @@ impl AuthDaemon {
                 // Signals that the RGB phase released its camera so the IR thread can take it,
                 // letting single-function UVC devices (e.g. Logitech Brio) run hybrid verify.
                 let rgb_phase_done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+
+                let mut prewarmed_ir = warm_ir
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .take()
+                    .map(|slot| slot.camera);
+                if (!run_ir || ir_waits_for_rgb(run_rgb, serial_capture))
+                    && let Some(stale) = prewarmed_ir.take()
+                {
+                    tokio::task::spawn_blocking(move || drop(stale));
+                }
 
                 let mut rgb_thread = None;
                 if let Some(rgb_models) = rgb_models.clone().filter(|_| run_rgb) {
@@ -1147,10 +1159,11 @@ impl AuthDaemon {
                             let _ = tx.blocking_send(VerifyMsg::Diagnostic(message.to_owned()));
                         }
 
-                        let mut cam = match Camera::open_ir_privileged(
+                        let mut cam = match Camera::open_ir_privileged_with_prewarm(
                             &ir_device_clone,
                             config_clone.cameras.ir_frame_size(),
                             config_clone.cameras.ir_bridge_source(),
+                            prewarmed_ir,
                         ) {
                             Ok(c) => c,
                             Err(e) => {

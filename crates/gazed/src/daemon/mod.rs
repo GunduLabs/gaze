@@ -31,7 +31,9 @@ use gaze_core::desktop::{
     gdm_greeter_dconf_source,
 };
 use gaze_core::ir::led::IrLed;
-use gaze_vision::camera::{Camera, CameraKind, IrSample, resolve_configured_sources};
+use gaze_vision::camera::{
+    Camera, CameraKind, IrSample, PrewarmedIrCamera, resolve_configured_sources,
+};
 use gaze_vision::detect::FaceDetector;
 use gaze_vision::face::{
     EnrollmentPoseStability, FaceChecker, IrDarkFrameGate, IrFrameKind, RgbFrameKind,
@@ -108,6 +110,26 @@ pub type PamInternalSets =
 
 /// Held through capture-thread teardown.
 pub type CameraLease = Arc<Mutex<()>>;
+
+pub(super) const WARM_IR_TTL: Duration = Duration::from_millis(4000);
+
+pub struct WarmIrSlot {
+    pub camera: PrewarmedIrCamera,
+    pub generation: u64,
+}
+
+pub type WarmIrHandle = Arc<std::sync::Mutex<Option<WarmIrSlot>>>;
+
+pub fn clear_warm_ir(warm_ir: &WarmIrHandle) {
+    let stale = warm_ir.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(slot) = stale {
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn_blocking(move || drop(slot));
+        } else {
+            drop(slot);
+        }
+    }
+}
 
 #[derive(Debug, PartialEq, Eq)]
 enum CameraLeaseError {
@@ -508,6 +530,7 @@ pub struct AuthDaemon {
     pub resume_pending: Arc<AtomicBool>,
     pub resume_seen: Arc<AtomicBool>,
     pub sleeping: tokio::sync::watch::Receiver<bool>,
+    pub warm_ir: WarmIrHandle,
     pub lock_epochs: LockEpochs,
     pub benchmark_running: Arc<AtomicBool>,
     pub rt_handle: tokio::runtime::Handle,

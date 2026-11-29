@@ -735,6 +735,34 @@ impl V4l2IrCamera {
         self.fps
     }
 
+    pub(super) fn node(&self) -> &str {
+        &self.node
+    }
+
+    /// Drains any frames queued before verification starts so pre-warmed streams cannot
+    /// replay an older buffered capture.
+    pub(super) fn drain_stale_frames(&mut self) -> usize {
+        let fd = self.file.as_raw_fd();
+        let mut drained = 0;
+        for _ in 0..self.buffers.len().max(1) * 4 {
+            let mut buf = V4l2Buffer {
+                type_: V4L2_BUF_TYPE_VIDEO_CAPTURE,
+                memory: V4L2_MEMORY_MMAP,
+                ..Default::default()
+            };
+            match xioctl(fd, VIDIOC_DQBUF, &mut buf) {
+                Ok(()) => {
+                    drained += 1;
+                    if xioctl(fd, VIDIOC_QBUF, &mut buf).is_err() {
+                        break;
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        drained
+    }
+
     fn poll_dequeued<T>(
         &mut self,
         timeout_ms: i32,
