@@ -1,5 +1,4 @@
 // SPDX-FileCopyrightText: 2026 Gundu Labs
-// SPDX-FileCopyrightText: 2026 Hamza Gouda
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use opencv::core::Mat;
