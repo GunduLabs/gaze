@@ -169,10 +169,6 @@ impl FaceDetector {
         Ok(input_array)
     }
 
-    pub fn detect(&mut self, img: &Mat) -> Result<DetectResult, DetectError> {
-        self.detect_with_color(img, false)
-    }
-
     pub fn detect_with_color(
         &mut self,
         img: &Mat,
@@ -299,9 +295,9 @@ impl FaceDetector {
         let scale_x = (mat_square.cols() as f32) / (w as f32);
         let scale_y = (mat_square.rows() as f32) / (h as f32);
 
-        // Verified monochrome IR frames already carry R == G == B across all channels,
-        // so moving `mat_square` directly avoids a redundant per-frame BGR2RGB buffer copy.
-        let mat_rgb = if expect_monochrome && mat_is_monochrome_bgr(&mat_square) {
+        // An IR frame with R == G == B at every pixel reads the same as BGR or RGB, and the
+        // black padding keeps that true, so `mat_square` can be returned without a copy.
+        let mat_rgb = if expect_monochrome && mat_is_monochrome_bgr(img) {
             mat_square
         } else {
             let mut converted = Mat::default();
@@ -364,22 +360,12 @@ fn mat_is_monochrome_bgr(mat: &Mat) -> bool {
     let Ok(bytes) = mat.data_bytes() else {
         return false;
     };
-    let rows = rows as usize;
-    let cols = cols as usize;
-    if bytes.len() != rows * cols * 3 {
+    if bytes.len() != rows as usize * cols as usize * 3 {
         return false;
     }
-    let samples = [
-        (rows / 4, cols / 4),
-        (rows / 4, (3 * cols / 4).min(cols - 1)),
-        (rows / 2, cols / 2),
-        ((3 * rows / 4).min(rows - 1), cols / 4),
-        ((3 * rows / 4).min(rows - 1), (3 * cols / 4).min(cols - 1)),
-    ];
-    samples.into_iter().all(|(r, c)| {
-        let offset = (r * cols + c) * 3;
-        bytes[offset] == bytes[offset + 1] && bytes[offset + 1] == bytes[offset + 2]
-    })
+    bytes
+        .chunks_exact(3)
+        .all(|pixel| pixel[0] == pixel[1] && pixel[1] == pixel[2])
 }
 
 fn nms(boxes: &[[f32; 4]], scores: &[f32], iou_threshold: f32) -> Vec<usize> {
@@ -667,6 +653,37 @@ mod tests {
         opencv::imgproc::cvt_color_def(&rgba, &mut four_ch, opencv::imgproc::COLOR_BGR2BGRA)
             .unwrap();
         assert!(!mat_is_monochrome_bgr(&four_ch));
+    }
+
+    #[test]
+    fn monochrome_bgr_check_rejects_a_grey_frame_with_a_small_color_patch() {
+        let mut frame = filled(64, 64, 128.0);
+        {
+            let mut corner = Mat::roi_mut(&mut frame, opencv::core::Rect::new(0, 0, 4, 4)).unwrap();
+            corner
+                .set_to_def(&Scalar::new(10.0, 128.0, 220.0, 0.0))
+                .unwrap();
+        }
+        assert!(!mat_is_monochrome_bgr(&frame));
+
+        let mut frame = filled(64, 64, 128.0);
+        let bytes = frame.data_bytes_mut().unwrap();
+        let last = bytes.len() - 1;
+        bytes[last] = 129;
+        assert!(!mat_is_monochrome_bgr(&frame));
+    }
+
+    #[test]
+    fn monochrome_bgr_check_rejects_a_wide_frame_colored_off_center() {
+        let mut frame = filled(160, 40, 128.0);
+        {
+            let mut strip =
+                Mat::roi_mut(&mut frame, opencv::core::Rect::new(0, 0, 40, 40)).unwrap();
+            strip
+                .set_to_def(&Scalar::new(10.0, 128.0, 220.0, 0.0))
+                .unwrap();
+        }
+        assert!(!mat_is_monochrome_bgr(&frame));
     }
 
     #[test]
