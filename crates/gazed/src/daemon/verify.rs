@@ -481,8 +481,7 @@ impl AuthDaemon {
         let signal_destination = Self::signal_destination(&claim.sender)?;
 
         let sessions = self.capture_models(&config)?;
-        let detector_arc = sessions.rgb.detector;
-        let recognizer_rgb_arc = sessions.rgb.recognizer;
+        let rgb_models = sessions.rgb;
         let ir_models = sessions.ir;
         let liveness_arc = self.liveness.clone();
         let db_arc = self.db.clone();
@@ -803,7 +802,9 @@ impl AuthDaemon {
                 let rgb_phase_done = Arc::new(std::sync::atomic::AtomicBool::new(false));
 
                 let mut rgb_thread = None;
-                if run_rgb {
+                if let Some(rgb_models) = rgb_models.clone().filter(|_| run_rgb) {
+                    let detector_arc = rgb_models.detector;
+                    let recognizer_rgb_arc = rgb_models.recognizer;
                     let stop_clone = stop_flag.clone();
                     let tx = result_tx.clone();
                     let detector_arc = detector_arc.clone();

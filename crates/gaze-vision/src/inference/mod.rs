@@ -117,22 +117,18 @@ fn session_builder(library: &RuntimeLibrary) -> anyhow::Result<SessionBuilder> {
         })?
         .with_optimization_level(GraphOptimizationLevel::All)
         .map_err(configure_error)?
-        .with_intra_threads(inference_threads(
-            std::thread::available_parallelism().map_or(1, usize::from),
-        ))
-        .map_err(configure_error)?
-        .with_inter_threads(1)
-        .map_err(configure_error)?
         .with_parallel_execution(false)
-        .map_err(configure_error)?
-        .with_intra_op_spinning(false)
-        .map_err(configure_error)?
-        .with_inter_op_spinning(false)
         .map_err(configure_error)
 }
 
-fn inference_threads(available: usize) -> usize {
-    available.clamp(1, 2)
+pub(crate) fn inference_threads(available: usize) -> usize {
+    // Allow up to 4 intra-op threads to accelerate batch-1 SCRFD/ArcFace CPU inference
+    // without triggering cross-CCD/P-E core synchronization overhead or excessive pool RAM.
+    available.clamp(1, 4)
+}
+
+pub(crate) fn default_inference_threads() -> usize {
+    inference_threads(std::thread::available_parallelism().map_or(1, usize::from))
 }
 
 fn build_cpu_session(library: &RuntimeLibrary, model: &ModelFile) -> anyhow::Result<Session> {
@@ -472,11 +468,13 @@ mod tests {
     }
 
     #[test]
-    fn session_thread_counts_are_bounded_on_small_and_large_hosts() {
+    fn pool_thread_counts_are_bounded_on_small_and_large_hosts() {
         assert_eq!(inference_threads(0), 1);
         assert_eq!(inference_threads(1), 1);
-        for available in [2, 4, 16, 256] {
-            assert_eq!(inference_threads(available), 2);
+        assert_eq!(inference_threads(2), 2);
+        assert_eq!(inference_threads(3), 3);
+        for available in [4, 16, 256] {
+            assert_eq!(inference_threads(available), 4);
         }
     }
 

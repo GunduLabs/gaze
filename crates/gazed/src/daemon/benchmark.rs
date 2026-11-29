@@ -51,7 +51,10 @@ pub(super) fn run_inference_benchmark(
     let mut results = Vec::new();
     let synthetic_face = image::RgbImage::from_pixel(112, 112, image::Rgb([128, 128, 128]));
 
-    for (spectrum, models) in std::iter::once(("RGB", sessions.rgb))
+    for (spectrum, models) in sessions
+        .rgb
+        .into_iter()
+        .map(|models| ("RGB", models))
         .chain(sessions.ir.into_iter().map(|models| ("IR", models)))
     {
         {
