@@ -1,13 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Hamza Gouda
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Direct Linux V4L2 `mmap` capture backend for monochrome `GREY` IR cameras.
-//!
-//! Bypasses GStreamer pipeline construction, `decodebin`/`videoconvert`/`videoscale`,
-//! and async teardown for privileged IR verification on UVC `GREY` nodes, falling
-//! back cleanly to GStreamer whenever a camera requires another pixel format or
-//! media-controller routing.
-
 use std::fs::OpenOptions;
 use std::mem::{ManuallyDrop, size_of};
 use std::os::fd::AsRawFd;
@@ -15,10 +8,10 @@ use std::os::unix::fs::OpenOptionsExt;
 
 use opencv::core::Mat;
 use opencv::prelude::*;
-use tracing::warn;
+use tracing::{debug, warn};
 
-use super::FramePoll;
 use super::source::{V4L2_CAP_IO_MC, V4l2Capability, VIDIOC_QUERYCAP, effective_device_caps};
+use super::{CAPTURE_FRAME_HEIGHT, FramePoll};
 
 const V4L2_BUF_TYPE_VIDEO_CAPTURE: u32 = 1;
 const V4L2_MEMORY_MMAP: u32 = 1;
@@ -27,6 +20,20 @@ const V4L2_CAP_VIDEO_CAPTURE: u32 = 0x0000_0001;
 const V4L2_CAP_STREAMING: u32 = 0x0400_0000;
 const V4L2_PIX_FMT_GREY: u32 = u32::from_le_bytes(*b"GREY");
 const V4L2_MMAP_BUFFER_COUNT: u32 = 4;
+const V4L2_FRMSIZE_TYPE_DISCRETE: u32 = 1;
+const V4L2_FRMIVAL_TYPE_DISCRETE: u32 = 1;
+const V4L2_COLORSPACE_JPEG: u32 = 7;
+const V4L2_QUANTIZATION_DEFAULT: u32 = 0;
+const V4L2_QUANTIZATION_FULL_RANGE: u32 = 1;
+const DIRECT_CAPTURE_SUPPORTED: bool = cfg!(all(
+    target_pointer_width = "64",
+    any(
+        target_arch = "x86_64",
+        target_arch = "aarch64",
+        target_arch = "riscv64",
+        target_arch = "loongarch64"
+    )
+));
 
 const fn ioc(dir: u32, kind: u8, nr: u8, size: usize) -> u32 {
     (dir << 30) | ((size as u32) << 16) | ((kind as u32) << 8) | (nr as u32)
@@ -49,6 +56,10 @@ const VIDIOC_DQBUF: u32 = iowr::<V4l2Buffer>(b'V', 17);
 const VIDIOC_STREAMON: u32 = iow::<u32>(b'V', 18);
 const VIDIOC_STREAMOFF: u32 = iow::<u32>(b'V', 19);
 const VIDIOC_G_PARM: u32 = iowr::<V4l2StreamParm>(b'V', 21);
+const VIDIOC_S_PARM: u32 = iowr::<V4l2StreamParm>(b'V', 22);
+const VIDIOC_CROPCAP: u32 = iowr::<V4l2CropCap>(b'V', 58);
+const VIDIOC_ENUM_FRAMESIZES: u32 = iowr::<V4l2FrmSizeEnum>(b'V', 74);
+const VIDIOC_ENUM_FRAMEINTERVALS: u32 = iowr::<V4l2FrmIvalEnum>(b'V', 75);
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -94,6 +105,46 @@ impl Default for V4l2Format {
 struct V4l2Fract {
     numerator: u32,
     denominator: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct V4l2Rect {
+    left: i32,
+    top: i32,
+    width: u32,
+    height: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct V4l2CropCap {
+    type_: u32,
+    bounds: V4l2Rect,
+    defrect: V4l2Rect,
+    pixelaspect: V4l2Fract,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct V4l2FrmSizeEnum {
+    index: u32,
+    pixel_format: u32,
+    type_: u32,
+    size: [u32; 6],
+    reserved: [u32; 2],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct V4l2FrmIvalEnum {
+    index: u32,
+    pixel_format: u32,
+    width: u32,
+    height: u32,
+    type_: u32,
+    interval: [V4l2Fract; 3],
+    reserved: [u32; 2],
 }
 
 #[repr(C)]
@@ -229,15 +280,85 @@ fn format_fourcc(fourcc: u32) -> String {
     }
 }
 
-/// Computes mean pixel luma directly from a planar 8-bit `GREY` buffer without allocating a
-/// 3-channel OpenCV `Mat`. Because [`grey_to_mirrored_bgr_mat`] broadcasts `B = G = R = v`,
-/// BT.601 luma `(29*v + 150*v + 77*v) >> 8 == v` equals the average raw `GREY` byte value.
-fn grey_mean_luma(
+fn frame_size_of(entry: &V4l2FrmSizeEnum) -> (u32, u32) {
+    if entry.type_ == V4L2_FRMSIZE_TYPE_DISCRETE {
+        (entry.size[0], entry.size[1])
+    } else {
+        (entry.size[1], entry.size[4])
+    }
+}
+
+fn is_shorter_interval(a: V4l2Fract, b: V4l2Fract) -> bool {
+    u64::from(a.numerator) * u64::from(b.denominator)
+        < u64::from(b.numerator) * u64::from(a.denominator)
+}
+
+fn largest_grey_frame_size(fd: i32) -> Option<(u32, u32)> {
+    let mut largest = None;
+    for index in 0u32.. {
+        let mut entry = V4l2FrmSizeEnum {
+            index,
+            pixel_format: V4L2_PIX_FMT_GREY,
+            ..Default::default()
+        };
+        if xioctl(fd, VIDIOC_ENUM_FRAMESIZES, &mut entry).is_err() {
+            break;
+        }
+        largest = largest.max(Some(frame_size_of(&entry)));
+        if entry.type_ != V4L2_FRMSIZE_TYPE_DISCRETE {
+            break;
+        }
+    }
+    largest
+}
+
+fn shortest_grey_frame_interval(fd: i32, width: u32, height: u32) -> Option<V4l2Fract> {
+    let mut shortest: Option<V4l2Fract> = None;
+    for index in 0u32.. {
+        let mut entry = V4l2FrmIvalEnum {
+            index,
+            pixel_format: V4L2_PIX_FMT_GREY,
+            width,
+            height,
+            ..Default::default()
+        };
+        if xioctl(fd, VIDIOC_ENUM_FRAMEINTERVALS, &mut entry).is_err() {
+            break;
+        }
+        let interval = entry.interval[0];
+        if interval.numerator > 0
+            && interval.denominator > 0
+            && shortest.is_none_or(|current| is_shorter_interval(interval, current))
+        {
+            shortest = Some(interval);
+        }
+        if entry.type_ != V4L2_FRMIVAL_TYPE_DISCRETE {
+            break;
+        }
+    }
+    shortest
+}
+
+fn grey_levels(pix: &V4l2PixFormat) -> [u8; 256] {
+    let full_range = pix.quantization == V4L2_QUANTIZATION_FULL_RANGE
+        || (pix.quantization == V4L2_QUANTIZATION_DEFAULT
+            && pix.colorspace == V4L2_COLORSPACE_JPEG);
+    std::array::from_fn(|v| {
+        if full_range {
+            v as u8
+        } else {
+            let scaled = (v as u32).saturating_sub(16) * 255;
+            ((scaled + 109) / 219).min(255) as u8
+        }
+    })
+}
+
+fn ensure_grey_layout(
     src: &[u8],
     width: usize,
     height: usize,
     bytesperline: usize,
-) -> anyhow::Result<u8> {
+) -> anyhow::Result<()> {
     anyhow::ensure!(width > 0 && height > 0, "Empty GREY video frame");
     anyhow::ensure!(
         bytesperline >= width,
@@ -251,12 +372,29 @@ fn grey_mean_luma(
         "GREY frame buffer ({} bytes) is smaller than declared frame ({required} bytes)",
         src.len()
     );
+    Ok(())
+}
+
+/// Computes mean pixel luma directly from a planar 8-bit `GREY` buffer without allocating a
+/// 3-channel OpenCV `Mat`. Because [`grey_to_mirrored_bgr_mat`] broadcasts `B = G = R = v`,
+/// BT.601 luma `(29*v + 150*v + 77*v) >> 8 == v` equals the average raw `GREY` byte value.
+fn grey_mean_luma(
+    src: &[u8],
+    width: usize,
+    height: usize,
+    bytesperline: usize,
+    levels: &[u8; 256],
+) -> anyhow::Result<u8> {
+    ensure_grey_layout(src, width, height, bytesperline)?;
 
     let mut sum: u64 = 0;
     for y in 0..height {
         let row_start = y * bytesperline;
         let src_row = &src[row_start..row_start + width];
-        sum += src_row.iter().map(|&v| u64::from(v)).sum::<u64>();
+        sum += src_row
+            .iter()
+            .map(|&v| u64::from(levels[usize::from(v)]))
+            .sum::<u64>();
     }
     let pixel_count = (width * height) as u64;
     Ok((sum / pixel_count) as u8)
@@ -276,20 +414,9 @@ pub(super) fn grey_to_mirrored_bgr_mat(
     width: usize,
     height: usize,
     bytesperline: usize,
+    levels: &[u8; 256],
 ) -> anyhow::Result<Mat> {
-    anyhow::ensure!(width > 0 && height > 0, "Empty GREY video frame");
-    anyhow::ensure!(
-        bytesperline >= width,
-        "GREY bytesperline ({bytesperline}) is smaller than frame width ({width})"
-    );
-    let required = bytesperline
-        .checked_mul(height)
-        .ok_or_else(|| anyhow::anyhow!("GREY frame size overflow"))?;
-    anyhow::ensure!(
-        src.len() >= required,
-        "GREY frame buffer ({} bytes) is smaller than declared frame ({required} bytes)",
-        src.len()
-    );
+    ensure_grey_layout(src, width, height, bytesperline)?;
 
     let cols = i32::try_from(width)?;
     let rows = i32::try_from(height)?;
@@ -317,6 +444,7 @@ pub(super) fn grey_to_mirrored_bgr_mat(
             .iter_mut()
             .zip(src_row.iter().rev())
         {
+            let v = levels[usize::from(v)];
             dst_pixel[0] = v;
             dst_pixel[1] = v;
             dst_pixel[2] = v;
@@ -324,6 +452,51 @@ pub(super) fn grey_to_mirrored_bgr_mat(
     }
 
     Ok(mat)
+}
+
+fn grey_capture_frame(
+    src: &[u8],
+    width: usize,
+    height: usize,
+    bytesperline: usize,
+    levels: &[u8; 256],
+) -> anyhow::Result<Mat> {
+    let target_height = CAPTURE_FRAME_HEIGHT as usize;
+    if height == target_height {
+        return grey_to_mirrored_bgr_mat(src, width, height, bytesperline, levels);
+    }
+    ensure_grey_layout(src, width, height, bytesperline)?;
+    let target_width = width
+        .checked_mul(target_height)
+        .map(|scaled| (scaled + height / 2) / height)
+        .ok_or_else(|| anyhow::anyhow!("GREY frame size overflow"))?;
+    anyhow::ensure!(target_width > 0, "GREY frame is too narrow to scale");
+
+    let grey = unsafe {
+        Mat::new_rows_cols_with_data_unsafe(
+            i32::try_from(height)?,
+            i32::try_from(width)?,
+            opencv::core::CV_8UC1,
+            src.as_ptr() as *mut libc::c_void,
+            bytesperline,
+        )?
+    };
+    let mut scaled = Mat::default();
+    opencv::imgproc::resize(
+        &grey,
+        &mut scaled,
+        opencv::core::Size::new(i32::try_from(target_width)?, CAPTURE_FRAME_HEIGHT),
+        0.0,
+        0.0,
+        opencv::imgproc::INTER_LINEAR,
+    )?;
+    grey_to_mirrored_bgr_mat(
+        scaled.data_bytes()?,
+        target_width,
+        target_height,
+        target_width,
+        levels,
+    )
 }
 
 pub(super) struct V4l2IrCamera {
@@ -334,8 +507,10 @@ pub(super) struct V4l2IrCamera {
     width: u32,
     height: u32,
     bytesperline: usize,
+    levels: Box<[u8; 256]>,
     fps: f64,
     streaming: bool,
+    dropped_frame_logged: bool,
 }
 
 impl Drop for V4l2IrCamera {
@@ -365,6 +540,10 @@ impl V4l2IrCamera {
     }
 
     pub(super) fn open(node: &str, requested_size: Option<(u32, u32)>) -> anyhow::Result<Self> {
+        anyhow::ensure!(
+            DIRECT_CAPTURE_SUPPORTED,
+            "direct V4L2 capture is not supported on this architecture"
+        );
         let file = OpenOptions::new()
             .read(true)
             .write(true)
@@ -386,13 +565,16 @@ impl V4l2IrCamera {
         let mut fmt = V4l2Format::default();
         xioctl(fd, VIDIOC_G_FMT, &mut fmt)?;
         let current_pix = unsafe { *fmt.fmt.pix };
-        if current_pix.pixelformat != V4L2_PIX_FMT_GREY || requested_size.is_some() {
-            let mut desired = current_pix;
-            desired.pixelformat = V4L2_PIX_FMT_GREY;
-            if let Some((w, h)) = requested_size {
-                desired.width = w;
-                desired.height = h;
-            }
+        let mut desired = current_pix;
+        desired.pixelformat = V4L2_PIX_FMT_GREY;
+        if let Some((w, h)) = requested_size.or_else(|| largest_grey_frame_size(fd)) {
+            desired.width = w;
+            desired.height = h;
+        }
+        if desired.pixelformat != current_pix.pixelformat
+            || desired.width != current_pix.width
+            || desired.height != current_pix.height
+        {
             fmt.type_ = V4L2_BUF_TYPE_VIDEO_CAPTURE;
             fmt.fmt.pix = ManuallyDrop::new(desired);
             xioctl(fd, VIDIOC_S_FMT, &mut fmt)?;
@@ -419,18 +601,24 @@ impl V4l2IrCamera {
             );
         }
 
-        let bytesperline = usize::try_from(pix.bytesperline.max(pix.width))?;
-        let mut parm = V4l2StreamParm::default();
-        let fps = if xioctl(fd, VIDIOC_G_PARM, &mut parm).is_ok() {
-            let tpf = unsafe { (*parm.parm.capture).timeperframe };
-            if tpf.numerator > 0 && tpf.denominator > 0 {
-                f64::from(tpf.denominator) / f64::from(tpf.numerator)
-            } else {
-                gaze_core::config::DEFAULT_CAMERA_FPS
-            }
-        } else {
-            gaze_core::config::DEFAULT_CAMERA_FPS
+        let mut cropcap = V4l2CropCap {
+            type_: V4L2_BUF_TYPE_VIDEO_CAPTURE,
+            ..Default::default()
         };
+        if xioctl(fd, VIDIOC_CROPCAP, &mut cropcap).is_ok() {
+            let aspect = cropcap.pixelaspect;
+            anyhow::ensure!(
+                aspect.numerator == 0
+                    || aspect.denominator == 0
+                    || aspect.numerator == aspect.denominator,
+                "{node} has non-square pixels ({}/{})",
+                aspect.numerator,
+                aspect.denominator
+            );
+        }
+
+        let bytesperline = usize::try_from(pix.bytesperline.max(pix.width))?;
+        let fps = Self::configure_frame_interval(fd, pix.width, pix.height);
 
         let mut req = V4l2RequestBuffers {
             count: V4L2_MMAP_BUFFER_COUNT,
@@ -489,8 +677,10 @@ impl V4l2IrCamera {
             width: pix.width,
             height: pix.height,
             bytesperline,
+            levels: Box::new(grey_levels(&pix)),
             fps,
             streaming: false,
+            dropped_frame_logged: false,
         };
 
         let mut stream_type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
@@ -504,6 +694,33 @@ impl V4l2IrCamera {
         camera.streaming = true;
 
         Ok(camera)
+    }
+
+    fn configure_frame_interval(fd: i32, width: u32, height: u32) -> f64 {
+        let mut parm = V4l2StreamParm::default();
+        if xioctl(fd, VIDIOC_G_PARM, &mut parm).is_err() {
+            return gaze_core::config::DEFAULT_CAMERA_FPS;
+        }
+        let mut interval = unsafe { (*parm.parm.capture).timeperframe };
+        if let Some(shortest) = shortest_grey_frame_interval(fd, width, height)
+            && (interval.numerator == 0
+                || interval.denominator == 0
+                || is_shorter_interval(shortest, interval))
+        {
+            let mut requested = V4l2StreamParm::default();
+            requested.parm.capture = ManuallyDrop::new(V4l2CaptureParm {
+                timeperframe: shortest,
+                ..Default::default()
+            });
+            if xioctl(fd, VIDIOC_S_PARM, &mut requested).is_ok() {
+                interval = unsafe { (*requested.parm.capture).timeperframe };
+            }
+        }
+        if interval.numerator > 0 && interval.denominator > 0 {
+            f64::from(interval.denominator) / f64::from(interval.numerator)
+        } else {
+            gaze_core::config::DEFAULT_CAMERA_FPS
+        }
     }
 
     pub(super) fn width(&self) -> u32 {
@@ -522,7 +739,7 @@ impl V4l2IrCamera {
         &mut self,
         timeout_ms: i32,
         stream_error: &mut Option<String>,
-        convert: impl FnOnce(&[u8], usize, usize, usize) -> anyhow::Result<T>,
+        convert: impl FnOnce(&[u8], usize, usize, usize, &[u8; 256]) -> anyhow::Result<T>,
     ) -> Result<Option<T>, ()> {
         let fd = self.file.as_raw_fd();
         let mut pfd = libc::pollfd {
@@ -554,18 +771,32 @@ impl V4l2IrCamera {
             return Err(());
         }
 
-        let mut buf = V4l2Buffer {
-            type_: V4L2_BUF_TYPE_VIDEO_CAPTURE,
-            memory: V4L2_MEMORY_MMAP,
-            ..Default::default()
-        };
-        if let Err(err) = xioctl(fd, VIDIOC_DQBUF, &mut buf) {
-            if err.raw_os_error() == Some(libc::EAGAIN) {
-                return Ok(None);
+        let mut newest: Option<V4l2Buffer> = None;
+        loop {
+            let mut buf = V4l2Buffer {
+                type_: V4L2_BUF_TYPE_VIDEO_CAPTURE,
+                memory: V4L2_MEMORY_MMAP,
+                ..Default::default()
+            };
+            match xioctl(fd, VIDIOC_DQBUF, &mut buf) {
+                Ok(()) => {
+                    if let Some(mut stale) = newest.replace(buf)
+                        && let Err(err) = xioctl(fd, VIDIOC_QBUF, &mut stale)
+                    {
+                        *stream_error = Some(format!("VIDIOC_QBUF failed on {}: {err}", self.node));
+                        return Err(());
+                    }
+                }
+                Err(err) if err.raw_os_error() == Some(libc::EAGAIN) => break,
+                Err(err) => {
+                    *stream_error = Some(format!("VIDIOC_DQBUF failed on {}: {err}", self.node));
+                    return Err(());
+                }
             }
-            *stream_error = Some(format!("VIDIOC_DQBUF failed on {}: {err}", self.node));
-            return Err(());
         }
+        let Some(mut buf) = newest else {
+            return Ok(None);
+        };
 
         let frame_result = if buf.flags & V4L2_BUF_FLAG_ERROR != 0 {
             Err(anyhow::anyhow!("V4L2 driver flagged frame error"))
@@ -581,6 +812,7 @@ impl V4l2IrCamera {
                 self.width as usize,
                 self.height as usize,
                 self.bytesperline,
+                &self.levels,
             )
         } else {
             Err(anyhow::anyhow!(
@@ -597,7 +829,12 @@ impl V4l2IrCamera {
         match frame_result {
             Ok(value) => Ok(Some(value)),
             Err(err) => {
-                warn!("Dropping V4L2 IR frame: {err:#}");
+                if self.dropped_frame_logged {
+                    debug!("Dropping V4L2 IR frame: {err:#}");
+                } else {
+                    warn!("Dropping V4L2 IR frame: {err:#}");
+                    self.dropped_frame_logged = true;
+                }
                 Ok(None)
             }
         }
@@ -608,7 +845,7 @@ impl V4l2IrCamera {
         timeout_ms: i32,
         stream_error: &mut Option<String>,
     ) -> FramePoll {
-        match self.poll_dequeued(timeout_ms, stream_error, grey_to_mirrored_bgr_mat) {
+        match self.poll_dequeued(timeout_ms, stream_error, grey_capture_frame) {
             Ok(Some(mat)) => FramePoll::Frame(mat),
             Ok(None) => FramePoll::Timeout,
             Err(()) => FramePoll::Ended,
@@ -628,12 +865,12 @@ impl V4l2IrCamera {
         match self.poll_dequeued(
             timeout_ms,
             stream_error,
-            |raw, width, height, bytesperline| {
-                let luma = grey_mean_luma(raw, width, height, bytesperline)?;
+            |raw, width, height, bytesperline, levels| {
+                let luma = grey_mean_luma(raw, width, height, bytesperline, levels)?;
                 if luma < dark_luma_threshold {
                     return Ok(RawSample::Dark(luma));
                 }
-                let mat = grey_to_mirrored_bgr_mat(raw, width, height, bytesperline)?;
+                let mat = grey_capture_frame(raw, width, height, bytesperline, levels)?;
                 Ok(RawSample::Lit(mat, luma))
             },
         ) {
@@ -648,11 +885,17 @@ impl V4l2IrCamera {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::camera::frame_to_bytes;
+    use crate::camera::{frame_mean_luma, frame_to_bytes};
 
-    #[cfg(target_pointer_width = "64")]
+    fn full_range() -> [u8; 256] {
+        std::array::from_fn(|v| v as u8)
+    }
+
     #[test]
-    fn v4l2_uapi_layouts_and_ioctls_match_linux_x86_64() {
+    fn v4l2_uapi_layouts_and_ioctls_match_the_kernel() {
+        if !DIRECT_CAPTURE_SUPPORTED {
+            return;
+        }
         assert_eq!(VIDIOC_G_FMT, 0xc0d0_5604);
         assert_eq!(VIDIOC_S_FMT, 0xc0d0_5605);
         assert_eq!(VIDIOC_REQBUFS, 0xc014_5608);
@@ -662,6 +905,10 @@ mod tests {
         assert_eq!(VIDIOC_STREAMON, 0x4004_5612);
         assert_eq!(VIDIOC_STREAMOFF, 0x4004_5613);
         assert_eq!(VIDIOC_G_PARM, 0xc0cc_5615);
+        assert_eq!(VIDIOC_S_PARM, 0xc0cc_5616);
+        assert_eq!(VIDIOC_CROPCAP, 0xc02c_563a);
+        assert_eq!(VIDIOC_ENUM_FRAMESIZES, 0xc02c_564a);
+        assert_eq!(VIDIOC_ENUM_FRAMEINTERVALS, 0xc034_564b);
 
         assert_eq!(size_of::<V4l2Format>(), 208);
         assert_eq!(std::mem::offset_of!(V4l2Format, fmt), 8);
@@ -672,6 +919,64 @@ mod tests {
         assert_eq!(std::mem::offset_of!(V4l2Buffer, memory), 60);
         assert_eq!(std::mem::offset_of!(V4l2Buffer, m), 64);
         assert_eq!(std::mem::offset_of!(V4l2Buffer, length), 72);
+        assert_eq!(size_of::<V4l2CropCap>(), 44);
+        assert_eq!(std::mem::offset_of!(V4l2CropCap, pixelaspect), 36);
+        assert_eq!(size_of::<V4l2FrmSizeEnum>(), 44);
+        assert_eq!(size_of::<V4l2FrmIvalEnum>(), 52);
+        assert_eq!(std::mem::offset_of!(V4l2FrmIvalEnum, interval), 20);
+    }
+
+    #[test]
+    fn frame_sizes_read_discrete_and_stepwise_maximums() {
+        let discrete = V4l2FrmSizeEnum {
+            type_: V4L2_FRMSIZE_TYPE_DISCRETE,
+            size: [640, 360, 0, 0, 0, 0],
+            ..Default::default()
+        };
+        assert_eq!(frame_size_of(&discrete), (640, 360));
+        let stepwise = V4l2FrmSizeEnum {
+            type_: 3,
+            size: [160, 1280, 16, 120, 720, 8],
+            ..Default::default()
+        };
+        assert_eq!(frame_size_of(&stepwise), (1280, 720));
+    }
+
+    #[test]
+    fn shorter_intervals_mean_higher_frame_rates() {
+        let fps30 = V4l2Fract {
+            numerator: 1,
+            denominator: 30,
+        };
+        let fps15 = V4l2Fract {
+            numerator: 2,
+            denominator: 30,
+        };
+        assert!(is_shorter_interval(fps30, fps15));
+        assert!(!is_shorter_interval(fps15, fps30));
+        assert!(!is_shorter_interval(fps30, fps30));
+    }
+
+    #[test]
+    fn capture_frames_scale_to_the_pipeline_height_and_keep_aspect() {
+        let raw = [0u8, 0, 200, 200, 0, 0, 200, 200];
+        let mat = grey_capture_frame(&raw, 4, 2, 4, &full_range()).unwrap();
+        assert_eq!((mat.cols(), mat.rows()), (960, CAPTURE_FRAME_HEIGHT));
+        let bytes = frame_to_bytes(&mat).unwrap();
+        assert_eq!(&bytes[..3], [200, 200, 200]);
+        assert_eq!(&bytes[bytes.len() - 3..], [0, 0, 0]);
+
+        let wide = vec![77u8; 640 * 360];
+        let mat = grey_capture_frame(&wide, 640, 360, 640, &full_range()).unwrap();
+        assert_eq!((mat.cols(), mat.rows()), (853, CAPTURE_FRAME_HEIGHT));
+        assert!(frame_to_bytes(&mat).unwrap().iter().all(|&v| v == 77));
+    }
+
+    #[test]
+    fn capture_frames_already_at_the_pipeline_height_are_not_rescaled() {
+        let raw = vec![9u8; 2 * 480];
+        let mat = grey_capture_frame(&raw, 2, 480, 2, &full_range()).unwrap();
+        assert_eq!((mat.cols(), mat.rows()), (2, CAPTURE_FRAME_HEIGHT));
     }
 
     #[test]
@@ -680,7 +985,7 @@ mod tests {
         // row 0: [10, 20, 30 | pad=99] -> mirrored BGR: [30,30,30, 20,20,20, 10,10,10]
         // row 1: [40, 50, 60 | pad=88] -> mirrored BGR: [60,60,60, 50,50,50, 40,40,40]
         let raw = [10u8, 20, 30, 99, 40, 50, 60, 88];
-        let mat = grey_to_mirrored_bgr_mat(&raw, 3, 2, 4).unwrap();
+        let mat = grey_to_mirrored_bgr_mat(&raw, 3, 2, 4, &full_range()).unwrap();
         assert_eq!((mat.cols(), mat.rows()), (3, 2));
         assert_eq!(
             frame_to_bytes(&mat).unwrap(),
@@ -692,9 +997,9 @@ mod tests {
 
     #[test]
     fn grey_conversion_rejects_invalid_dimensions_or_truncated_buffers() {
-        assert!(grey_to_mirrored_bgr_mat(&[1, 2, 3], 0, 1, 1).is_err());
-        assert!(grey_to_mirrored_bgr_mat(&[1, 2, 3], 4, 1, 3).is_err());
-        assert!(grey_to_mirrored_bgr_mat(&[1, 2, 3], 2, 2, 2).is_err());
+        assert!(grey_to_mirrored_bgr_mat(&[1, 2, 3], 0, 1, 1, &full_range()).is_err());
+        assert!(grey_to_mirrored_bgr_mat(&[1, 2, 3], 4, 1, 3, &full_range()).is_err());
+        assert!(grey_to_mirrored_bgr_mat(&[1, 2, 3], 2, 2, 2, &full_range()).is_err());
     }
 
     #[test]
@@ -703,16 +1008,50 @@ mod tests {
         // Row 1: [150, 200, 250 | pad=255]
         // Exact mean of [0, 50, 100, 150, 200, 250] = 750 / 6 = 125.
         let raw = [0u8, 50, 100, 255, 150, 200, 250, 255];
-        let luma = grey_mean_luma(&raw, 3, 2, 4).unwrap();
-        let mat = grey_to_mirrored_bgr_mat(&raw, 3, 2, 4).unwrap();
+        let luma = grey_mean_luma(&raw, 3, 2, 4, &full_range()).unwrap();
+        let mat = grey_to_mirrored_bgr_mat(&raw, 3, 2, 4, &full_range()).unwrap();
         assert_eq!(luma, 125);
-        assert_eq!(luma, crate::face::frame_mean_luma(&mat).unwrap());
+        assert_eq!(luma, frame_mean_luma(&mat).unwrap());
+
+        let limited = grey_levels(&V4l2PixFormat::default());
+        let luma = grey_mean_luma(&raw, 3, 2, 4, &limited).unwrap();
+        let mat = grey_to_mirrored_bgr_mat(&raw, 3, 2, 4, &limited).unwrap();
+        assert_eq!(luma, frame_mean_luma(&mat).unwrap());
+    }
+
+    #[test]
+    fn limited_range_grey_expands_like_gstreamer() {
+        let limited = grey_levels(&V4l2PixFormat::default());
+        assert_eq!(
+            (limited[0], limited[16], limited[235], limited[255]),
+            (0, 0, 255, 255)
+        );
+        for (raw, gstreamer) in [(19u8, 1u8), (30, 14), (64, 54), (128, 128), (200, 212)] {
+            let expanded = limited[usize::from(raw)];
+            assert!(
+                expanded.abs_diff(gstreamer) <= 3,
+                "{raw} expanded to {expanded}, GStreamer gives {gstreamer}"
+            );
+        }
+
+        for pix in [
+            V4l2PixFormat {
+                quantization: V4L2_QUANTIZATION_FULL_RANGE,
+                ..Default::default()
+            },
+            V4l2PixFormat {
+                colorspace: V4L2_COLORSPACE_JPEG,
+                ..Default::default()
+            },
+        ] {
+            assert_eq!(grey_levels(&pix), full_range());
+        }
     }
 
     #[test]
     fn grey_mean_luma_rejects_invalid_buffers() {
-        assert!(grey_mean_luma(&[1, 2, 3], 0, 1, 1).is_err());
-        assert!(grey_mean_luma(&[1, 2, 3], 4, 1, 3).is_err());
-        assert!(grey_mean_luma(&[1, 2, 3], 2, 2, 2).is_err());
+        assert!(grey_mean_luma(&[1, 2, 3], 0, 1, 1, &full_range()).is_err());
+        assert!(grey_mean_luma(&[1, 2, 3], 4, 1, 3, &full_range()).is_err());
+        assert!(grey_mean_luma(&[1, 2, 3], 2, 2, 2, &full_range()).is_err());
     }
 }

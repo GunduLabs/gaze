@@ -19,6 +19,7 @@ pub use source::*;
 
 const REALTEK_IR_YUY2_WIDTH: u32 = 640;
 const REALTEK_IR_YUY2_HEIGHT: u32 = 480;
+const CAPTURE_FRAME_HEIGHT: i32 = 480;
 const REQUIRED_CAMERA_ELEMENTS: [&str; 7] = [
     "appsink",
     "decodebin",
@@ -520,7 +521,11 @@ impl Camera {
                         stream_error: None,
                     });
                 }
-                Err(err) if device_is_busy(&format!("{err:#}")) => return Err(err),
+                Err(err) if device_is_busy(&format!("{err:#}")) => {
+                    anyhow::bail!(
+                        "The camera is already in use by another program ({camera_source}): {err:#}"
+                    );
+                }
                 Err(err) => {
                     info!(
                         node = %node,
@@ -758,7 +763,7 @@ impl Camera {
         // Pin only height and PAR: adding width squishes 16:9 to 4:3; dropping PAR stretches it.
         let caps = gstreamer::Caps::builder("video/x-raw")
             .field("format", "BGR")
-            .field("height", 480)
+            .field("height", CAPTURE_FRAME_HEIGHT)
             .field("pixel-aspect-ratio", gstreamer::Fraction::new(1, 1))
             .build();
         appsink.set_caps(Some(&caps));
@@ -887,7 +892,7 @@ impl Camera {
                 }
                 CameraBackend::GStreamer(_) => {
                     let frame = self.next_interruptible(stop)?;
-                    let luma = crate::face::frame_mean_luma(&frame).unwrap_or(0);
+                    let luma = frame_mean_luma(&frame).unwrap_or(0);
                     if luma < dark_luma_threshold {
                         return Some(IrSample::Dark { luma });
                     }
@@ -1009,6 +1014,39 @@ impl GStreamerCamera {
         }
         gaze_core::config::DEFAULT_CAMERA_FPS
     }
+}
+
+pub fn frame_mean_luma(frame: &Mat) -> anyhow::Result<u8> {
+    let size = frame.size()?;
+    let pixel_count = (size.width.max(0) * size.height.max(0)) as usize;
+    if pixel_count == 0 {
+        return Ok(0);
+    }
+
+    let channels = frame.channels() as usize;
+    if channels == 0 {
+        return Ok(0);
+    }
+
+    let bytes = frame.data_bytes()?;
+    let total: u64 = bytes
+        .chunks_exact(channels)
+        .take(pixel_count)
+        .map(|pixel| {
+            let luminance = if channels >= 3 {
+                let b = pixel[0] as u32;
+                let g = pixel[1] as u32;
+                let r = pixel[2] as u32;
+                (77 * r + 150 * g + 29 * b) >> 8
+            } else {
+                pixel.iter().map(|&v| v as u32).sum::<u32>() / channels as u32
+            };
+            luminance as u64
+        })
+        .sum();
+
+    let mean = total / pixel_count as u64;
+    Ok(mean as u8)
 }
 
 fn camera_pipeline(
