@@ -364,8 +364,10 @@ fn mat_is_monochrome_bgr(mat: &Mat) -> bool {
         return false;
     }
     bytes
-        .chunks_exact(3)
-        .all(|pixel| pixel[0] == pixel[1] && pixel[1] == pixel[2])
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .all(|[b, g, r]| b == g && g == r)
 }
 
 fn nms(boxes: &[[f32; 4]], scores: &[f32], iou_threshold: f32) -> Vec<usize> {
