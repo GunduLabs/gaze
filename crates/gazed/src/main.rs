@@ -139,7 +139,9 @@ fn main() -> anyhow::Result<()> {
     gaze_vision::inference::prepare_environment(&config.inference)?;
     // OpenCV's TBB backend otherwise spawns a worker thread per logical CPU just for
     // small frame resizes; one thread is faster and avoids idle worker threads and arenas.
-    let _ = opencv::core::set_num_threads(1);
+    if let Err(error) = opencv::core::set_num_threads(1) {
+        warn!("failed to limit OpenCV to one thread: {error}");
+    }
     run(config)
 }
 

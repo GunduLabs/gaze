@@ -93,10 +93,12 @@ Gaze always loads its `.onnx` models through ONNX Runtime. Cached models are
 checksum-verified; corrupt files trigger a fresh download, and replacements are
 published atomically after verification.
 
-RGB and IR use separate detector sessions. IR detector and recognizer sessions are
-loaded only when `cameras.ir` is configured. Each ONNX Runtime session uses at most
-two intra-op threads, sequential graph execution, and no thread-pool spinning;
-accelerator providers may manage additional threads of their own.
+RGB and IR use separate detector sessions. RGB detector, recognizer, and
+liveness sessions are loaded only when an RGB camera is configured, and IR
+detector and recognizer sessions only when an IR camera is configured. All
+ONNX Runtime sessions share one thread pool of up to four intra-op threads,
+with sequential graph execution and no thread-pool spinning; accelerator
+providers may manage additional threads of their own.
 
 The default uses the ONNX Runtime CPU execution provider:
 
