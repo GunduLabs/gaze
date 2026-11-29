@@ -114,11 +114,8 @@ fn main() -> anyhow::Result<()> {
     if args.len() == 1 && args[0] == "--migrate-legacy-templates" {
         let dek = tpm::load_or_create_dek(std::path::Path::new(tpm::STATE_DIR))?;
         let cipher = crypto::EmbeddingCipher::new(&dek);
-        let db = UserDatabase::new_with_cipher(
-            USERS_DIR,
-            config.enrollment.max_templates as usize,
-            None,
-        )?;
+        let db =
+            UserDatabase::new_unloaded(USERS_DIR, config.enrollment.max_templates as usize, None)?;
         let migrated = db.migrate_legacy_with(&cipher)?;
         info!(
             migrated,
@@ -265,7 +262,7 @@ async fn run(mut config: Config) -> anyhow::Result<()> {
     };
 
     let encrypt_templates = config.storage.encrypt_templates;
-    let mut db = UserDatabase::new_with_cipher(
+    let mut db = UserDatabase::new_unloaded(
         USERS_DIR,
         config.enrollment.max_templates as usize,
         dek.as_ref().map(|dek| crypto::EmbeddingCipher::new(dek)),
@@ -280,7 +277,6 @@ async fn run(mut config: Config) -> anyhow::Result<()> {
                     migrated,
                     "Bound existing templates to owner-checked TPM encryption"
                 );
-                db.load_all()?;
             }
         }
         if let Err(e) = db.require_bound_templates() {
@@ -299,7 +295,6 @@ async fn run(mut config: Config) -> anyhow::Result<()> {
                     decrypted = n,
                     "Decrypted templates after encryption was disabled"
                 );
-                db.load_all()?;
             }
             Err(e) => warn!(
                 "template encryption is disabled but encrypted templates remain and could not \

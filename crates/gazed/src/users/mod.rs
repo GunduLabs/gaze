@@ -355,7 +355,17 @@ impl UserDatabase {
         max_templates: usize,
         cipher: Option<EmbeddingCipher>,
     ) -> anyhow::Result<Self> {
-        let mut db = Self {
+        let mut db = Self::new_unloaded(base_dir, max_templates, cipher)?;
+        db.load_all()?;
+        Ok(db)
+    }
+
+    pub fn new_unloaded(
+        base_dir: &str,
+        max_templates: usize,
+        cipher: Option<EmbeddingCipher>,
+    ) -> anyhow::Result<Self> {
+        let db = Self {
             base_dir: if Path::new(base_dir).is_absolute() {
                 PathBuf::from(base_dir)
             } else {
@@ -373,7 +383,6 @@ impl UserDatabase {
         };
         db.init_dirs()?;
         db.cleanup_abandoned_staging()?;
-        db.load_all()?;
         Ok(db)
     }
 
@@ -1194,6 +1203,28 @@ mod tests {
             Some(StoreFormat::Encrypted)
         );
         assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn unloaded_store_migrates_plaintext_before_the_first_load() {
+        let temp = TempDir::new("unloaded-migrate");
+        let base = temp.path().to_str().unwrap();
+        let mut plain = UserDatabase::new(base, 4).unwrap();
+        plain
+            .add_template(
+                "alice",
+                "work",
+                "1",
+                rgb_embeds(vec![embedding(&[1.0, 0.0])]),
+            )
+            .unwrap();
+
+        let mut db = UserDatabase::new_unloaded(base, 4, Some(test_cipher())).unwrap();
+        assert!(db.get_user_embeddings("alice").is_none());
+        assert_eq!(db.migrate_legacy_with(&test_cipher()).unwrap(), 1);
+        db.require_bound_templates().unwrap();
+        db.load_all().unwrap();
+        assert_eq!(db.get_user_embeddings("alice").unwrap().len(), 1);
     }
 
     #[test]
