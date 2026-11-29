@@ -156,11 +156,23 @@ pub fn resolve_node_for(source: &str, want_color: bool) -> Option<String> {
 
     let target = target.trim_matches(|c| c == '"' || c == '\'');
 
-    gstreamer::init().ok()?;
+    // Fast path: resolve udev /dev/v4l/by-path directly without spawning GstDeviceMonitor
+    // (which probes libcamera and blocks ~230ms per unlock).
+    let guess = match pipewire_target_node(target, want_color) {
+        Some(TargetNode::Exact(node)) => return Some(node),
+        Some(TargetNode::Guess(node)) => Some(node),
+        None => None,
+    };
+
+    if gstreamer::init().is_err() {
+        return guess;
+    }
     let monitor = gstreamer::DeviceMonitor::new();
     let caps = gstreamer::Caps::builder("video/x-raw").build();
     monitor.add_filter(Some("Video/Source"), Some(&caps));
-    monitor.start().ok()?;
+    if monitor.start().is_err() {
+        return guess;
+    }
     wait_for_device_updates(&monitor);
     let devices = monitor.devices();
     monitor.stop();
@@ -175,9 +187,7 @@ pub fn resolve_node_for(source: &str, want_color: bool) -> Option<String> {
         }
     }
 
-    // Without a PipeWire session the target names no device the monitor saw, but udev still
-    // links the node it was named after.
-    node_from_pipewire_target(target, want_color)
+    guess
 }
 
 /// A GStreamer source element, or a request to resolve a USB VID:PID to a
@@ -578,6 +588,10 @@ pub(super) fn libcamera_fallback_applies(
 
 pub(super) const VIDIOC_QUERYCAP: libc::c_ulong = 0x8068_5600;
 
+pub(super) const V4L2_CAP_VIDEO_CAPTURE: u32 = 0x0000_0001;
+
+pub(super) const V4L2_CAP_VIDEO_CAPTURE_MPLANE: u32 = 0x0000_1000;
+
 pub(super) const V4L2_CAP_IO_MC: u32 = 0x2000_0000;
 
 pub(super) const V4L2_CAP_DEVICE_CAPS: u32 = 0x8000_0000;
@@ -601,16 +615,14 @@ pub(super) fn effective_device_caps(capabilities: u32, device_caps: u32) -> u32 
     }
 }
 
-pub(super) fn node_requires_media_controller(node: &str) -> bool {
+pub(super) fn query_v4l2_device_caps(node: &str) -> Option<u32> {
     use std::os::unix::fs::OpenOptionsExt;
 
-    let Ok(file) = std::fs::OpenOptions::new()
+    let file = std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NONBLOCK)
         .open(node)
-    else {
-        return false;
-    };
+        .ok()?;
     let mut cap = V4l2Capability {
         _driver: [0; 16],
         _card: [0; 32],
@@ -623,11 +635,20 @@ pub(super) fn node_requires_media_controller(node: &str) -> bool {
     let ret = unsafe {
         libc::ioctl(
             file.as_raw_fd(),
-            VIDIOC_QUERYCAP,
+            VIDIOC_QUERYCAP as libc::Ioctl,
             &mut cap as *mut V4l2Capability,
         )
     };
-    ret == 0 && effective_device_caps(cap.capabilities, cap.device_caps) & V4L2_CAP_IO_MC != 0
+    (ret == 0).then(|| effective_device_caps(cap.capabilities, cap.device_caps))
+}
+
+pub(super) fn node_supports_video_capture(node: &str) -> bool {
+    query_v4l2_device_caps(node)
+        .is_some_and(|caps| caps & (V4L2_CAP_VIDEO_CAPTURE | V4L2_CAP_VIDEO_CAPTURE_MPLANE) != 0)
+}
+
+pub(super) fn node_requires_media_controller(node: &str) -> bool {
+    query_v4l2_device_caps(node).is_some_and(|caps| caps & V4L2_CAP_IO_MC != 0)
 }
 
 pub(super) fn libcamera_color_source() -> Option<String> {
@@ -815,15 +836,19 @@ pub(super) fn nodes_for_by_path(by_path: &str) -> Vec<String> {
         .collect()
 }
 
-pub(super) fn pipewire_target_nodes(target: &str) -> Option<Vec<String>> {
+fn pipewire_target_lookup(target: &str) -> Option<(Vec<String>, bool)> {
     let by_path = v4l2_by_path_for_target(target)?;
-    let mut nodes = nodes_for_by_path(&by_path);
+    let nodes = nodes_for_by_path(&by_path);
     if nodes.is_empty()
         && let Some(base) = without_dedup_suffix(&by_path)
     {
-        nodes = nodes_for_by_path(base);
+        return Some((nodes_for_by_path(base), false));
     }
-    Some(nodes)
+    Some((nodes, true))
+}
+
+pub(super) fn pipewire_target_nodes(target: &str) -> Option<Vec<String>> {
+    pipewire_target_lookup(target).map(|(nodes, _)| nodes)
 }
 
 const V4L2_CLASS_DIR: &str = "/sys/class/video4linux";
@@ -862,19 +887,75 @@ pub fn camera_disconnected(source: &str, want_color: bool, allow_nonphysical: bo
     names_device && resolve_privileged_node(source, want_color, allow_nonphysical).is_none()
 }
 
-/// Resolves a pinned PipeWire target to its V4L2 node. A device may link several nodes, including
-/// non-capture nodes such as metadata; negotiated caps distinguish the usable camera node.
-pub(super) fn node_from_pipewire_target(target: &str, want_color: bool) -> Option<String> {
-    let nodes = pipewire_target_nodes(target)?;
-    if let [only] = nodes.as_slice() {
-        return Some(only.clone());
-    }
-    let capturable = v4l2_nodes_with_color(want_color);
+pub(super) fn select_capture_nodes(
+    nodes: &[String],
+    mut is_capture: impl FnMut(&str) -> bool,
+) -> Vec<String> {
     nodes
         .iter()
-        .find(|node| capturable.contains(node))
-        .or_else(|| nodes.first())
+        .filter(|node| is_capture(node))
         .cloned()
+        .collect()
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum TargetNode {
+    Exact(String),
+    Guess(String),
+}
+
+impl TargetNode {
+    fn into_node(self) -> String {
+        match self {
+            Self::Exact(node) | Self::Guess(node) => node,
+        }
+    }
+}
+
+pub(super) fn pick_target_node(
+    nodes: &[String],
+    is_capture: impl FnMut(&str) -> bool,
+    capturable: impl FnOnce() -> Vec<String>,
+) -> Option<TargetNode> {
+    match nodes {
+        [] => return None,
+        [only] => return Some(TargetNode::Exact(only.clone())),
+        _ => {}
+    }
+    let capture_nodes = select_capture_nodes(nodes, is_capture);
+    if let [only] = capture_nodes.as_slice() {
+        return Some(TargetNode::Exact(only.clone()));
+    }
+    let candidates = if capture_nodes.is_empty() {
+        nodes
+    } else {
+        capture_nodes.as_slice()
+    };
+    let capturable = capturable();
+    candidates
+        .iter()
+        .find(|node| capturable.contains(node))
+        .or_else(|| candidates.first())
+        .cloned()
+        .map(TargetNode::Guess)
+}
+
+fn pipewire_target_node(target: &str, want_color: bool) -> Option<TargetNode> {
+    let (nodes, exact_path) = pipewire_target_lookup(target)?;
+    let picked = pick_target_node(&nodes, node_supports_video_capture, || {
+        v4l2_nodes_with_color(want_color)
+    })?;
+    Some(match picked {
+        TargetNode::Exact(node) if !exact_path => TargetNode::Guess(node),
+        picked => picked,
+    })
+}
+
+/// Resolves a pinned PipeWire target to its V4L2 node. A device may link several nodes, including
+/// non-capture nodes such as metadata; VIDIOC_QUERYCAP filters capture nodes directly before
+/// falling back to negotiated GStreamer caps if multiple capture nodes share one interface.
+pub(super) fn node_from_pipewire_target(target: &str, want_color: bool) -> Option<String> {
+    pipewire_target_node(target, want_color).map(TargetNode::into_node)
 }
 
 #[cfg(test)]
@@ -1730,5 +1811,60 @@ mod tests {
         ])));
         assert!(!acl_xattr_grants_named_write(&[2, 0, 0, 0]));
         assert!(!acl_xattr_grants_named_write(&[2, 0, 0]));
+    }
+
+    #[test]
+    fn select_capture_nodes_drops_metadata_siblings() {
+        let siblings = vec!["/dev/video2".to_string(), "/dev/video3".to_string()];
+        let selected = select_capture_nodes(&siblings, |node| node == "/dev/video2");
+        assert_eq!(selected, vec!["/dev/video2".to_string()]);
+    }
+
+    fn nodes(names: &[&str]) -> Vec<String> {
+        names.iter().map(|name| name.to_string()).collect()
+    }
+
+    #[test]
+    fn a_lone_node_is_exact_without_probing() {
+        let picked = pick_target_node(
+            &nodes(&["/dev/video0"]),
+            |_| panic!("no capture probe for a lone node"),
+            || panic!("no caps probe for a lone node"),
+        );
+        assert_eq!(picked, Some(TargetNode::Exact("/dev/video0".into())));
+    }
+
+    #[test]
+    fn a_lone_capture_node_beside_metadata_is_exact() {
+        let picked = pick_target_node(
+            &nodes(&["/dev/video2", "/dev/video3"]),
+            |node| node == "/dev/video2",
+            || panic!("no caps probe for a lone capture node"),
+        );
+        assert_eq!(picked, Some(TargetNode::Exact("/dev/video2".into())));
+    }
+
+    #[test]
+    fn several_capture_nodes_pick_by_color_as_a_guess() {
+        let picked = pick_target_node(
+            &nodes(&["/dev/video0", "/dev/video1", "/dev/video2"]),
+            |node| node != "/dev/video1",
+            || nodes(&["/dev/video1", "/dev/video2"]),
+        );
+        assert_eq!(picked, Some(TargetNode::Guess("/dev/video2".into())));
+    }
+
+    #[test]
+    fn unprobeable_nodes_fall_back_to_the_first_as_a_guess() {
+        let picked = pick_target_node(&nodes(&["/dev/video4", "/dev/video5"]), |_| false, Vec::new);
+        assert_eq!(picked, Some(TargetNode::Guess("/dev/video4".into())));
+    }
+
+    #[test]
+    fn no_nodes_pick_nothing() {
+        assert_eq!(
+            pick_target_node(&[], |_| panic!("no probe"), || panic!("no probe")),
+            None
+        );
     }
 }

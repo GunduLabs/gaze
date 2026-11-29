@@ -695,6 +695,7 @@ impl Camera {
         pipewire: Option<PipeWireSession>,
         frame_size: Option<(u32, u32)>,
     ) -> anyhow::Result<Self> {
+        gstreamer::init()?;
         let pipeline_str = camera_pipeline(src_element, force_ir_yuy2, frame_size);
         info!("Attempting to open GStreamer camera: {}", pipeline_str);
 

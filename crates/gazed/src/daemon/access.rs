@@ -254,17 +254,19 @@ impl AuthDaemon {
     }
     pub(super) async fn lid_is_closed_via_upower() -> Option<bool> {
         let conn = system_bus().await.ok()?;
-        let proxy = zbus::Proxy::new(
-            &conn,
-            "org.freedesktop.UPower",
-            "/org/freedesktop/UPower",
-            "org.freedesktop.UPower",
-        )
-        .await
-        .ok()?;
-        let present: bool = proxy.get_property("LidIsPresent").await.ok()?;
-        let closed: bool = proxy.get_property("LidIsClosed").await.ok()?;
-        Some(Self::upower_lid_closed(present, closed))
+        let proxy: zbus::Proxy<'_> = zbus::proxy::Builder::new(&conn)
+            .destination("org.freedesktop.UPower")
+            .path("/org/freedesktop/UPower")
+            .interface("org.freedesktop.UPower")
+            .cache_properties(zbus::proxy::CacheProperties::No)
+            .build()
+            .await
+            .ok()?;
+        let (present, closed) = tokio::join!(
+            proxy.get_property::<bool>("LidIsPresent"),
+            proxy.get_property::<bool>("LidIsClosed"),
+        );
+        Some(Self::upower_lid_closed(present.ok()?, closed.ok()?))
     }
 
     pub(super) async fn is_lid_closed() -> bool {

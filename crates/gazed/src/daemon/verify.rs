@@ -462,12 +462,16 @@ impl AuthDaemon {
         let mut rx =
             replace_claim_task(&self.claim_state, &self.active_cancel, claim.epoch).await?;
         let config = self.settings.for_run(&mut rx).await?;
-        let lid_wait = tokio::select! {
+        let (lid_wait, active_session) = tokio::select! {
             biased;
             _ = &mut rx => return Err(fdo::Error::Failed("capture cancelled".into())),
             result = async {
                 self.ensure_auth_not_aborted(&header, &config.auth, elevating_uid).await?;
-                self.lid_closed_wait(config.auth.abort_if_lid_closed).await
+                let (lid, session) = tokio::join!(
+                    self.lid_closed_wait(config.auth.abort_if_lid_closed),
+                    active_session(),
+                );
+                Ok::<_, fdo::Error>((lid?, session))
             } => result?,
         };
         let mut sleeping = self.sleeping.clone();
@@ -487,7 +491,6 @@ impl AuthDaemon {
         let db_arc = self.db.clone();
         let rgb_threshold = config.security.rgb_threshold();
         let ir_threshold = config.security.ir_threshold();
-        let active_session = active_session().await;
         let surface = Self::classify_surface(pam_service.as_deref(), active_session.as_ref());
         let lock_elapsed_ms = self.lock_elapsed_ms(active_session.as_ref()).await;
         let delay = Duration::from_millis(config.auth.start_delay_after_lock_ms(
