@@ -31,7 +31,7 @@ use gaze_core::desktop::{
     gdm_greeter_dconf_source,
 };
 use gaze_core::ir::led::IrLed;
-use gaze_vision::camera::{Camera, CameraKind, resolve_configured_sources};
+use gaze_vision::camera::{Camera, CameraKind, IrSample, resolve_configured_sources};
 use gaze_vision::detect::FaceDetector;
 use gaze_vision::face::{
     EnrollmentPoseStability, FaceChecker, IrDarkFrameGate, IrFrameKind, RgbFrameKind,
