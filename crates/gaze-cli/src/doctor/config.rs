@@ -13,12 +13,31 @@ pub(super) fn check_systemd(report: &mut Report) {
         return;
     }
 
-    match command_output("systemctl", &["is-active", "gazed"]) {
-        Ok((true, state)) if state == "active" => report.pass("Service", "gazed is active"),
-        Ok((_, state)) => report.error(
+    match command_output(
+        "systemctl",
+        &["show", "gazed", "-p", "ActiveState", "-p", "SubState"],
+    ) {
+        Ok((true, text)) => match service_state(&text) {
+            ServiceState::Active => report.pass("Service", "gazed is active"),
+            ServiceState::Starting => report.pass(
+                "Service",
+                "gazed is starting; the DBus check below waits for it",
+            ),
+            ServiceState::RestartLoop => report.error(
+                "Service",
+                "gazed keeps exiting and is waiting to restart",
+                "Run `journalctl -u gazed -n 100 --no-pager` to see why it exits.",
+            ),
+            ServiceState::Down(state) => report.error(
+                "Service",
+                format!("gazed is {state}"),
+                "Run `sudo systemctl enable --now gazed`, then inspect `journalctl -u gazed -n 100 --no-pager` if it fails.",
+            ),
+        },
+        Ok((false, text)) => report.error(
             "Service",
-            format!("gazed is {state}"),
-            "Run `sudo systemctl enable --now gazed`, then inspect `journalctl -u gazed -n 100 --no-pager` if it fails.",
+            format!("could not query gazed: {text}"),
+            "Run `systemctl status gazed`.",
         ),
         Err(err) => report.error(
             "Service",
@@ -41,6 +60,33 @@ pub(super) fn check_systemd(report: &mut Report) {
             format!("could not query gazed enablement: {err}"),
             "Run `systemctl is-enabled gazed`.",
         ),
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum ServiceState {
+    Active,
+    Starting,
+    RestartLoop,
+    Down(String),
+}
+
+pub(super) fn service_state(show: &str) -> ServiceState {
+    let mut active = "";
+    let mut sub = "";
+    for line in show.lines() {
+        match line.split_once('=') {
+            Some(("ActiveState", value)) => active = value.trim(),
+            Some(("SubState", value)) => sub = value.trim(),
+            _ => {}
+        }
+    }
+    match active {
+        _ if sub == "auto-restart" => ServiceState::RestartLoop,
+        "active" => ServiceState::Active,
+        "activating" | "reloading" => ServiceState::Starting,
+        "" => ServiceState::Down("unknown".to_string()),
+        state => ServiceState::Down(state.to_string()),
     }
 }
 
@@ -366,6 +412,31 @@ pub(super) fn config_findings(config: &Config) -> Vec<Check> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_starting_gazed_is_not_reported_as_down() {
+        use super::{ServiceState, service_state};
+        assert_eq!(
+            service_state("ActiveState=active\nSubState=running"),
+            ServiceState::Active
+        );
+        assert_eq!(
+            service_state("ActiveState=activating\nSubState=start"),
+            ServiceState::Starting
+        );
+        assert_eq!(
+            service_state("ActiveState=activating\nSubState=auto-restart"),
+            ServiceState::RestartLoop
+        );
+        assert_eq!(
+            service_state("ActiveState=failed\nSubState=failed"),
+            ServiceState::Down("failed".to_string())
+        );
+        assert_eq!(
+            service_state("ActiveState=inactive\nSubState=dead"),
+            ServiceState::Down("inactive".to_string())
+        );
+    }
+
     use super::*;
 
     #[test]
