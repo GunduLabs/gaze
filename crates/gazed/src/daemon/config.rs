@@ -8,6 +8,40 @@ use tokio::sync::{OwnedRwLockReadGuard, RwLock};
 pub struct ConfigState {
     current: Arc<RwLock<Config>>,
     updates: Arc<Mutex<()>>,
+    file: Option<Arc<TrackedFile>>,
+}
+
+pub(super) struct TrackedFile {
+    path: String,
+    contents: std::sync::Mutex<Option<Vec<u8>>>,
+}
+
+impl TrackedFile {
+    fn ensure_unchanged(&self) -> fdo::Result<()> {
+        let on_disk = std::fs::read(&self.path).ok();
+        if on_disk
+            != *self
+                .contents
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+        {
+            return Err(fdo::Error::Failed(format!(
+                "{} changed on disk after gazed loaded it, and saving now would overwrite that \
+                 change. Run `sudo systemctl restart gazed` to load it, then try again.",
+                self.path
+            )));
+        }
+        Ok(())
+    }
+
+    fn save(&self, config: &Config) -> anyhow::Result<()> {
+        config.save_to(&self.path)?;
+        *self
+            .contents
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = std::fs::read(&self.path).ok();
+        Ok(())
+    }
 }
 
 impl ConfigState {
@@ -21,7 +55,20 @@ impl ConfigState {
         Self {
             current: Arc::new(RwLock::new(config)),
             updates: Arc::new(Mutex::new(())),
+            file: None,
         }
+    }
+
+    pub fn tracking_file(mut self, path: &str, loaded: Option<Vec<u8>>) -> Self {
+        self.file = Some(Arc::new(TrackedFile {
+            path: path.to_string(),
+            contents: std::sync::Mutex::new(loaded),
+        }));
+        self
+    }
+
+    pub(super) fn tracked_file(&self) -> Option<Arc<TrackedFile>> {
+        self.file.clone()
     }
 
     pub(super) async fn read(&self) -> OwnedRwLockReadGuard<Config> {
@@ -330,11 +377,16 @@ impl AuthDaemon {
         let liveness = self.liveness.clone();
         let eye_state = self.eye_state.clone();
         let ir_liveness = self.ir_liveness.clone();
+        let file = self.settings.tracked_file();
+        let check_file = file.clone();
         self.settings
             .apply(
                 &self.rt_handle,
                 &self.active_cancel,
                 move |current| {
+                    if let Some(file) = &check_file {
+                        file.ensure_unchanged()?;
+                    }
                     let mut requested = update(current.clone())?;
                     requested.duress = current.duress.clone();
                     requested.auth.require_attention = current.auth.require_attention;
@@ -371,7 +423,10 @@ impl AuthDaemon {
                                 .recognizer
                                 .then_some(requested.security.recognizer()),
                             requested.enrollment.max_templates as usize,
-                            || requested.save_to(CONFIG_PATH),
+                            || match &file {
+                                Some(file) => file.save(requested),
+                                None => requested.save_to(CONFIG_PATH),
+                            },
                         )
                         .map_err(|e| {
                             fdo::Error::Failed(format!(
@@ -423,6 +478,41 @@ impl AuthDaemon {
 mod tests {
     use super::*;
     use gaze_core::config::SecurityLevel;
+
+    #[test]
+    fn a_hand_edit_blocks_saving_until_gazed_reloads() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("config.toml");
+        let path = path.to_str().unwrap();
+        Config::default().save_to(path).unwrap();
+        let settings =
+            ConfigState::new(Config::default()).tracking_file(path, std::fs::read(path).ok());
+        let file = settings.tracked_file().unwrap();
+        file.ensure_unchanged().unwrap();
+
+        let mut changed = Config::default();
+        changed.liveness.enabled = !changed.liveness.enabled;
+        file.save(&changed).unwrap();
+        file.ensure_unchanged().unwrap();
+
+        let mut edited = std::fs::read_to_string(path).unwrap();
+        edited.push_str("\n# hand edit\n");
+        std::fs::write(path, edited).unwrap();
+        let error = file.ensure_unchanged().unwrap_err().to_string();
+        assert!(error.contains("restart gazed"), "{error}");
+    }
+
+    #[test]
+    fn a_config_file_created_by_hand_also_blocks_saving() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("config.toml");
+        let path = path.to_str().unwrap();
+        let settings = ConfigState::new(Config::default()).tracking_file(path, None);
+        let file = settings.tracked_file().unwrap();
+        file.ensure_unchanged().unwrap();
+        Config::default().save_to(path).unwrap();
+        assert!(file.ensure_unchanged().is_err());
+    }
 
     fn assert_reloads(loaded: &Config, requested: &Config, expected: (bool, bool, bool, bool)) {
         let reload = ModelReloads::between(loaded, requested);
