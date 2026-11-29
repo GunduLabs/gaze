@@ -8,9 +8,12 @@ use ort::{session::Session, value::TensorRef};
 use gaze_core::config::InferenceConfig;
 use gaze_vision::inference::{InferenceRuntime, ModelFile, create_session};
 
+const RECOGNIZER_INPUT_SIZE: usize = 112;
+
 pub struct FaceRecognizer {
     session: Session,
     inference_runtime: InferenceRuntime,
+    input_buf: Array4<f32>,
 }
 
 fn normalize_embedding(row: Array1<f32>) -> anyhow::Result<Array1<f32>> {
@@ -31,6 +34,7 @@ impl FaceRecognizer {
         Ok(Self {
             session,
             inference_runtime,
+            input_buf: Array4::<f32>::zeros((1, 3, RECOGNIZER_INPUT_SIZE, RECOGNIZER_INPUT_SIZE)),
         })
     }
 
@@ -38,12 +42,14 @@ impl FaceRecognizer {
         &self.inference_runtime
     }
 
-    fn pre_process(img: &RgbImage) -> Array4<f32> {
+    fn pre_process_into(img: &RgbImage, tensor: &mut Array4<f32>) {
         let (width, height) = img.dimensions();
         let width = width as usize;
         let height = height as usize;
         let plane_len = width * height;
-        let mut tensor = Array4::<f32>::zeros((1, 3, height, width));
+        if tensor.shape() != [1, 3, height, width] {
+            *tensor = Array4::<f32>::zeros((1, 3, height, width));
+        }
         let data = tensor
             .as_slice_mut()
             .expect("preprocess tensor should be contiguous");
@@ -59,12 +65,18 @@ impl FaceRecognizer {
             data[plane_len + idx] = g;
             data[2 * plane_len + idx] = r;
         }
+    }
+
+    #[cfg(test)]
+    fn pre_process(img: &RgbImage) -> Array4<f32> {
+        let mut tensor = Array4::<f32>::zeros((1, 3, 0, 0));
+        Self::pre_process_into(img, &mut tensor);
         tensor
     }
 
     pub fn get_embedding(&mut self, img: &RgbImage) -> anyhow::Result<Array1<f32>> {
-        let tensor = Self::pre_process(img);
-        let inputs = ort::inputs![TensorRef::from_array_view(&tensor)?];
+        Self::pre_process_into(img, &mut self.input_buf);
+        let inputs = ort::inputs![TensorRef::from_array_view(&self.input_buf)?];
         let outputs = self.session.run(inputs)?;
 
         let (_shape, data) = outputs[0].try_extract_tensor::<f32>()?;
@@ -190,5 +202,21 @@ mod tests {
     fn normalize_embedding_reports_why_a_degenerate_embedding_was_refused() {
         let err = normalize_embedding(Array1::zeros(4)).unwrap_err();
         assert!(err.to_string().contains("zero-norm"), "{err}");
+    }
+
+    #[test]
+    fn pre_process_into_reuses_allocated_tensor_for_112x112() {
+        let mut tensor = Array4::<f32>::zeros((1, 3, RECOGNIZER_INPUT_SIZE, RECOGNIZER_INPUT_SIZE));
+        let initial_ptr = tensor.as_ptr();
+        let img = RgbImage::from_pixel(
+            RECOGNIZER_INPUT_SIZE as u32,
+            RECOGNIZER_INPUT_SIZE as u32,
+            Rgb([255, 128, 0]),
+        );
+
+        FaceRecognizer::pre_process_into(&img, &mut tensor);
+        assert_eq!(tensor.as_ptr(), initial_ptr);
+        assert!((tensor[[0, 0, 0, 0]] + 1.0).abs() < 1e-6);
+        assert!((tensor[[0, 2, 0, 0]] - 1.0).abs() < 1e-6);
     }
 }

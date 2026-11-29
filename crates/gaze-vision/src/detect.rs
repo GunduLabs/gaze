@@ -60,6 +60,8 @@ pub struct FaceDetector {
     input_size: (usize, usize), // (width, height)
     conf_threshold: f32,
     iou_threshold: f32,
+    resized_buf: Mat,
+    input_buf: ndarray::Array4<f32>,
 }
 
 impl FaceDetector {
@@ -69,13 +71,16 @@ impl FaceDetector {
     ) -> Result<Self, DetectError> {
         let (session, inference_runtime) = create_session(model_path, inference)
             .map_err(|error| DetectError::InitFailed(format!("{error:#}")))?;
+        let input_size = (320, 320);
 
         Ok(Self {
             session,
             inference_runtime,
-            input_size: (320, 320),
+            input_size,
             conf_threshold: 0.1,
             iou_threshold: 0.4,
+            resized_buf: Mat::default(),
+            input_buf: ndarray::Array4::<f32>::zeros((1, 3, input_size.1, input_size.0)),
         })
     }
 
@@ -108,15 +113,16 @@ impl FaceDetector {
         Ok(padded)
     }
 
-    fn pre_process(
+    fn pre_process_into(
         mat_square: &Mat,
         input_size: (usize, usize),
-    ) -> Result<ndarray::Array4<f32>, DetectError> {
+        mat_resized: &mut Mat,
+        input_array: &mut ndarray::Array4<f32>,
+    ) -> Result<(), DetectError> {
         let (w, h) = input_size;
-        let mut mat_resized = Mat::default();
         opencv::imgproc::resize(
             mat_square,
-            &mut mat_resized,
+            mat_resized,
             opencv::core::Size::new(w as i32, h as i32),
             0.0,
             0.0,
@@ -124,7 +130,9 @@ impl FaceDetector {
         )?;
 
         let plane_len = h * w;
-        let mut input_array = ndarray::Array4::<f32>::zeros((1, 3, h, w));
+        if input_array.shape() != [1, 3, h, w] {
+            *input_array = ndarray::Array4::<f32>::zeros((1, 3, h, w));
+        }
         let data = input_array.as_slice_mut().expect("contiguous ndarray");
         let mat_data = mat_resized.data_bytes()?;
         let channels = mat_resized.channels() as usize;
@@ -146,15 +154,35 @@ impl FaceDetector {
             data[plane_len + idx] = (pixel[1] as f32 - 127.5) / 128.0;
             data[2 * plane_len + idx] = (pixel[0] as f32 - 127.5) / 128.0;
         }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    fn pre_process(
+        mat_square: &Mat,
+        input_size: (usize, usize),
+    ) -> Result<ndarray::Array4<f32>, DetectError> {
+        let mut mat_resized = Mat::default();
+        let mut input_array = ndarray::Array4::<f32>::zeros((1, 3, input_size.1, input_size.0));
+        Self::pre_process_into(mat_square, input_size, &mut mat_resized, &mut input_array)?;
         Ok(input_array)
     }
 
-    pub fn detect(&mut self, img: &Mat) -> Result<DetectResult, DetectError> {
+    pub fn detect_with_color(
+        &mut self,
+        img: &Mat,
+        expect_monochrome: bool,
+    ) -> Result<DetectResult, DetectError> {
         let mat_square = Self::pad_to_square(img)?;
-        let input_array = Self::pre_process(&mat_square, self.input_size)?;
+        Self::pre_process_into(
+            &mat_square,
+            self.input_size,
+            &mut self.resized_buf,
+            &mut self.input_buf,
+        )?;
         let (w, h) = self.input_size;
 
-        let inputs = ort::inputs![TensorRef::from_array_view(&input_array)?];
+        let inputs = ort::inputs![TensorRef::from_array_view(&self.input_buf)?];
         let outputs = self.session.run(inputs)?;
 
         let num_outputs = outputs.len();
@@ -261,13 +289,24 @@ impl FaceDetector {
             return Err(DetectError::NoFacesDetected);
         }
 
-        let mut mat_rgb = Mat::default();
-        opencv::imgproc::cvt_color_def(&mat_square, &mut mat_rgb, opencv::imgproc::COLOR_BGR2RGB)?;
-
         // Keep boxes and landmarks in the padded image's coordinates: callers crop and align
         // against the returned mat_rgb, so subtracting the padding here would misplace them.
         let scale_x = (mat_square.cols() as f32) / (w as f32);
         let scale_y = (mat_square.rows() as f32) / (h as f32);
+
+        // An IR frame with R == G == B at every pixel reads the same as BGR or RGB, and the
+        // black padding keeps that true, so `mat_square` can be returned without a copy.
+        let mat_rgb = if expect_monochrome && mat_is_monochrome_bgr(img) {
+            mat_square
+        } else {
+            let mut converted = Mat::default();
+            opencv::imgproc::cvt_color_def(
+                &mat_square,
+                &mut converted,
+                opencv::imgproc::COLOR_BGR2RGB,
+            )?;
+            converted
+        };
 
         let mut final_bboxes = ndarray::Array2::<f32>::zeros((nms_indices.len(), 5));
         let mut final_kpss = if has_kps {
@@ -304,12 +343,30 @@ impl FaceDetector {
     }
 
     pub fn benchmark_infer(&mut self) -> Result<(), DetectError> {
-        let (w, h) = self.input_size;
-        let input_array = ndarray::Array4::<f32>::zeros((1, 3, h, w));
-        let inputs = ort::inputs![TensorRef::from_array_view(&input_array)?];
+        self.input_buf.fill(0.0);
+        let inputs = ort::inputs![TensorRef::from_array_view(&self.input_buf)?];
         self.session.run(inputs)?;
         Ok(())
     }
+}
+
+fn mat_is_monochrome_bgr(mat: &Mat) -> bool {
+    let rows = mat.rows();
+    let cols = mat.cols();
+    if mat.channels() != 3 || !mat.is_continuous() || rows <= 0 || cols <= 0 {
+        return false;
+    }
+    let Ok(bytes) = mat.data_bytes() else {
+        return false;
+    };
+    if bytes.len() != rows as usize * cols as usize * 3 {
+        return false;
+    }
+    bytes
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .all(|[b, g, r]| b == g && g == r)
 }
 
 fn nms(boxes: &[[f32; 4]], scores: &[f32], iou_threshold: f32) -> Vec<usize> {
@@ -580,5 +637,73 @@ mod tests {
     fn an_io_failure_converts_into_the_io_variant() {
         let err: DetectError = std::io::Error::from(std::io::ErrorKind::PermissionDenied).into();
         assert!(matches!(err, DetectError::Io(_)));
+    }
+
+    #[test]
+    fn monochrome_bgr_check_distinguishes_grey_from_color() {
+        let grey = filled(16, 16, 128.0);
+        assert!(mat_is_monochrome_bgr(&grey));
+
+        let color =
+            Mat::new_rows_cols_with_default(16, 16, CV_8UC3, Scalar::new(10.0, 128.0, 220.0, 0.0))
+                .unwrap();
+        assert!(!mat_is_monochrome_bgr(&color));
+
+        let rgba = filled(16, 16, 128.0);
+        let mut four_ch = Mat::default();
+        opencv::imgproc::cvt_color_def(&rgba, &mut four_ch, opencv::imgproc::COLOR_BGR2BGRA)
+            .unwrap();
+        assert!(!mat_is_monochrome_bgr(&four_ch));
+    }
+
+    #[test]
+    fn monochrome_bgr_check_rejects_a_grey_frame_with_a_small_color_patch() {
+        let mut frame = filled(64, 64, 128.0);
+        {
+            let mut corner = Mat::roi_mut(&mut frame, opencv::core::Rect::new(0, 0, 4, 4)).unwrap();
+            corner
+                .set_to_def(&Scalar::new(10.0, 128.0, 220.0, 0.0))
+                .unwrap();
+        }
+        assert!(!mat_is_monochrome_bgr(&frame));
+
+        let mut frame = filled(64, 64, 128.0);
+        let bytes = frame.data_bytes_mut().unwrap();
+        let last = bytes.len() - 1;
+        bytes[last] = 129;
+        assert!(!mat_is_monochrome_bgr(&frame));
+    }
+
+    #[test]
+    fn monochrome_bgr_check_rejects_a_wide_frame_colored_off_center() {
+        let mut frame = filled(160, 40, 128.0);
+        {
+            let mut strip =
+                Mat::roi_mut(&mut frame, opencv::core::Rect::new(0, 0, 40, 40)).unwrap();
+            strip
+                .set_to_def(&Scalar::new(10.0, 128.0, 220.0, 0.0))
+                .unwrap();
+        }
+        assert!(!mat_is_monochrome_bgr(&frame));
+    }
+
+    #[test]
+    fn pre_process_into_reuses_buffers_across_calls() {
+        let square1 = filled(64, 64, 128.0);
+        let square2 = filled(128, 128, 255.0);
+        let mut resized = Mat::default();
+        let mut input = ndarray::Array4::<f32>::zeros((1, 3, 320, 320));
+        let initial_ptr = input.as_ptr();
+
+        FaceDetector::pre_process_into(&square1, (320, 320), &mut resized, &mut input).unwrap();
+        assert_eq!(input.as_ptr(), initial_ptr);
+
+        FaceDetector::pre_process_into(&square2, (320, 320), &mut resized, &mut input).unwrap();
+        assert_eq!(input.as_ptr(), initial_ptr);
+        assert!(
+            input
+                .iter()
+                .all(|&v| (v - (255.0 - 127.5) / 128.0).abs() < 1e-6)
+        );
     }
 }

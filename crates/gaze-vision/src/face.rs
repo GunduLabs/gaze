@@ -425,7 +425,8 @@ impl FaceChecker {
         for turns in 1..4 {
             let turn = Rotation::clockwise_quarter_turns(turns);
             let rotated = turn.rotated(frame)?;
-            let detection = lock_recover(&self.detector).detect(&rotated);
+            let detection = lock_recover(&self.detector)
+                .detect_with_color(&rotated, self.spectrum == Spectrum::Ir);
             match detection {
                 Ok(result) => {
                     self.searched_rotation = self.applied_rotation.then(turn);
@@ -489,7 +490,7 @@ impl FaceChecker {
 
         let detection = {
             let mut detector = lock_recover(&self.detector);
-            detector.detect(frame)
+            detector.detect_with_color(frame, self.spectrum == Spectrum::Ir)
         };
         let searched;
         let (frame, (bboxes, kps, mat_rgb)) = match detection {
