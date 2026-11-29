@@ -184,7 +184,7 @@ RGB and IR similarity thresholds are independent for the custom level. The legac
 
 Supported policies:
 - `or`: auth succeeds if either RGB or IR matches.
-- `fallback_on_dark`: requires both, unless RGB is too dark (below `dark_luma_threshold`), in which case only IR is required.
+- `fallback_on_dark`: requires both, unless RGB is too dark (below `dark_luma_threshold`) or finds no face for a second, in which case only IR is required.
 - `and`: auth succeeds only if both RGB and IR match.
 - `default`: a synonym for `fallback_on_dark`. It does not resolve to the policy
   the table above lists for the active level.
@@ -198,6 +198,12 @@ was captured and measured as too dark, or when the RGB camera cannot be used,
 for example because a video call already holds it. In that case Gaze logs the
 camera error and keeps going with IR instead of falling back to your password.
 `and` still fails, since it always needs both spectra.
+
+RGB that finds no face at all for a second counts as too dark too. Some cameras,
+such as libcamera sources on Intel IPU6 laptops, raise their gain in a dark room
+until the noise is brighter than `dark_luma_threshold`, so the frame never
+measures as dark. If RGB sees a face that does not match, IR alone is still not
+enough.
 
 ## Select a camera source
 
