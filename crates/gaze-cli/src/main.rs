@@ -908,6 +908,10 @@ async fn handle_test(
 fn main() {
     CompleteEnv::with_factory(Cli::command).complete();
 
+    if std::env::var_os("LIBCAMERA_LOG_LEVELS").is_none() {
+        unsafe { std::env::set_var("LIBCAMERA_LOG_LEVELS", "*:FATAL") };
+    }
+
     let result = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
