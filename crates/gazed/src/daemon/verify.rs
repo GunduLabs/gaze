@@ -138,6 +138,18 @@ pub(super) fn rgb_yields_camera_on_budget(run_ir: bool, serial_capture: bool) ->
     run_ir && serial_capture
 }
 
+pub(super) fn ir_tries_beside_rgb(
+    run_rgb: bool,
+    serial_capture: bool,
+    try_parallel_capture: bool,
+) -> bool {
+    run_rgb && serial_capture && try_parallel_capture
+}
+
+pub(super) fn rgb_capture_is_serial(serial_capture: bool, ir_beside_rgb: bool) -> bool {
+    serial_capture && !ir_beside_rgb
+}
+
 pub(super) fn hybrid_auth_passed(
     policy: &str,
     run_rgb: bool,
@@ -776,6 +788,7 @@ impl AuthDaemon {
                 let ir_device = system.sources.ir.clone();
                 let ir_node = system.sources.ir_node.clone();
                 let serial_capture = system.sources.serial_capture;
+                let try_parallel_capture = system.sources.try_parallel_capture;
                 let emitter_enabled = system.cameras.emitter_enabled;
                 let mut system_config: Config = (*config).clone();
                 system_config.cameras = system.cameras.clone();
@@ -804,6 +817,7 @@ impl AuthDaemon {
                     run_rgb = run_rgb,
                     run_ir = run_ir,
                     serial_capture = serial_capture,
+                    try_parallel_capture = try_parallel_capture,
                     camera_system = system_index,
                     "VerifyStart: sensing faces for user {}",
                     username
@@ -814,6 +828,8 @@ impl AuthDaemon {
                 // Signals that the RGB phase released its camera so the IR thread can take it,
                 // letting single-function UVC devices (e.g. Logitech Brio) run hybrid verify.
                 let rgb_phase_done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let rgb_opened = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let ir_beside_rgb = Arc::new(std::sync::atomic::AtomicBool::new(false));
 
                 let mut rgb_thread = None;
                 if let Some(rgb_models) = rgb_models.clone().filter(|_| run_rgb) {
@@ -831,6 +847,8 @@ impl AuthDaemon {
                     let liveness_threshold = liveness_cfg.effective_threshold();
                     let rgb_device_clone = rgb_device.clone();
                     let rgb_phase_done_clone = rgb_phase_done.clone();
+                    let rgb_opened_clone = rgb_opened.clone();
+                    let ir_beside_rgb_clone = ir_beside_rgb.clone();
                     let hybrid_policy_clone = hybrid_policy.clone();
                     let orientation_clone = orientation.clone();
                     let eye_state_arc = eye_state_arc.clone();
@@ -866,6 +884,7 @@ impl AuthDaemon {
                             }
                         };
                         tracing::debug!("RGB camera opened successfully at: {}", rgb_device_clone);
+                        rgb_opened_clone.store(true, std::sync::atomic::Ordering::Relaxed);
                         let _ = tx.blocking_send(VerifyMsg::PhaseStarted(Spectrum::Rgb));
 
                         let mut checker = FaceChecker::new(detector_arc, &config_clone, Spectrum::Rgb, false)
@@ -887,7 +906,12 @@ impl AuthDaemon {
                             if stop_clone.load(std::sync::atomic::Ordering::Relaxed) {
                                 break;
                             }
+                            let serial_now = rgb_capture_is_serial(
+                                serial_capture,
+                                ir_beside_rgb_clone.load(std::sync::atomic::Ordering::Relaxed),
+                            );
                             if let Some(deadline) = rgb_deadline
+                                && serial_now
                                 && Instant::now() >= deadline
                             {
                                 // Serial mode hands the camera to the IR phase even without a
@@ -966,7 +990,7 @@ impl AuthDaemon {
                             let latest_embed = embed_opt.as_ref().map(|d| d.embedding.clone());
                             let status_sent = tx.try_send(VerifyMsg::Status(Spectrum::Rgb, status, latest_embed, cam.fps())).is_ok();
 
-                            if should_yield_rgb_to_ir(&hybrid_policy_clone, run_ir, serial_capture, rgb_was_lit, status) {
+                            if should_yield_rgb_to_ir(&hybrid_policy_clone, run_ir, serial_now, rgb_was_lit, status) {
                                 yielded_to_ir = true;
                                 break;
                             }
@@ -1111,6 +1135,8 @@ impl AuthDaemon {
                     let ir_device_clone = ir_device.clone();
                     let ir_node_clone = ir_node.clone();
                     let rgb_phase_done_clone = rgb_phase_done.clone();
+                    let rgb_opened_clone = rgb_opened.clone();
+                    let ir_beside_rgb_clone = ir_beside_rgb.clone();
                     let orientation_clone = orientation.clone();
                     let eye_state_arc = eye_state_arc.clone();
                     let duress_enabled = duress_cfg.enabled;
@@ -1128,36 +1154,59 @@ impl AuthDaemon {
 
                         // Wait for RGB to release its camera before opening IR and firing the emitter,
                         // so single-function devices keep one live stream. Bail if verify passed.
-                        if ir_waits_for_rgb(run_rgb, serial_capture) {
-                            while !rgb_phase_done_clone.load(std::sync::atomic::Ordering::Relaxed)
+                        let tries_beside_rgb = ir_tries_beside_rgb(run_rgb, serial_capture, try_parallel_capture);
+                        let wait_for = |flag: &std::sync::atomic::AtomicBool| {
+                            while !flag.load(std::sync::atomic::Ordering::Relaxed)
+                                && !rgb_phase_done_clone.load(std::sync::atomic::Ordering::Relaxed)
                                 && !stop_clone.load(std::sync::atomic::Ordering::Relaxed)
                             {
                                 std::thread::sleep(std::time::Duration::from_millis(20));
                             }
-                            if stop_clone.load(std::sync::atomic::Ordering::Relaxed) {
+                            !stop_clone.load(std::sync::atomic::Ordering::Relaxed)
+                        };
+                        if ir_waits_for_rgb(run_rgb, serial_capture) {
+                            let flag = if tries_beside_rgb { &rgb_opened_clone } else { &rgb_phase_done_clone };
+                            if !wait_for(flag) {
                                 return;
                             }
                         }
 
-                        let mut emitter = EmitterGuard::engage(
-                            &CameraKind::Ir { source: ir_device_clone.clone(), node: ir_node_clone.clone() },
-                            emitter_enabled
-                        );
-                        if let Some(message) = emitter.activation_message() {
-                            let _ = tx.blocking_send(VerifyMsg::Diagnostic(message.to_owned()));
-                        }
-
-                        let mut cam = match Camera::open_ir_privileged(
-                            &ir_device_clone,
-                            config_clone.cameras.ir_frame_size(),
-                            config_clone.cameras.ir_bridge_source(),
-                        ) {
-                            Ok(c) => c,
+                        let open_ir = || -> anyhow::Result<(EmitterGuard, Camera)> {
+                            let emitter = EmitterGuard::engage(
+                                &CameraKind::Ir { source: ir_device_clone.clone(), node: ir_node_clone.clone() },
+                                emitter_enabled
+                            );
+                            let cam = Camera::open_ir_privileged(
+                                &ir_device_clone,
+                                config_clone.cameras.ir_frame_size(),
+                                config_clone.cameras.ir_bridge_source(),
+                            )?;
+                            Ok((emitter, cam))
+                        };
+                        let beside_rgb = tries_beside_rgb
+                            && !rgb_phase_done_clone.load(std::sync::atomic::Ordering::Relaxed);
+                        ir_beside_rgb_clone.store(beside_rgb, std::sync::atomic::Ordering::Relaxed);
+                        let opened = match open_ir() {
+                            Err(e) if beside_rgb => {
+                                ir_beside_rgb_clone.store(false, std::sync::atomic::Ordering::Relaxed);
+                                info!("VerifyStart: IR camera cannot stream beside RGB ({e:#}); opening it after the RGB phase");
+                                if !wait_for(&rgb_phase_done_clone) {
+                                    return;
+                                }
+                                open_ir()
+                            }
+                            result => result,
+                        };
+                        let (mut emitter, mut cam) = match opened {
+                            Ok(opened) => opened,
                             Err(e) => {
                                 let _ = tx.blocking_send(VerifyMsg::Unavailable(Spectrum::Ir, format!("IR Camera open error: {e}")));
                                 return;
                             }
                         };
+                        if let Some(message) = emitter.activation_message() {
+                            let _ = tx.blocking_send(VerifyMsg::Diagnostic(message.to_owned()));
+                        }
                         tracing::debug!("IR camera opened successfully at: {}", ir_device_clone);
 
                         let _ = tx.blocking_send(VerifyMsg::PhaseStarted(Spectrum::Ir));
@@ -2082,6 +2131,28 @@ mod tests {
                 "{serial_capture}"
             );
         }
+    }
+
+    #[test]
+    fn ir_tries_beside_rgb_only_for_a_serial_pair_marked_to_try() {
+        assert!(ir_tries_beside_rgb(true, true, true));
+        assert!(!ir_tries_beside_rgb(false, true, true));
+        assert!(!ir_tries_beside_rgb(true, false, true));
+        assert!(!ir_tries_beside_rgb(true, true, false));
+    }
+
+    #[test]
+    fn rgb_drops_the_serial_budget_once_ir_streams_beside_it() {
+        assert!(rgb_capture_is_serial(true, false));
+        assert!(!rgb_capture_is_serial(true, true));
+        assert!(!rgb_capture_is_serial(false, false));
+        assert!(!should_yield_rgb_to_ir(
+            "or",
+            true,
+            rgb_capture_is_serial(true, true),
+            false,
+            CaptureStatus::TooDark
+        ));
     }
 
     #[test]

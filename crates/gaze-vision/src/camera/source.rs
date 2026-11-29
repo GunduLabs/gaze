@@ -29,6 +29,7 @@ pub struct ConfiguredCameraSources {
     pub ir: String,
     pub ir_node: String,
     pub serial_capture: bool,
+    pub try_parallel_capture: bool,
 }
 
 pub fn resolve_ir_source(cameras: &CameraConfig) -> Option<(String, String)> {
@@ -61,12 +62,35 @@ pub fn resolve_configured_sources(cameras: &CameraConfig) -> ConfiguredCameraSou
         }
         _ => true,
     };
+    let try_parallel_capture = serial_capture
+        && cameras.parallel_capture() == "auto"
+        && distinct_libcamera_cameras(&rgb, &ir);
     ConfiguredCameraSources {
         rgb,
         ir,
         ir_node,
         serial_capture,
+        try_parallel_capture,
     }
+}
+
+pub(super) fn libcamera_identity(source: &str) -> Option<String> {
+    if let Some(name) = parse_libcamera_spec(source) {
+        return Some(wireplumber_sanitize(name));
+    }
+    pipewire_libcamera_target(source)?
+        .strip_prefix(PIPEWIRE_LIBCAMERA_NODE_PREFIX)
+        .map(str::to_string)
+}
+
+pub(super) fn distinct_libcamera_cameras(rgb: &CameraSources, ir: &str) -> bool {
+    let Some(ir) = libcamera_identity(ir) else {
+        return false;
+    };
+    !rgb.is_empty()
+        && rgb
+            .iter()
+            .all(|source| libcamera_identity(source).is_some_and(|rgb| rgb != ir))
 }
 
 pub(super) fn non_empty(value: &str) -> Option<&str> {
@@ -1246,6 +1270,59 @@ mod tests {
         assert!(resolve_configured_sources(&cameras).serial_capture);
         cameras.parallel_capture = "always".into();
         assert!(!resolve_configured_sources(&cameras).serial_capture);
+    }
+
+    #[test]
+    fn auto_tries_two_distinct_libcamera_cameras_side_by_side() {
+        let mut cameras = cameras_with("libcamera:\\_SB_.PC00.LNK0", "libcamera:\\_SB_.PC00.LNK1");
+        cameras.parallel_capture = "auto".into();
+        let sources = resolve_configured_sources(&cameras);
+        assert!(sources.serial_capture);
+        assert!(sources.try_parallel_capture);
+
+        cameras.parallel_capture = "never".into();
+        assert!(!resolve_configured_sources(&cameras).try_parallel_capture);
+
+        cameras.parallel_capture = "always".into();
+        let sources = resolve_configured_sources(&cameras);
+        assert!(!sources.serial_capture);
+        assert!(!sources.try_parallel_capture);
+    }
+
+    #[test]
+    fn one_libcamera_camera_named_twice_is_not_a_pair() {
+        assert!(!distinct_libcamera_cameras(
+            &"libcamera:cam0".into(),
+            "libcamera:cam0"
+        ));
+        assert!(!distinct_libcamera_cameras(
+            &"libcamera:cam0".into(),
+            "pipewiresrc target-object=libcamera_input.cam0"
+        ));
+    }
+
+    #[test]
+    fn only_all_libcamera_sources_try_parallel_capture() {
+        assert!(distinct_libcamera_cameras(
+            &"libcamera:cam0".into(),
+            "pipewiresrc target-object=libcamera_input.cam1"
+        ));
+        assert!(!distinct_libcamera_cameras(
+            &"/dev/video0".into(),
+            "libcamera:cam1"
+        ));
+        assert!(!distinct_libcamera_cameras(
+            &"libcamera:cam0".into(),
+            "/dev/video2"
+        ));
+        assert!(!distinct_libcamera_cameras(
+            &CameraSources::Ordered(vec!["libcamera:cam0".into(), "primary".into()]),
+            "libcamera:cam1"
+        ));
+        assert!(!distinct_libcamera_cameras(
+            &CameraSources::Ordered(vec![]),
+            "libcamera:cam1"
+        ));
     }
 
     fn cameras_with(rgb: &str, ir: &str) -> CameraConfig {
