@@ -119,6 +119,19 @@ fn command_target_user(command: &Commands) -> Option<&str> {
     }
 }
 
+fn command_named_user(command: &Commands) -> Option<&str> {
+    match command {
+        Commands::Test { user, .. }
+        | Commands::AddFace { user, .. }
+        | Commands::RefineFace { user, .. }
+        | Commands::ListFaces { user, .. }
+        | Commands::RemoveFace { user, .. }
+        | Commands::RenameFace { user, .. }
+        | Commands::Duress { user, .. } => user.as_deref(),
+        _ => None,
+    }
+}
+
 fn command_may_be_challenged(command: &Commands) -> bool {
     command_may_be_challenged_as(command, is_root(), &get_current_user())
 }
@@ -941,6 +954,15 @@ async fn run() -> anyhow::Result<()> {
 
     let silent_auth = matches!(cli.command, Commands::Test { silent: true, .. });
 
+    if let Some(name) = command_named_user(&cli.command)
+        && !user_exists(name)
+    {
+        if silent_auth {
+            std::process::exit(1);
+        }
+        exit_with_error(&format!("unknown user '{name}'"));
+    }
+
     let _polkit_agent =
         (command_may_be_challenged(&cli.command) && !silent_auth).then(polkit::PolkitAgent::spawn);
 
@@ -1297,6 +1319,24 @@ mod tests {
                 "{args:?} must stay unprivileged"
             );
         }
+    }
+
+    #[test]
+    fn face_commands_name_the_user_checked_before_dbus() {
+        for args in [
+            vec!["gaze", "test", "--user", "alice"],
+            vec!["gaze", "add-face", "work", "--user", "alice"],
+            vec!["gaze", "refine-face", "work", "--user", "alice"],
+            vec!["gaze", "list-faces", "--user", "alice"],
+            vec!["gaze", "remove-face", "work", "--user", "alice"],
+            vec!["gaze", "rename-face", "work", "home", "--user", "alice"],
+            vec!["gaze", "duress", "--user", "alice"],
+        ] {
+            let cli = Cli::try_parse_from(&args).unwrap();
+            assert_eq!(command_named_user(&cli.command), Some("alice"), "{args:?}");
+        }
+        let cli = Cli::try_parse_from(["gaze", "list-faces"]).unwrap();
+        assert_eq!(command_named_user(&cli.command), None);
     }
 
     #[test]
