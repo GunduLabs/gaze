@@ -168,6 +168,17 @@ pub(super) fn hybrid_auth_passed(
     }
 }
 
+pub(super) fn rgb_status_for_policy(
+    status: CaptureStatus,
+    faceless_for: Duration,
+) -> CaptureStatus {
+    if status == CaptureStatus::NoFace && faceless_for >= VERIFY_RGB_FACELESS_GRACE {
+        CaptureStatus::TooDark
+    } else {
+        status
+    }
+}
+
 // Losing RGB is no weaker than covering its lens, which already hands fallback_on_dark to IR.
 pub(super) fn ir_continues_without_rgb(policy: &str, run_ir: bool) -> bool {
     run_ir && policy != "and"
@@ -1371,6 +1382,7 @@ impl AuthDaemon {
                 let mut rgb_status = CaptureStatus::Unused;
                 let mut ir_status = CaptureStatus::Unused;
                 let mut rgb_attempted = false;
+                let mut rgb_faceless_since: Option<Instant> = None;
                 let mut dark_since: Option<Instant> = None;
                 let mut last_face_at = Instant::now();
                 let mut last_usable_at = Instant::now();
@@ -1414,7 +1426,10 @@ impl AuthDaemon {
                             run_rgb,
                             run_ir,
                             rgb_attempted,
-                            rgb_status,
+                            rgb_status_for_policy(
+                                rgb_status,
+                                rgb_faceless_since.map_or(Duration::ZERO, |since| since.elapsed()),
+                            ),
                             rgb_success_embed.is_some(),
                             ir_success_embed.is_some(),
                         ) {
@@ -1480,6 +1495,11 @@ impl AuthDaemon {
                                         Spectrum::Rgb => {
                                             rgb_status = status;
                                             rgb_attempted = true;
+                                            rgb_faceless_since = if status.indicates_face() {
+                                                None
+                                            } else {
+                                                Some(rgb_faceless_since.unwrap_or_else(Instant::now))
+                                            };
                                             if let Some(embed) = embed_opt {
                                                 rgb_latest_embed = Some(embed);
                                             }
@@ -1888,6 +1908,13 @@ mod tests {
         assert!(RgbWarmupGate::WARMUP + VERIFY_TOO_DARK_TIMEOUT < VERIFY_NO_FACE_TIMEOUT);
     }
 
+    #[test]
+    fn a_faceless_rgb_camera_hands_over_to_ir_before_the_no_face_deadline() {
+        use super::{RgbWarmupGate, VERIFY_NO_FACE_TIMEOUT, VERIFY_RGB_FACELESS_GRACE};
+
+        assert!(RgbWarmupGate::WARMUP + VERIFY_RGB_FACELESS_GRACE < VERIFY_NO_FACE_TIMEOUT);
+    }
+
     // A backstop that fired first would report a timeout for a run the daemon had already decided.
     #[test]
     fn every_daemon_deadline_lands_inside_the_client_backstop() {
@@ -2265,6 +2292,70 @@ mod tests {
             CaptureStatus::Usable,
             false,
             true
+        ));
+    }
+
+    #[test]
+    fn rgb_that_stays_faceless_counts_as_too_dark() {
+        use super::VERIFY_RGB_FACELESS_GRACE;
+        use std::time::Duration;
+
+        let short = VERIFY_RGB_FACELESS_GRACE - Duration::from_millis(1);
+        assert_eq!(
+            rgb_status_for_policy(CaptureStatus::NoFace, Duration::ZERO),
+            CaptureStatus::NoFace
+        );
+        assert_eq!(
+            rgb_status_for_policy(CaptureStatus::NoFace, short),
+            CaptureStatus::NoFace
+        );
+        assert_eq!(
+            rgb_status_for_policy(CaptureStatus::NoFace, VERIFY_RGB_FACELESS_GRACE),
+            CaptureStatus::TooDark
+        );
+        for status in [
+            CaptureStatus::Usable,
+            CaptureStatus::Ready,
+            CaptureStatus::Clipped,
+            CaptureStatus::NotCentered,
+            CaptureStatus::Unused,
+        ] {
+            assert_eq!(
+                rgb_status_for_policy(status, Duration::from_secs(60)),
+                status,
+                "{status:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn fallback_policy_accepts_ir_alone_once_rgb_stays_faceless() {
+        use super::VERIFY_RGB_FACELESS_GRACE;
+        use std::time::Duration;
+
+        let faceless = rgb_status_for_policy(CaptureStatus::NoFace, VERIFY_RGB_FACELESS_GRACE);
+        let fresh = rgb_status_for_policy(CaptureStatus::NoFace, Duration::ZERO);
+        let unmatched_face = rgb_status_for_policy(CaptureStatus::Usable, Duration::from_secs(60));
+        for policy in ["fallback_on_dark", "default", ""] {
+            assert!(
+                hybrid_auth_passed(policy, true, true, true, faceless, false, true),
+                "{policy}"
+            );
+            assert!(
+                !hybrid_auth_passed(policy, true, true, true, fresh, false, true),
+                "{policy}"
+            );
+            assert!(
+                !hybrid_auth_passed(policy, true, true, true, unmatched_face, false, true),
+                "{policy}"
+            );
+            assert!(
+                !hybrid_auth_passed(policy, true, true, true, faceless, false, false),
+                "{policy}"
+            );
+        }
+        assert!(!hybrid_auth_passed(
+            "and", true, true, true, faceless, false, true
         ));
     }
 
