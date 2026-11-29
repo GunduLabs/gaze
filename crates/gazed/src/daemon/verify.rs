@@ -465,17 +465,14 @@ impl AuthDaemon {
         let (lid_wait, active_session) = tokio::select! {
             biased;
             _ = &mut rx => return Err(fdo::Error::Failed("capture cancelled".into())),
-            results = async {
-                tokio::join!(
-                    self.ensure_auth_not_aborted(&header, &config.auth, elevating_uid),
+            result = async {
+                self.ensure_auth_not_aborted(&header, &config.auth, elevating_uid).await?;
+                let (lid, session) = tokio::join!(
                     self.lid_closed_wait(config.auth.abort_if_lid_closed),
                     active_session(),
-                )
-            } => {
-                let (abort_res, lid_res, sess) = results;
-                abort_res?;
-                (lid_res?, sess)
-            }
+                );
+                Ok::<_, fdo::Error>((lid?, session))
+            } => result?,
         };
         let mut sleeping = self.sleeping.clone();
         // Ignore sleep notifications predating this request.
@@ -722,14 +719,12 @@ impl AuthDaemon {
                     &mut rx,
                     Some(&mut sleeping),
                     async {
-                        let (lid_closed, allowed) = tokio::join!(
-                            async { abort_if_lid_closed && Self::is_lid_closed().await },
-                            Self::seat_camera_available(caller_uid, target_uid),
-                        );
-                        if lid_closed {
+                        if abort_if_lid_closed && Self::is_lid_closed().await {
                             warn!("Laptop lid is closed, aborting face auth");
                             return false;
                         }
+                        // Check the seat last, after all other waits.
+                        let allowed = Self::seat_camera_available(caller_uid, target_uid).await;
                         if !allowed {
                             warn!("VerifyStart: seat camera access changed before capture");
                         }

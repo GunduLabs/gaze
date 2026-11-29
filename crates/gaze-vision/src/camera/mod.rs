@@ -459,6 +459,7 @@ impl Camera {
         bridge: Option<gaze_core::config::BridgeSource<'_>>,
         opt_in: gaze_core::config::NonphysicalRgbOptIn,
     ) -> anyhow::Result<Self> {
+        gstreamer::init()?;
         // A `libcamera:<name>` source names a camera only libcamera can drive (Intel IPU6/IPU7
         // MIPI sensors). The daemon runs libcamera itself, exactly as the `primary` fallback
         // does, so no user-session PipeWire is involved and no injected frames can reach it.
@@ -502,7 +503,6 @@ impl Camera {
         camera_source: &str,
         frame_size: Option<(u32, u32)>,
     ) -> anyhow::Result<Self> {
-        gstreamer::init()?;
         let retryable = |detail: &str| device_is_busy(detail) || libcamera_camera_missing(detail);
         Self::open_with_frame_size_fallback(camera_source, frame_size, |size| {
             retry_while(
@@ -538,7 +538,6 @@ impl Camera {
         if !libcamera_fallback_applies(camera_source, want_color, failed_node) {
             return Err(err);
         }
-        gstreamer::init()?;
         let Some(src_element) = libcamera_color_source() else {
             return Err(err);
         };
