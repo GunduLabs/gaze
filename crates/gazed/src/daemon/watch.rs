@@ -76,6 +76,7 @@ pub async fn watch_resume(
                 sleeping.send_replace(true);
             }
             Ok(false) => {
+                crate::orientation::recheck_accelerometer();
                 if let Err(e) = persist_resume_seen_marker() {
                     warn!("Failed to persist resume marker: {e}");
                 }

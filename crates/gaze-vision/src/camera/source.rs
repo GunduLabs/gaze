@@ -163,6 +163,17 @@ pub fn resolve_node_for(source: &str, want_color: bool) -> Option<String> {
         Some(TargetNode::Guess(node)) => Some(node),
         None => None,
     };
+    let cache_key = guess.as_deref().and_then(|node| {
+        Some(target_cache_key(
+            target,
+            want_color,
+            node,
+            &node_identity(node)?,
+        ))
+    });
+    if let Some(node) = cache_key.as_deref().and_then(cached_target_node) {
+        return Some(node);
+    }
 
     if gstreamer::init().is_err() {
         return guess;
@@ -177,17 +188,53 @@ pub fn resolve_node_for(source: &str, want_color: bool) -> Option<String> {
     let devices = monitor.devices();
     monitor.stop();
 
-    for device in devices {
-        if let Some(props) = device.properties()
-            && let Some(t) = pipewire_target(&props)
-            && t == target
-            && let Some(path) = v4l2_node_of(&props)
-        {
-            return Some(path);
-        }
+    let found = devices.iter().find_map(|device| {
+        let props = device.properties()?;
+        (pipewire_target(&props)? == target).then(|| v4l2_node_of(&props))?
+    });
+    let resolved = found.or(guess);
+    if let (Some(key), Some(node)) = (cache_key, resolved.as_deref()) {
+        remember_target_node(key, node);
     }
+    resolved
+}
 
-    guess
+static TARGET_NODE_CACHE: std::sync::Mutex<Vec<(String, String)>> =
+    std::sync::Mutex::new(Vec::new());
+
+fn target_cache_key(target: &str, want_color: bool, guess: &str, identity: &str) -> String {
+    format!("{target}|{want_color}|{guess}|{identity}")
+}
+
+fn cached_target_node(key: &str) -> Option<String> {
+    TARGET_NODE_CACHE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find_map(|(cached, node)| (cached == key).then(|| node.clone()))
+}
+
+fn remember_target_node(key: String, node: &str) {
+    let mut cache = TARGET_NODE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let lookup = key.splitn(3, '|').take(2).collect::<Vec<_>>().join("|") + "|";
+    cache.retain(|(cached, _)| !cached.starts_with(&lookup));
+    cache.push((key, node.to_string()));
+}
+
+fn node_identity(node: &str) -> Option<String> {
+    let class = std::path::Path::new(V4L2_CLASS_DIR).join(node.strip_prefix("/dev/")?);
+    let real = std::fs::canonicalize(&class).ok()?;
+    let dev = std::fs::read_to_string(class.join("dev")).ok()?;
+    let devnum = real
+        .ancestors()
+        .find_map(|dir| std::fs::read_to_string(dir.join("devnum")).ok())
+        .unwrap_or_default();
+    Some(format!(
+        "{}|{}|{}",
+        real.display(),
+        dev.trim(),
+        devnum.trim()
+    ))
 }
 
 /// A GStreamer source element, or a request to resolve a USB VID:PID to a
@@ -1076,6 +1123,26 @@ mod tests {
     gstreamer::glib::wrapper! {
         pub struct TestDevice(ObjectSubclass<test_device::TestDevice>)
             @extends gstreamer::Device, gstreamer::Object;
+    }
+
+    #[test]
+    fn target_cache_keeps_one_answer_per_target() {
+        let target = "v4l2_input.test-cache-target_1.0.3";
+        let first = target_cache_key(target, false, "/dev/video2", "a|81:2|3");
+        remember_target_node(first.clone(), "/dev/video2");
+        assert_eq!(cached_target_node(&first).as_deref(), Some("/dev/video2"));
+
+        let replugged = target_cache_key(target, false, "/dev/video2", "a|81:2|4");
+        assert_eq!(cached_target_node(&replugged), None);
+        remember_target_node(replugged.clone(), "/dev/video4");
+        assert_eq!(cached_target_node(&first), None);
+        assert_eq!(
+            cached_target_node(&replugged).as_deref(),
+            Some("/dev/video4")
+        );
+
+        let color = target_cache_key(target, true, "/dev/video0", "b|81:0|4");
+        assert_eq!(cached_target_node(&color), None);
     }
 
     #[test]
