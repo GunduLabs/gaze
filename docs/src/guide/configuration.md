@@ -523,12 +523,14 @@ parallel_capture = "auto"
 | Value | Behavior |
 | --- | --- |
 | `never` (default) | Always capture RGB, then IR. Works on every camera. |
-| `auto` | Capture in parallel only when RGB and IR are separate hardware functions. |
+| `auto` | Capture in parallel only when RGB and IR are separate hardware functions. Two `libcamera:` cameras try parallel capture and fall back to serial. |
 | `always` | Always capture in parallel. Choose this only after confirming your camera supports simultaneous streaming. |
 
 `auto` resolves each configured source to its `/dev/video*` node and compares the hardware function behind it (for USB cameras, the sysfs USB interface the node hangs off). Two nodes on the same function are substreams of one device that only streams one mode at a time, so they stay serial even though their node numbers differ. This is the BRIO case, where `/dev/video0` and `/dev/video2` share a single UVC function.
 
 The default `rgb = "primary"` means the first color `/dev/video*` node. Rather than guess which one that is, `auto` asks the question from the IR side: does the IR camera's own function also expose a colour node? If it does, the IR camera is a dual-sensor device that `primary` may well resolve to, so capture stays serial. If the IR function is infrared-only, it cannot be whatever `primary` turns out to be, and the two stream at once. An unresolvable `rgb` value is treated the same way. If nothing can be enumerated at all, `auto` keeps the serial path.
+
+Two different `libcamera:` cameras, such as the RGB and IR sensors of an Intel IPU6 laptop, have no `/dev/video*` node to compare, and whether libcamera can stream both at once depends on the platform. With `auto`, Gaze opens RGB first and then tries to open IR beside it. If libcamera refuses, IR waits for the RGB phase to end and opens then, exactly as with `never`, so a pair that cannot stream together only costs the failed open. The daemon log shows `IR camera cannot stream beside RGB` when that happens.
 
 Parallel capture only changes *when* each spectrum is captured, never whether both have to pass. `hybrid_policy` behaves identically in both modes. The speedup is also bounded by face detection, which both spectra share, so expect a real improvement rather than a halving.
 
