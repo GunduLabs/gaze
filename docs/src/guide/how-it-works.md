@@ -148,7 +148,7 @@ entirely is still bounded.
 | --- | --- | --- | --- |
 | Start delay | `auth.start_delay_ms`, at least `auth.resume_grace_ms` after a resume (both default 0) | the request | Capture is held back. Cancellable. |
 | Pipeline start | 500 ms | `Playing` requested | Gaze stops waiting for the state change, but keeps the pipeline. |
-| Camera warm-up | up to 2 s, cut short after 1 s and 8 frames if the stream never brightens | the first frame | Dark frames are ignored rather than reported. |
+| Camera warm-up | up to 2 s, cut short after 0.5 s and 8 frames if the stream never brightens | the first frame | Dark frames are ignored rather than reported. |
 | Dark stream | 1 s | the first `TooDark` after warm-up | Attempt ends. "Need more light". |
 | No face | 5 s | the last frame with a face in it | Attempt ends. "Face not detected". |
 | No usable frame | 8 s | the last frame that produced an embedding | Attempt ends. Bounds a face that stays badly framed. |
