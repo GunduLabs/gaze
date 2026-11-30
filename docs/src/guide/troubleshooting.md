@@ -411,15 +411,17 @@ at the same time. The Logitech BRIO 4K (`046d:085e`, not the newer Brio
 works fine, but capturing RGB and IR in parallel drops the IR substream and the
 attempt falls back to your password.
 
-Gaze captures one camera at a time by default, so first check whether
-`cameras.parallel_capture` has been set:
+With the default `parallel_capture = "auto"`, Gaze captures one camera at a time
+when both sensors share one hardware function, and retries a failed parallel
+attempt serially. Check which mode is set:
 
 ```bash
 gaze config --show | grep parallel_capture
 ```
 
-If it is `always`, set it to `auto` (which serializes cameras whose sensors share
-one hardware function) or `never`. If you see this on `never`, the two sensors
+If it is `always`, set it to `auto` or `never`. If it is `auto` and every attempt
+still logs `retrying with one camera at a time`, set it to `never` to skip the
+failed parallel attempt. If you see this on `never`, the two sensors
 cannot coexist even sequentially. Configure the IR camera on its own and leave
 `rgb` empty so Gaze runs IR-only:
 
