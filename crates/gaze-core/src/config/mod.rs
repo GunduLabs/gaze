@@ -13,6 +13,7 @@ mod security;
 pub use security::{CustomSecurityForm, SecurityField, SecurityLevel, SecurityValidationError};
 
 pub const CONFIG_PATH: &str = "/etc/gaze/config.toml";
+pub const CONFIG_VERSION: u32 = 1;
 pub const USERS_DIR: &str = "/var/lib/gaze/users";
 pub const MODELS_DIR: &str = "/var/cache/gaze";
 pub const DEFAULT_RGB_CAMERA: &str = "primary";
@@ -76,8 +77,10 @@ pub fn value_at(options: &[&'static str], index: usize, fallback: &'static str) 
     options.get(index).copied().unwrap_or(fallback)
 }
 
-#[derive(Deserialize, Serialize, Clone, Debug, Default)]
+#[derive(Deserialize, Serialize, Clone, Debug)]
 pub struct Config {
+    #[serde(default = "current_config_version")]
+    pub version: u32,
     #[serde(default)]
     pub inference: InferenceConfig,
     #[serde(default)]
@@ -94,6 +97,26 @@ pub struct Config {
     pub storage: StorageConfig,
     #[serde(default)]
     pub duress: DuressConfig,
+}
+
+fn current_config_version() -> u32 {
+    CONFIG_VERSION
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            version: CONFIG_VERSION,
+            inference: InferenceConfig::default(),
+            security: SecurityLevel::default(),
+            cameras: CameraConfig::default(),
+            auth: AuthConfig::default(),
+            enrollment: EnrollmentConfig::default(),
+            liveness: LivenessConfig::default(),
+            storage: StorageConfig::default(),
+            duress: DuressConfig::default(),
+        }
+    }
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug)]
@@ -555,7 +578,7 @@ fn default_dark_luma_threshold() -> u8 {
 }
 
 fn default_parallel_capture() -> String {
-    "never".to_string()
+    "auto".to_string()
 }
 
 impl CameraConfig {
@@ -1032,19 +1055,38 @@ const LEGACY_CONFIG_KEYS: [&str; 3] = [
 
 pub fn migrate_legacy_config_contents(contents: &str) -> Option<String> {
     let mut doc: toml_edit::DocumentMut = contents.parse().ok()?;
-    let liveness = doc.get_mut("liveness")?.as_table_mut()?;
-    if let Some(val) = liveness.remove("max_frames") {
-        let frames = val.as_value()?.as_integer()?;
+    let mut changed = false;
+    if let Some(liveness) = doc.get_mut("liveness").and_then(|item| item.as_table_mut())
+        && let Some(frames) = liveness
+            .get("max_frames")
+            .and_then(|item| item.as_integer())
+    {
         let seconds = if frames == 40 {
             DEFAULT_LIVENESS_MAX_SECONDS
         } else {
             ((frames as f64 / DEFAULT_CAMERA_FPS) * 100.0).round() / 100.0
         };
+        liveness.remove("max_frames");
         liveness.insert("max_seconds", toml_edit::value(seconds));
-        Some(doc.to_string())
-    } else {
-        None
+        changed = true;
     }
+    let unversioned = doc.get("version").is_none();
+    if unversioned
+        && let Some(cameras) = doc
+            .get_mut("cameras")
+            .and_then(|item| item.as_table_like_mut())
+        && cameras
+            .get("parallel_capture")
+            .and_then(|item| item.as_str())
+            == Some("never")
+    {
+        cameras.insert("parallel_capture", toml_edit::value("auto"));
+        changed = true;
+    }
+    if changed && unversioned {
+        doc.insert("version", toml_edit::value(i64::from(CONFIG_VERSION)));
+    }
+    changed.then(|| doc.to_string())
 }
 
 pub fn unknown_config_keys(contents: &str) -> Vec<String> {
@@ -2073,6 +2115,63 @@ mod tests {
     }
 
     #[test]
+    fn an_unversioned_never_becomes_auto_once() {
+        let temp = TempDir::new("legacy-parallel-never");
+        let path = temp.path().join("config.toml");
+        let path = path.to_str().unwrap();
+        std::fs::write(
+            path,
+            "[cameras]\nrgb = \"primary\"\nparallel_capture = \"never\"\n",
+        )
+        .unwrap();
+
+        assert_eq!(
+            Config::load_from(path).unwrap().cameras.parallel_capture(),
+            "auto"
+        );
+        Config::migrate_file(path);
+        let on_disk = std::fs::read_to_string(path).unwrap();
+        assert!(on_disk.starts_with("version = 1\n"), "{on_disk}");
+        assert!(on_disk.contains("parallel_capture = \"auto\""), "{on_disk}");
+
+        let mut config = Config::load_from(path).unwrap();
+        config.cameras.parallel_capture = "never".to_string();
+        config.save_to(path).unwrap();
+        Config::migrate_file(path);
+        let kept = Config::load_from(path).unwrap();
+        assert_eq!(kept.version, CONFIG_VERSION);
+        assert_eq!(kept.cameras.parallel_capture(), "never");
+    }
+
+    #[test]
+    fn a_config_needing_no_migration_is_left_alone() {
+        for contents in [
+            "[cameras]\nparallel_capture = \"always\"\n",
+            "[security]\nlevel = \"high\"\n",
+            "version = 1\n\n[cameras]\nparallel_capture = \"never\"\n",
+        ] {
+            assert_eq!(migrate_legacy_config_contents(contents), None, "{contents}");
+        }
+        let config: Config = toml_edit::de::from_str("[security]\nlevel = \"high\"\n").unwrap();
+        assert_eq!(config.version, CONFIG_VERSION);
+    }
+
+    #[test]
+    fn a_saved_config_records_its_version() {
+        let temp = TempDir::new("config-version-save");
+        let path = temp.path().join("config.toml");
+        let path = path.to_str().unwrap();
+        std::fs::write(path, "# admin notes\n[security]\nlevel = \"high\"\n").unwrap();
+        Config::load_from(path).unwrap().save_to(path).unwrap();
+        let on_disk = std::fs::read_to_string(path).unwrap();
+        assert!(on_disk.contains("# admin notes"), "{on_disk}");
+        assert_eq!(
+            on_disk.parse::<toml_edit::DocumentMut>().unwrap()["version"].as_integer(),
+            Some(1)
+        );
+    }
+
+    #[test]
     fn inference_config_accepts_supported_provider_device_pairs() {
         let supported = [
             ("cpu", "cpu"),
@@ -2387,7 +2486,7 @@ mod tests {
         assert_eq!(config.inference.device, "cpu");
         assert_eq!(config.cameras.rgb, DEFAULT_RGB_CAMERA.into());
         assert_eq!(config.cameras.dark_luma_threshold, 20);
-        assert_eq!(config.cameras.parallel_capture(), "never");
+        assert_eq!(config.cameras.parallel_capture(), "auto");
         assert!(config.cameras.auto_rotate);
         assert!(config.auth.abort_if_ssh);
         assert!(config.auth.abort_if_lid_closed);
@@ -2405,6 +2504,7 @@ mod tests {
         let temp = TempDir::new("round-trip");
         let path = temp.path().join("config.toml");
         let config = Config {
+            version: CONFIG_VERSION,
             inference: InferenceConfig {
                 execution_provider: "openvino".to_string(),
                 device: "gpu".to_string(),
@@ -2607,7 +2707,7 @@ mod tests {
         );
         assert_eq!(config.cameras.rgb, DEFAULT_RGB_CAMERA.into());
         assert_eq!(config.cameras.dark_luma_threshold, 20);
-        assert_eq!(config.cameras.parallel_capture(), "never");
+        assert_eq!(config.cameras.parallel_capture(), "auto");
         assert!(config.auth.abort_if_ssh);
         assert!(config.auth.abort_if_lid_closed);
         assert!(!config.auth.abort_before_first_resume);

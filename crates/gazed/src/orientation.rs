@@ -3,10 +3,17 @@
 
 use futures::StreamExt;
 use gaze_vision::orientation::{DeviceOrientation, OrientationHandle};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tracing::{debug, info};
 
 const SENSOR_CONNECT_TIMEOUT: Duration = Duration::from_millis(500);
+
+static ACCELEROMETER_MISSING: AtomicBool = AtomicBool::new(false);
+
+pub fn recheck_accelerometer() {
+    ACCELEROMETER_MISSING.store(false, Ordering::Relaxed);
+}
 
 #[zbus::proxy(
     interface = "net.hadess.SensorProxy",
@@ -30,12 +37,13 @@ pub struct OrientationWatch {
 
 impl OrientationWatch {
     pub async fn start(enabled: bool) -> Option<Self> {
-        if !enabled {
+        if !enabled || ACCELEROMETER_MISSING.load(Ordering::Relaxed) {
             return None;
         }
         let proxy = match tokio::time::timeout(SENSOR_CONNECT_TIMEOUT, claim()).await {
             Ok(Ok(Some(proxy))) => proxy,
             Ok(Ok(None)) => {
+                ACCELEROMETER_MISSING.store(true, Ordering::Relaxed);
                 debug!("No accelerometer; camera frames stay as captured");
                 return None;
             }
@@ -88,4 +96,17 @@ async fn claim() -> zbus::Result<Option<SensorsProxy<'static>>> {
     }
     proxy.claim_accelerometer().await?;
     Ok(Some(proxy))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_missing_accelerometer_is_not_asked_for_again_until_resume() {
+        ACCELEROMETER_MISSING.store(true, Ordering::Relaxed);
+        assert!(OrientationWatch::start(true).await.is_none());
+        recheck_accelerometer();
+        assert!(!ACCELEROMETER_MISSING.load(Ordering::Relaxed));
+    }
 }

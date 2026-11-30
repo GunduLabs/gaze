@@ -1257,6 +1257,10 @@ export default class GazeFaceAuthExtension extends Extension {
         });
       };
 
+      const startFaceOnMessage = (services, serviceName) => {
+        if (serviceName !== FACE_SERVICE_NAME) services._gazeStartFace?.();
+      };
+
       // gdm-face is not a mechanism AuthServicesLegacy knows about, so each
       // handler below would drop its messages as belonging to an unselected
       // mechanism. We intercept them and route them ourselves.
@@ -1271,7 +1275,9 @@ export default class GazeFaceAuthExtension extends Extension {
             return function (...args) {
               const result = original.apply(this, args);
               const cancellable = this._cancellable;
-              GLib.timeout_add(GLib.PRIORITY_DEFAULT, FACE_START_DELAY_MS, () => {
+              const start = () => {
+                if (this._gazeStartFace !== start) return;
+                this._gazeStartFace = null;
                 if (
                   extension._gazeEnableToken === enableToken &&
                   this._cancellable === cancellable &&
@@ -1283,6 +1289,10 @@ export default class GazeFaceAuthExtension extends Extension {
                     logError(e, "[gaze] Failed to start face authentication");
                   }
                 }
+              };
+              this._gazeStartFace = start;
+              GLib.timeout_add(GLib.PRIORITY_DEFAULT, FACE_START_DELAY_MS, () => {
+                start();
                 return GLib.SOURCE_REMOVE;
               });
               return result;
@@ -1295,6 +1305,7 @@ export default class GazeFaceAuthExtension extends Extension {
           "_handleOnInfo",
           (original) => {
             return function (serviceName, info) {
+              startFaceOnMessage(this, serviceName);
               const text = info?.trim();
               if (text) {
                 if (isConfirmationMessage(text)) {
@@ -1412,6 +1423,7 @@ export default class GazeFaceAuthExtension extends Extension {
         ]) {
           injectionManager.overrideMethod(authProto, method, (original) => {
             return function (serviceName, query) {
+              startFaceOnMessage(this, serviceName);
               if (isConfirmationMessage(query)) {
                 emitFilterMessages(this, serviceName, MESSAGE_TYPE.HINT);
                 emitAskQuestion(this, serviceName, GAZE_REQUIRE_CONFIRMATION, secret);
