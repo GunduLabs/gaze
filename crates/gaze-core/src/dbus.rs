@@ -257,6 +257,7 @@ impl From<Config> for DbusConfig {
 impl From<DbusConfig> for Config {
     fn from(config: DbusConfig) -> Self {
         Self {
+            version: crate::config::CONFIG_VERSION,
             inference: config.inference.into(),
             security: config.security.into(),
             cameras: config.cameras.into(),

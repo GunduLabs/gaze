@@ -126,8 +126,10 @@ while the attempt is held ends it as usual.
     that matches but fails liveness reports
     `Face matched, but the liveness check did not pass`. The IR path requires positive
     eye-motion evidence and, when enabled, its separate IR anti-spoof model.
-12. **IR.** By default (`cameras.parallel_capture = "never"`) the IR phase waits for RGB to
-    release the camera, then engages the emitter if one is configured. Windows Hello emitters
+12. **IR.** When RGB and IR share a hardware function (or `cameras.parallel_capture = "never"`),
+    the IR phase waits for RGB to release the camera, then engages the emitter if one is
+    configured. Otherwise IR starts alongside RGB. If a parallel attempt loses a camera stream,
+    gazed retries it one camera at a time and keeps that pair serial until it restarts. Windows Hello emitters
     strobe, so the IR path tolerates a run of dark frames and only reports darkness after 8
     consecutive ones.
 
@@ -146,11 +148,11 @@ entirely is still bounded.
 | --- | --- | --- | --- |
 | Start delay | `auth.start_delay_ms`, at least `auth.resume_grace_ms` after a resume (both default 0) | the request | Capture is held back. Cancellable. |
 | Pipeline start | 500 ms | `Playing` requested | Gaze stops waiting for the state change, but keeps the pipeline. |
-| Camera warm-up | up to 2 s, cut short after 1 s and 8 frames if the stream never brightens | the first frame | Dark frames are ignored rather than reported. |
+| Camera warm-up | up to 2 s, cut short after 0.5 s and 8 frames if the stream never brightens | the first frame | Dark frames are ignored rather than reported. |
 | Dark stream | 1 s | the first `TooDark` after warm-up | Attempt ends. "Need more light". |
 | No face | 5 s | the last frame with a face in it | Attempt ends. "Face not detected". |
 | No usable frame | 8 s | the last frame that produced an embedding | Attempt ends. Bounds a face that stays badly framed. |
-| Serial RGB budget | 4 s | the RGB phase start | RGB hands the camera to IR even without a match. Only when IR also runs and `parallel_capture = "never"`. Under `or`, RGB hands over right after warm-up if it has only seen dark frames. |
+| Serial RGB budget | 4 s | the RGB phase start | RGB hands the camera to IR even without a match. Only when IR also runs and capture is serial. Under `or`, RGB hands over right after warm-up if it has only seen dark frames. |
 | Frame budget | `liveness.max_seconds` x camera fps, minimum 6 frames (default 2.0 s, so 60 frames at 30 fps) | frames counted only while a usable face is in view, per spectrum | Attempt ends. Logged as `frame budget spent`. |
 | PAM backstop | 12 s plus the start delay | the PAM prompt | PAM stops waiting. "Face authentication timed out". |
 | Client backstop | 20 s | the DBus call | The CLI or GUI stops waiting on the daemon. |

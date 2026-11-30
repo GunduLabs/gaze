@@ -256,7 +256,7 @@ pub struct RgbWarmupGate {
 
 impl RgbWarmupGate {
     pub const WARMUP: std::time::Duration = std::time::Duration::from_secs(2);
-    const TREND_GRACE: std::time::Duration = std::time::Duration::from_secs(1);
+    const TREND_GRACE: std::time::Duration = std::time::Duration::from_millis(500);
     const TREND_FRAMES: u32 = 8;
     const RISE_MARGIN: u8 = 2;
 
@@ -936,7 +936,7 @@ mod tests {
         let mut gate = RgbWarmupGate::new(30);
         let start = std::time::Instant::now();
 
-        for step in 0..16u64 {
+        for step in 0..RgbWarmupGate::TREND_GRACE.as_millis() as u64 / 60 {
             assert_eq!(
                 gate.classify_luma(0, start + frame_at(step * 60)),
                 RgbFrameKind::WarmupDark

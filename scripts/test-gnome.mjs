@@ -590,6 +590,39 @@ for (const retryMode of ['disabled', 'fixed', 'infinite']) {
     });
 }
 
+test('51.0: the first prompt of the current verification starts gdm-face', async () => {
+    const env = await environment('51.0');
+    try {
+        const faceStarts = () => env.starts.filter(([service]) => service === 'gdm-face');
+        await env.verifier.begin('alice', new env.Batch.Hold());
+        env.services._handleOnInfo('gdm-face', 'Looking for your face');
+        await flush();
+        assert.deepEqual(faceStarts(), []);
+        env.services._handleOnSecretInfoQuery('gdm-password', 'Password: ');
+        await flush();
+        assert.deepEqual(faceStarts(), [['gdm-face', 'alice']]);
+        env.services._handleOnInfo('gdm-fingerprint', 'Swipe your finger');
+        runTimers(env);
+        await flush();
+        assert.equal(faceStarts().length, 1);
+        assert.equal(env.errors.length, 0, env.errors.map(String).join('\n'));
+    } finally { env.extension.disable(); }
+});
+
+test('51.0: a prompt after cancellation never spawns gdm-face', async () => {
+    const env = await environment('51.0');
+    try {
+        const faceStarts = () => env.starts.filter(([service]) => service === 'gdm-face');
+        await env.verifier.begin('alice', new env.Batch.Hold());
+        env.verifier.cancel();
+        env.services._handleOnSecretInfoQuery('gdm-password', 'Password: ');
+        runTimers(env);
+        await flush();
+        assert.deepEqual(faceStarts(), []);
+        assert.equal(env.errors.length, 0, env.errors.map(String).join('\n'));
+    } finally { env.extension.disable(); }
+});
+
 test('51.0: a superseded verification never spawns gdm-face', async () => {
     const env = await environment('51.0');
     try {
