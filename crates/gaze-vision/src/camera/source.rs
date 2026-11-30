@@ -366,9 +366,68 @@ pub(super) fn v4l2_nodes_with_color(want_color: bool) -> Vec<String> {
         .collect()
 }
 
+type V4l2Nodes = Vec<(String, bool)>;
+
+static V4L2_NODE_CACHE: std::sync::Mutex<Option<(Vec<String>, V4l2Nodes)>> =
+    std::sync::Mutex::new(None);
+
+fn v4l2_source_nodes() -> V4l2Nodes {
+    cached_nodes(
+        &V4L2_NODE_CACHE,
+        v4l2_fingerprint(),
+        probe_v4l2_source_nodes,
+    )
+}
+
+fn cached_nodes(
+    cache: &std::sync::Mutex<Option<(Vec<String>, V4l2Nodes)>>,
+    fingerprint: Vec<String>,
+    probe: impl FnOnce() -> V4l2Nodes,
+) -> V4l2Nodes {
+    let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((cached_print, nodes)) = cache.as_ref()
+        && *cached_print == fingerprint
+    {
+        return nodes.clone();
+    }
+    let nodes = probe();
+    *cache = (!nodes.is_empty() && !fingerprint.is_empty()).then(|| (fingerprint, nodes.clone()));
+    nodes
+}
+
+fn v4l2_fingerprint() -> Vec<String> {
+    let mut entries: Vec<String> = std::fs::read_dir(V4L2_CLASS_DIR)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| {
+            let path = entry.path();
+            let real = std::fs::canonicalize(&path).unwrap_or_default();
+            let dev = std::fs::read_to_string(path.join("dev")).unwrap_or_default();
+            let devnum = std::fs::canonicalize(path.join("device"))
+                .ok()
+                .and_then(|device| {
+                    device
+                        .ancestors()
+                        .find_map(|dir| std::fs::read_to_string(dir.join("devnum")).ok())
+                })
+                .unwrap_or_default();
+            format!(
+                "{}|{}|{}|{}",
+                entry.file_name().to_string_lossy(),
+                real.display(),
+                dev.trim(),
+                devnum.trim()
+            )
+        })
+        .collect();
+    entries.sort();
+    entries
+}
+
 /// Every V4L2 capture node and whether it is color, lowest-numbered first. Enumeration goes
 /// through the plain V4L2 provider, so it still answers in a greeter that has no PipeWire session.
-fn v4l2_source_nodes() -> Vec<(String, bool)> {
+fn probe_v4l2_source_nodes() -> V4l2Nodes {
     if gstreamer::init().is_err() {
         return Vec::new();
     }
@@ -1008,6 +1067,40 @@ pub(super) fn node_from_pipewire_target(target: &str, want_color: bool) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn node(path: &str, color: bool) -> (String, bool) {
+        (path.to_string(), color)
+    }
+
+    #[test]
+    fn v4l2_cache_reuses_nodes_while_sysfs_is_unchanged() {
+        let cache = std::sync::Mutex::new(None);
+        let print = vec!["video0|a|81:0|3".to_string()];
+        let first = cached_nodes(&cache, print.clone(), || vec![node("/dev/video0", true)]);
+        let second = cached_nodes(&cache, print, || panic!("probed again"));
+        assert_eq!(first, second);
+    }
+
+    #[test]
+    fn v4l2_cache_reprobes_when_a_device_changes() {
+        let cache = std::sync::Mutex::new(None);
+        cached_nodes(&cache, vec!["video0|a|81:0|3".to_string()], || {
+            vec![node("/dev/video0", true)]
+        });
+        let replugged = cached_nodes(&cache, vec!["video0|a|81:0|4".to_string()], || {
+            vec![node("/dev/video0", false)]
+        });
+        assert_eq!(replugged, vec![node("/dev/video0", false)]);
+    }
+
+    #[test]
+    fn v4l2_cache_never_keeps_an_empty_probe() {
+        let cache = std::sync::Mutex::new(None);
+        let print = vec!["video0|a|81:0|3".to_string()];
+        assert!(cached_nodes(&cache, print.clone(), Vec::new).is_empty());
+        let nodes = cached_nodes(&cache, print, || vec![node("/dev/video0", true)]);
+        assert_eq!(nodes, vec![node("/dev/video0", true)]);
+    }
 
     mod test_device {
         use gstreamer::{glib, subclass::prelude::*};
