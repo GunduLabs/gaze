@@ -184,7 +184,7 @@ RGB and IR similarity thresholds are independent for the custom level. The legac
 
 Supported policies:
 - `or`: auth succeeds if either RGB or IR matches.
-- `fallback_on_dark`: requires both, unless RGB is too dark (below `dark_luma_threshold`) or finds no face for a second, in which case only IR is required.
+- `fallback_on_dark`: requires both, unless RGB is too dark (below `dark_luma_threshold`) or finds no face for half a second, in which case only IR is required.
 - `and`: auth succeeds only if both RGB and IR match.
 - `default`: a synonym for `fallback_on_dark`. It does not resolve to the policy
   the table above lists for the active level.
