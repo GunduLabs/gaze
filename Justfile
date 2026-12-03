@@ -924,6 +924,11 @@ lint: prepare-opencv
 lint-shell:
     git ls-files -z '*.sh' integrations/kde/gaze-kde-pam integrations/omarchy/gaze-omarchy scripts/pre-commit | xargs -0 shellcheck -S warning
 
+# Check that every file declares its copyright and license (REUSE)
+[group("checks")]
+lint-reuse:
+    reuse lint
+
 # Check formatting (does not write)
 [group("checks")]
 fmt-check:
