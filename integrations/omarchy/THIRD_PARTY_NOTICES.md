@@ -1,3 +1,6 @@
+<!-- SPDX-FileCopyrightText: 2026 Gundu Labs -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+
 The lock UI and service are adapted from Omarchy's lock plugin (https://github.com/basecamp/omarchy, shell/plugins/lock). The original MIT notice follows. Gaze modifications are GPL-3.0-or-later.
 
 Copyright (c) David Heinemeier Hansson
