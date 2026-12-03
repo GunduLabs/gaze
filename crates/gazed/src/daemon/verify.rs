@@ -130,6 +130,34 @@ pub(super) fn verify_give_up(since_face: Duration, since_usable: Duration) -> Op
     None
 }
 
+static PARALLEL_CAPTURE_FAILED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+pub(super) fn parallel_capture_failed(key: &str) -> bool {
+    PARALLEL_CAPTURE_FAILED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .any(|failed| failed == key)
+}
+
+fn remember_parallel_capture_failure(key: &str) {
+    let mut failed = PARALLEL_CAPTURE_FAILED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if !failed.iter().any(|known| known == key) {
+        failed.push(key.to_string());
+    }
+}
+
+pub(super) fn retries_serially(
+    serial_capture: bool,
+    run_rgb: bool,
+    run_ir: bool,
+    reason: &str,
+) -> bool {
+    !serial_capture && run_rgb && run_ir && !reason.contains("is not connected")
+}
+
 pub(super) fn ir_waits_for_rgb(run_rgb: bool, serial_capture: bool) -> bool {
     run_rgb && serial_capture
 }
@@ -776,7 +804,8 @@ impl AuthDaemon {
                 let rgb_device = system.sources.rgb.clone();
                 let ir_device = system.sources.ir.clone();
                 let ir_node = system.sources.ir_node.clone();
-                let serial_capture = system.sources.serial_capture;
+                let parallel_key = format!("{rgb_device:?}|{ir_device}");
+                let serial_capture = system.sources.serial_capture || parallel_capture_failed(&parallel_key);
                 let emitter_enabled = system.cameras.emitter_enabled;
                 let mut system_config: Config = (*config).clone();
                 system_config.cameras = system.cameras.clone();
@@ -1391,6 +1420,7 @@ impl AuthDaemon {
                 let mut last_emitted_status: Option<CaptureStatus> = None;
                 let mut suspended = false;
                 let mut fallback_reason: Option<String> = None;
+                let mut serial_retry = false;
                 let mut face_seen = false;
                 let mut rgb_status = CaptureStatus::Unused;
                 let mut ir_status = CaptureStatus::Unused;
@@ -1635,6 +1665,15 @@ impl AuthDaemon {
                                         let _ = Self::verify_diagnostic(&ctxt, ATTENTION_HELD_DIAGNOSTIC).await;
                                     }
                                 }
+                                VerifyMsg::Unavailable(spectrum, reason)
+                                    if retries_serially(serial_capture, run_rgb, run_ir, &reason) =>
+                                {
+                                    warn!(?spectrum, "VerifyStart: {reason}; retrying with one camera at a time");
+                                    remember_parallel_capture_failure(&parallel_key);
+                                    stop_flag.store(true, std::sync::atomic::Ordering::Relaxed);
+                                    serial_retry = true;
+                                    break;
+                                }
                                 VerifyMsg::Unavailable(Spectrum::Rgb, reason)
                                     if run_rgb && ir_continues_without_rgb(&hybrid_policy, run_ir) =>
                                 {
@@ -1695,6 +1734,10 @@ impl AuthDaemon {
                 })
                 .await;
 
+                if serial_retry {
+                    delay = Duration::ZERO;
+                    continue;
+                }
                 if let Some(reason) = fallback_reason {
                     system_index += 1;
                     info!(camera_system = system_index, "VerifyStart: {reason}; trying the next camera system");
@@ -2078,6 +2121,37 @@ mod tests {
     fn independent_camera_functions_capture_both_spectra_at_once() {
         assert!(!ir_waits_for_rgb(true, false));
         assert!(!rgb_yields_camera_on_budget(true, false));
+    }
+
+    #[test]
+    fn a_parallel_stream_failure_retries_one_camera_at_a_time() {
+        let busy =
+            "IR Camera open error: The camera is already in use by another program (/dev/video2)";
+        assert!(retries_serially(false, true, true, busy));
+        assert!(retries_serially(
+            false,
+            true,
+            true,
+            "IR camera stream stopped unexpectedly"
+        ));
+        assert!(!retries_serially(true, true, true, busy));
+        assert!(!retries_serially(false, true, false, busy));
+        assert!(!retries_serially(
+            false,
+            true,
+            true,
+            "RGB Camera open error: camera \"usb:1:2\" is not connected"
+        ));
+    }
+
+    #[test]
+    fn a_failed_parallel_pair_stays_serial() {
+        let key = "test-pair|/dev/video9";
+        assert!(!parallel_capture_failed(key));
+        remember_parallel_capture_failure(key);
+        remember_parallel_capture_failure(key);
+        assert!(parallel_capture_failed(key));
+        assert!(!parallel_capture_failed("other-pair|/dev/video9"));
     }
 
     #[test]
