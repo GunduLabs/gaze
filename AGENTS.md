@@ -1,3 +1,6 @@
+<!-- SPDX-FileCopyrightText: 2026 Gundu Labs -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+
 # AGENTS.md
 
 This file provides guidance to AI coding agents working with code in this repository.
@@ -21,6 +24,7 @@ just lint              # clippy --workspace --all-targets -D warnings
 just check-translations # .po catalogs and the metadata generated from them (just sync-translations applies)
 just fmt-check         # rustfmt check (just fmt applies)
 just lint-shell        # shellcheck installer, scriptlets, scripts
+just lint-reuse        # REUSE compliance: every file has copyright and license info
 just audit             # cargo audit
 just --fmt --check     # required if the Justfile changed
 just check-pam-link    # verify PAM modules' shared-library allowlist
@@ -42,7 +46,7 @@ Notes for direct cargo use:
 
 JS integration tests (Node 22+, downloaded upstream sources, simulated shell/PAM): `node scripts/test-gnome.mjs`, `node scripts/test-kde.mjs`, `node scripts/test-kcm.mjs`, `node scripts/test-cinnamon.mjs`.
 
-CI (`.github/workflows/ci.yml`) runs fmt, a release `build-rust` whose cargo cache the test job reuses, translation checks, shellcheck, audit, lint, test, `test-openvino`, the JS integration tests, and package builds. The pre-commit hook (`just setup-hooks`) runs `fmt-check` and `lint`.
+CI (`.github/workflows/ci.yml`) runs fmt, REUSE, a release `build-rust` whose cargo cache the test job reuses, translation checks, shellcheck, audit, lint, test, `test-openvino`, the JS integration tests, and package builds. The pre-commit hook (`just setup-hooks`) runs `fmt-check` and `lint`.
 
 ## Architecture
 
@@ -66,7 +70,10 @@ Other trees: `integrations/` (GNOME Shell, Cinnamon, KDE KCM + `gaze-kde-pam`, O
 - **Build with `just build-rust`, not `cargo build --workspace`.** It builds `gazed` and the clients in separate cargo invocations so feature unification cannot link ONNX Runtime into clients or PAM.
 - **Keep the `api-21` feature on `ort`.** Newer API levels either panic against older system runtimes (down to ORT 1.21) or abort in ORT's automatic EP selection on Linux. Don't drop it on an `ort` upgrade.
 - Declare dependency versions only in root `[workspace.dependencies]`; crates use `name.workspace = true` and add only the features they need.
+<!-- REUSE-IgnoreStart -->
 - Every new source file starts with the SPDX header (`// SPDX-FileCopyrightText: 2026 Gundu Labs` / `// SPDX-License-Identifier: GPL-3.0-or-later`; `#` comments below the shebang for scripts). New crates use `license.workspace = true`. Dependencies must be GPL-3.0-or-later compatible.
+<!-- REUSE-IgnoreEnd -->
+- Files that cannot carry a comment header (JSON, lockfiles, `.po` catalogs, PAM profiles, authselect text) are covered in `REUSE.toml`; `just lint-reuse` must pass.
 - CI tests must not need a camera, a running system `gazed`, installed PAM, a graphical session, or network model downloads. Favor tests for config parsing, DBus conversions, user DB logic, alignment/preprocessing math, and CLI helpers.
 - Update `docs/src/guide/` when user-visible behavior, CLI output, config keys, install steps, or packaging change. Never edit `docs/.vitepress/dist`.
 
