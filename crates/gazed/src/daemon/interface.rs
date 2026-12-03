@@ -367,6 +367,7 @@ impl AuthDaemon {
         let path = ctxt.path().to_owned();
         let claim_state = self.claim_state.clone();
         let camera_lease = self.camera_lease.clone();
+        let warm_ir = self.warm_ir.clone();
 
         self.rt_handle.spawn(async move {
             let ctxt = match SignalEmitter::new(&conn, path) {
@@ -415,6 +416,7 @@ impl AuthDaemon {
                 let _ = Self::enroll_status(&ctxt, &face_name, 0, 5, true, EnrollPrompt::Cancelled, -1.0).await;
                 return;
             }
+            clear_warm_ir(&warm_ir);
 
             info!(
                 "EnrollStart: capturing faces for {}, target: {}, run_rgb: {}, run_ir: {}",

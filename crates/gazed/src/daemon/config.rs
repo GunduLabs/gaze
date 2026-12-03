@@ -5,6 +5,7 @@ use super::*;
 use tokio::sync::{OwnedRwLockReadGuard, RwLock};
 
 /// Applied settings; read guards pin their model generation through teardown.
+#[derive(Clone)]
 pub struct ConfigState {
     current: Arc<RwLock<Config>>,
     updates: Arc<Mutex<()>>,
@@ -377,6 +378,7 @@ impl AuthDaemon {
         let liveness = self.liveness.clone();
         let eye_state = self.eye_state.clone();
         let ir_liveness = self.ir_liveness.clone();
+        clear_warm_ir(&self.warm_ir);
         let file = self.settings.tracked_file();
         let check_file = file.clone();
         self.settings

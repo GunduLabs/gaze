@@ -342,6 +342,14 @@ async fn run(mut config: Config, mut config_file: Option<Vec<u8>>) -> anyhow::Re
     let pam_internal: daemon::PamInternalSets =
         Arc::new(Mutex::new(std::collections::HashMap::new()));
     let camera_lease: daemon::CameraLease = Arc::new(Mutex::new(()));
+    let warm_ir: daemon::WarmIrHandle = Arc::new(std::sync::Mutex::new(None));
+    let settings = daemon::ConfigState::new(config).tracking_file(CONFIG_PATH, config_file);
+    let wake_prewarm = daemon::WakePrewarm {
+        warm_ir: warm_ir.clone(),
+        settings: settings.clone(),
+        camera_lease: camera_lease.clone(),
+        sleeping: sleeping.clone(),
+    };
 
     let daemon = AuthDaemon {
         models: Arc::new(std::sync::Mutex::new(sessions)),
@@ -350,7 +358,7 @@ async fn run(mut config: Config, mut config_file: Option<Vec<u8>>) -> anyhow::Re
         eye_state: Arc::new(Mutex::new(eye_state)),
         duress_lockout: Arc::new(duress::DuressLockout::new(duress::DURESS_DIR)),
         db: Arc::new(Mutex::new(db)),
-        settings: daemon::ConfigState::new(config).tracking_file(CONFIG_PATH, config_file),
+        settings,
         claim_state: claim_state.clone(),
         active_cancel: active_cancel.clone(),
         pam_internal: pam_internal.clone(),
@@ -358,6 +366,7 @@ async fn run(mut config: Config, mut config_file: Option<Vec<u8>>) -> anyhow::Re
         resume_pending: resume_pending.clone(),
         resume_seen: resume_seen.clone(),
         sleeping,
+        warm_ir,
         lock_epochs: lock_epochs.clone(),
         benchmark_running: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         rt_handle: tokio::runtime::Handle::current(),
@@ -375,6 +384,7 @@ async fn run(mut config: Config, mut config_file: Option<Vec<u8>>) -> anyhow::Re
         resume_pending,
         resume_seen,
         sleeping_tx,
+        Some(wake_prewarm),
     ));
     let lock_watcher = tokio::spawn(daemon::watch_session_locks(conn.clone(), lock_epochs));
 
