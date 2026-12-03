@@ -35,6 +35,8 @@ Gaze is licensed under the [GNU General Public License, version 3 or later](http
   ```
 
   Shell scripts use `#` comments and place the header directly below the shebang.
+  Files that cannot hold a comment, such as JSON, lockfiles and PAM profiles, get an
+  entry in [`REUSE.toml`](https://github.com/GunduLabs/gaze/blob/main/REUSE.toml) instead.
 
 - Do not copy code into Gaze from projects under a license that is incompatible with GPLv3, and do not add dependencies that cannot be distributed alongside GPLv3 code. `just audit` does not check licenses, so check the license of any new dependency yourself.
 - New crate manifests inherit the license from the workspace with `license.workspace = true`; new packaging files must declare `GPL-3.0-or-later`.
@@ -72,7 +74,8 @@ just audit
 ```
 
 If you changed a shell script (the installer, package scriptlets, or anything in
-`scripts/`), also run `just lint-shell`.
+`scripts/`), also run `just lint-shell`. If you added a file, run `just lint-reuse`
+(needs the [`reuse`](https://reuse.readthedocs.io/) tool).
 
 If you changed the `Justfile`, also run:
 

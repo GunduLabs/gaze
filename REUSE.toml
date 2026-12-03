@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: 2026 Gundu Labs
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+version = 1
+
+[[annotations]]
+path = [
+  "**/*.json",
+  "*.lock",
+  "**/po/*.po",
+  "docs/public/CNAME",
+  "packaging/authselect/custom/gaze/README",
+  "packaging/authselect/custom/gaze/REQUIREMENTS",
+  "packaging/pam/gaze",
+  "packaging/pam/gaze-retry",
+  "packaging/pam/gaze-simultaneous",
+]
+SPDX-FileCopyrightText = "2026 Gundu Labs"
+SPDX-License-Identifier = "GPL-3.0-or-later"

@@ -217,6 +217,7 @@ just fmt-check
 just audit             # check dependencies for known CVEs
 just check-pam-link    # check the PAM modules' shared-library footprint
 just lint-shell        # shellcheck the installer, scriptlets and scripts
+just lint-reuse        # check every file's copyright and license (REUSE)
 just fmt               # apply formatting (fmt-check only checks)
 ```
 
