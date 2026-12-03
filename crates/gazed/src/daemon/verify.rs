@@ -824,7 +824,7 @@ impl AuthDaemon {
                 if (!run_ir || ir_waits_for_rgb(run_rgb, serial_capture))
                     && let Some(stale) = prewarmed_ir.take()
                 {
-                    tokio::task::spawn_blocking(move || drop(stale));
+                    let _ = tokio::task::spawn_blocking(move || drop(stale)).await;
                 }
 
                 let mut rgb_thread = None;

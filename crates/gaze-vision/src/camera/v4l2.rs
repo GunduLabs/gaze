@@ -735,10 +735,6 @@ impl V4l2IrCamera {
         self.fps
     }
 
-    pub(super) fn node(&self) -> &str {
-        &self.node
-    }
-
     /// Drains any frames queued before verification starts so pre-warmed streams cannot
     /// replay an older buffered capture.
     pub(super) fn drain_stale_frames(&mut self) -> usize {

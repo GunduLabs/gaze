@@ -120,7 +120,10 @@ pub struct WarmIrSlot {
 
 pub type WarmIrHandle = Arc<std::sync::Mutex<Option<WarmIrSlot>>>;
 
+static WARM_IR_EPOCH: AtomicU64 = AtomicU64::new(0);
+
 pub fn clear_warm_ir(warm_ir: &WarmIrHandle) {
+    WARM_IR_EPOCH.fetch_add(1, Ordering::SeqCst);
     let stale = warm_ir.lock().unwrap_or_else(|e| e.into_inner()).take();
     if let Some(slot) = stale {
         if let Ok(handle) = tokio::runtime::Handle::try_current() {

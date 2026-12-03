@@ -89,7 +89,7 @@ impl PrewarmedIrCamera {
     }
 
     pub(super) fn matches(&self, node: &str, frame_size: Option<(u32, u32)>) -> bool {
-        self.node == node && self.camera.node() == node && self.frame_size == frame_size
+        self.node == node && self.frame_size == frame_size
     }
 }
 
@@ -526,6 +526,10 @@ impl Camera {
                     stream_error: None,
                 });
             }
+            info!(
+                prewarmed_node = %warm.node,
+                "Discarding pre-warmed IR camera that does not match this capture"
+            );
         }
         Self::open_privileged_kind(
             camera_source,
