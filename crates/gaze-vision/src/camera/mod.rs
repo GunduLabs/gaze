@@ -964,14 +964,14 @@ impl Camera {
     pub fn next_ir_sample_interruptible(
         &mut self,
         stop: &AtomicBool,
-        dark_luma_threshold: u8,
+        min_lit_luma: u8,
     ) -> Option<IrSample> {
         while !stop.load(Ordering::Relaxed) {
             match &mut self.backend {
                 CameraBackend::V4l2Ir(v4l2) => {
                     match v4l2.poll_ir_sample(
                         INTERRUPTIBLE_POLL_TIMEOUT_MS as i32,
-                        dark_luma_threshold,
+                        min_lit_luma,
                         &mut self.stream_error,
                     ) {
                         v4l2::IrSamplePoll::Lit(frame, luma) => {
@@ -985,7 +985,7 @@ impl Camera {
                 CameraBackend::GStreamer(_) => {
                     let frame = self.next_interruptible(stop)?;
                     let luma = frame_mean_luma(&frame).unwrap_or(0);
-                    if luma < dark_luma_threshold {
+                    if luma < min_lit_luma {
                         return Some(IrSample::Dark { luma });
                     }
                     return Some(IrSample::Lit { frame, luma });

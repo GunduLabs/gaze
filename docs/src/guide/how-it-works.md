@@ -131,7 +131,9 @@ while the attempt is held ends it as usual.
     configured. Otherwise IR starts alongside RGB. If a parallel attempt loses a camera stream,
     gazed retries it one camera at a time and keeps that pair serial until it restarts. Windows Hello emitters
     strobe, so the IR path tolerates a run of dark frames and only reports darkness after 8
-    consecutive ones.
+    consecutive ones. Once the stream alternates between black gaps and lit frames, a lit frame
+    reaches the detector even below `cameras.dark_luma_threshold`, as long as its mean luma is
+    at least 5: in a dark room the face can be well lit while the frame as a whole is not.
 
 ### Deciding
 
