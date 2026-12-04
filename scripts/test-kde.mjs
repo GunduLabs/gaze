@@ -7,12 +7,13 @@
 // with Linux-PAM's dispatch rules. PAM modules are simulated; this is not a
 // replacement for unlocking an actual Plasma session.
 import assert from 'node:assert/strict';
-import {spawnSync} from 'node:child_process';
+import {execFile, spawnSync} from 'node:child_process';
 import {existsSync} from 'node:fs';
 import {cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname, join, relative} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {promisify} from 'node:util';
 import {gunzipSync, zstdDecompressSync} from 'node:zlib';
 import {test, after} from 'node:test';
 
@@ -37,11 +38,15 @@ const KDE = 'https://invent.kde.org/plasma';
 const slots = Array(6).fill(Promise.resolve());
 let nextSlot = 0;
 
-async function download(url, {optional = false, binary = false} = {}) {
+function throttled(task) {
     const slot = nextSlot++ % slots.length;
-    const result = slots[slot].then(() => fetchWithRetry(url, optional, binary));
+    const result = slots[slot].then(task);
     slots[slot] = result.catch(() => {});
     return result;
+}
+
+async function download(url, {optional = false, binary = false} = {}) {
+    return throttled(() => fetchWithRetry(url, optional, binary));
 }
 
 async function fetchWithRetry(url, optional, binary) {
@@ -114,15 +119,46 @@ const debian = suite => async () => {
     ];
 };
 
+const git = promisify(execFile);
+
+// Launchpad's cgit answers plain file URLs with HTTP 403, but still serves git fetches.
+async function ubuntuSource(pkg, series) {
+    const dir = await mkdtemp(join(tmpdir(), `gaze-kde-${pkg}-`));
+    after(() => rm(dir, {recursive: true, force: true}));
+    const remote = `${UBUNTU}/${pkg}`;
+    await git('git', ['init', '--quiet', '--bare', dir]);
+    await throttled(async () => {
+        for (let attempt = 1; ; attempt++) {
+            try {
+                await git('git', ['-C', dir, 'fetch', '--quiet', '--depth=1', remote, `refs/heads/ubuntu/${series}`]);
+                return;
+            } catch (error) {
+                if (attempt === 4) throw new Error(`${remote} ubuntu/${series}: ${error.stderr || error.message}`, {cause: error});
+                await new Promise(resolve => setTimeout(resolve, 2_000 * attempt));
+            }
+        }
+    });
+    return async (path, optional = false) => {
+        try {
+            return {content: (await git('git', ['-C', dir, 'show', `FETCH_HEAD:${path}`], {maxBuffer: 1 << 24})).stdout};
+        } catch (error) {
+            if (optional) return null;
+            throw new Error(`${remote} ubuntu/${series}: missing ${path}`, {cause: error});
+        }
+    };
+}
+
 const ubuntu = series => async () => {
-    const at = (pkg, path) => `${UBUNTU}/${pkg}/plain/${path}?h=ubuntu/${series}`;
-    return [
+    const [kscreenlocker, sddm, pam] = await Promise.all(['kscreenlocker', 'sddm', 'pam']
+        .map(pkg => ubuntuSource(pkg, series)));
+    const files = await Promise.all([
         // Plasma 5 builds ship no biometric slots; gaze-kde-pam creates one.
-        ...SLOTS.map(name => [`etc/${name}`, at('kscreenlocker', `debian/pam.d/${name}`), true]),
-        ['etc/sddm', at('sddm', 'debian/sddm.pam')],
-        ['debian/common-auth', at('pam', 'debian/local/common-auth')],
-        ['debian/unix', at('pam', 'debian/pam-configs/unix')],
-    ];
+        ...SLOTS.map(async name => [`etc/${name}`, await kscreenlocker(`debian/pam.d/${name}`, true)]),
+        (async () => ['etc/sddm', await sddm('debian/sddm.pam')])(),
+        (async () => ['debian/common-auth', await pam('debian/local/common-auth')])(),
+        (async () => ['debian/unix', await pam('debian/pam-configs/unix')])(),
+    ]);
+    return files.filter(([, source]) => source !== null);
 };
 
 function rpmFiles(buffer) {
