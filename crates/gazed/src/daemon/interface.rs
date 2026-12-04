@@ -744,6 +744,7 @@ impl AuthDaemon {
                                     IrFrameKind::Lit => {}
                                     IrFrameKind::StrobeDark => continue,
                                     IrFrameKind::EmitterDark => {
+                                        emitter.retry_after_dark();
                                         let _ = tx.try_send(EnrollMsg::Status(current_step, Spectrum::Ir, CaptureStatus::TooDark));
                                         continue;
                                     }
@@ -833,6 +834,7 @@ impl AuthDaemon {
                             IrFrameKind::Lit => {}
                             IrFrameKind::StrobeDark => continue,
                             IrFrameKind::EmitterDark => {
+                                emitter.retry_after_dark();
                                 let _ = tx.try_send(EnrollMsg::Status(current_step, Spectrum::Ir, CaptureStatus::TooDark));
                                 continue;
                             }

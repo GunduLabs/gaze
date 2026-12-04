@@ -337,6 +337,7 @@ struct EmitterGuard {
     led: Option<IrLed>,
     activation_message: Option<String>,
     refresh_pending: bool,
+    dark_retry_spent: bool,
 }
 
 static EMITTER_USERS: std::sync::OnceLock<std::sync::Mutex<HashMap<String, usize>>> =
@@ -388,6 +389,7 @@ impl EmitterGuard {
             led,
             activation_message,
             refresh_pending,
+            dark_retry_spent: false,
         }
     }
 
@@ -407,6 +409,27 @@ impl EmitterGuard {
                 ),
                 Err(e) => warn!("IR emitter activate failed after the stream started: {e}"),
             }
+        }
+    }
+
+    // Some UVC firmware drops the emitter setting written before STREAMON (issue #1140).
+    fn retry_after_dark(&mut self) {
+        if std::mem::replace(&mut self.dark_retry_spent, true) {
+            return;
+        }
+        let Some(led) = self
+            .led
+            .as_ref()
+            .filter(|led| led.can_reapply_while_streaming())
+        else {
+            return;
+        };
+        match led.set(true) {
+            Ok(()) => info!(
+                "IR emitter re-applied via {} after a run of dark frames",
+                led.device_name()
+            ),
+            Err(e) => warn!("IR emitter re-apply after dark frames failed: {e}"),
         }
     }
 }

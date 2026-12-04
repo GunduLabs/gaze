@@ -1261,6 +1261,7 @@ impl AuthDaemon {
                                         let _ = tx.blocking_send(VerifyMsg::Diagnostic(message));
                                         logged_dark_luma = true;
                                     }
+                                    emitter.retry_after_dark();
                                     let _ = tx.try_send(VerifyMsg::Status(Spectrum::Ir, CaptureStatus::TooDark, None, cam.fps()));
                                     continue;
                                 }

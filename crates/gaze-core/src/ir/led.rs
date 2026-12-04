@@ -139,6 +139,17 @@ impl IrLed {
         matches!(self.backend, IrLedBackend::I2c(_))
     }
 
+    // Multi-step vendor sequences switch sensor modes and must run before format negotiation.
+    pub fn can_reapply_while_streaming(&self) -> bool {
+        match &self.backend {
+            IrLedBackend::I2c(_) => true,
+            IrLedBackend::Uvc(profile) => matches!(
+                profile.on_sequence.as_slice(),
+                [step] if step.query == IrQuery::SetCur && step.selector == FACE_AUTH_SELECTOR
+            ),
+        }
+    }
+
     pub fn set(&self, on: bool) -> anyhow::Result<()> {
         match &self.backend {
             IrLedBackend::I2c(backend) => backend.set(on),
@@ -458,6 +469,21 @@ mod tests {
         assert_eq!(profile.off_sequence.len(), 1);
         assert_eq!(profile.on_sequence[0].unit, 3);
         assert_eq!(profile.on_sequence[0].selector, 2);
+    }
+
+    #[test]
+    fn only_a_single_face_auth_write_is_reapplied_while_streaming() {
+        let face_auth = RuntimeControl::set(4, FACE_AUTH_SELECTOR, &FACE_AUTH_ON_ALT_FRAME);
+        let led = |on: Vec<RuntimeControl>| led_with("/dev/null", on, Vec::new());
+
+        assert!(led(vec![face_auth.clone()]).can_reapply_while_streaming());
+        assert!(!led(vec![RuntimeControl::set(14, 14, &[2, 0x19])]).can_reapply_while_streaming());
+        assert!(!led(vec![face_auth.clone(), face_auth.clone()]).can_reapply_while_streaming());
+        assert!(!led(Vec::new()).can_reapply_while_streaming());
+
+        let mut probe = face_auth;
+        probe.query = IrQuery::GetCur;
+        assert!(!led(vec![probe]).can_reapply_while_streaming());
     }
 
     #[test]
