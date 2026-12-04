@@ -511,6 +511,7 @@ jobs:
                         gnome.enable = true;
                         kde.lockScreen = true;
                         kde.loginScreen = true;
+                        kde.loginScreenHandsFree = '"$p11"';
                       };
                       security.pam.services.login.gaze = {
                         enable = true;

@@ -112,6 +112,7 @@ input to a revision with a newer `onnxruntime` instead of overriding `follows`.
 | `services.gaze.gnome.gdmFaceLogin` | `false` | Also enable face authentication at the GDM login screen (read the [GNOME guide](/guide/gnome) first) |
 | `services.gaze.kde.lockScreen` | `false` | Define `kde-fingerprint` so the Plasma lock screen starts face unlock with no key press |
 | `services.gaze.kde.loginScreen` | `false` | Also run face authentication in the Plasma Login Manager / SDDM stack (submit-driven; see the [KDE guide](/guide/kde)) |
+| `services.gaze.kde.loginScreenHandsFree` | `false` | Define `plasmalogin-fingerprint` so a Plasma Login Manager carrying plasma-login-manager!185 scans before you type; requires `kde.loginScreen`. Leave it off on a greeter without that change, or face login stops working |
 | `services.gaze.kde.unlockKwallet` | `false` | Wire KWallet auth/session hooks for KDE face login; requires `kde.loginScreen`, runtime opt-in, and wallet enrollment (below) |
 | `services.gaze.tpm.tcti` | `null` | `TPM2TOOLS_TCTI` for the daemon, e.g. `"device:/dev/tpm0"`. Only needed when neither `/dev/tpmrm0` nor `/dev/tpm0` is the right node |
 
@@ -240,6 +241,20 @@ biometric slot, so face authentication only runs when the login form is submitte
 services.gaze.kde.loginScreen = true;
 ```
 
+Upstream is adding that slot in
+[plasma-login-manager!185](https://invent.kde.org/plasma/plasma-login-manager/-/merge_requests/185),
+as a `plasmalogin-fingerprint` PAM service. Once your nixpkgs ships a Plasma Login
+Manager carrying it, define that service too and face authentication starts before
+you type:
+
+```nix
+services.gaze.kde.loginScreenHandsFree = true;
+```
+
+Leave it off until then. While `plasmalogin-fingerprint` runs Gaze, the
+submit-driven `plasmalogin` stack stands down so one login does not scan twice,
+and a greeter that never starts the service gets no face authentication at all.
+
 By default, KWallet asks for its password once per session after a face login.
 For optional TPM-backed wallet unlock, use the declarative PAM integration:
 
@@ -270,7 +285,8 @@ to anyone who passes your face and liveness checks; see the
 [KWallet security notes](/guide/kde#optional-tpm-backed-kwallet-unlock).
 
 `kde.unlockKwallet` wires the auth and session hooks with Nix store paths for
-SDDM, Plasma Login Manager, and its optional `plasmalogin-fingerprint` service.
+SDDM, Plasma Login Manager, and, with `kde.loginScreenHandsFree`, its
+`plasmalogin-fingerprint` service.
 Do **not** run `gaze-kde-pam enable-login` on NixOS: PAM files are managed by the
 module. Face authentication must stay sequential, with the default `sufficient`
 control and no `gaze.retry` on the login services. A failed face attempt still

@@ -283,6 +283,9 @@ anything. If it does not exist,
 nothing is written and you get the submit-triggered path above. The opt-in is
 remembered, so when your distribution ships a Plasma Login Manager carrying that
 change, the next `gaze-kde` upgrade wires it up without you running anything.
+On NixOS the module cannot see what the greeter supports, so it defines
+`plasmalogin-fingerprint` only when you set
+[`services.gaze.kde.loginScreenHandsFree`](/guide/nixos#kde-plasma).
 
 Two things stay true even then:
 
