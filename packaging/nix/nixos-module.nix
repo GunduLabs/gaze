@@ -173,14 +173,20 @@ in
       '';
 
       loginScreen = lib.mkEnableOption ''
-        face authentication in the Plasma Login Manager / SDDM login stack. On a
-        greeter without an up-front biometric service this only runs when the
-        login form is submitted, exactly as a fingerprint reader does there, and
-        KWallet will ask for its password unless `kde.unlockKwallet` is enabled
-        and a wallet credential is enrolled. It also
-        writes `plasmalogin-fingerprint`, which a Plasma Login Manager carrying
-        plasma-login-manager!185 runs before you type. Read
+        face authentication in the Plasma Login Manager / SDDM login stack. This
+        only runs when the login form is submitted, exactly as a fingerprint
+        reader does there, and KWallet will ask for its password unless
+        `kde.unlockKwallet` is enabled and a wallet credential is enrolled. Read
         <https://gaze.gundulabs.com/guide/kde> before enabling
+      '';
+
+      loginScreenHandsFree = lib.mkEnableOption ''
+        the `plasmalogin-fingerprint` PAM service, which a Plasma Login Manager
+        carrying plasma-login-manager!185 runs before you type. Requires
+        {option}`services.gaze.kde.loginScreen`. Only enable this once your
+        Plasma Login Manager starts that service: while it exists, Gaze stands
+        down in the submit-driven `plasmalogin` stack, so a greeter that never
+        runs it gets no face authentication at all
       '';
 
       unlockKwallet = lib.mkEnableOption ''
@@ -353,7 +359,13 @@ in
   config = lib.mkIf cfg.enable (
     lib.mkMerge [
       {
-        assertions = lib.optionals cfg.kde.unlockKwallet (
+        assertions = [
+          {
+            assertion = cfg.kde.loginScreenHandsFree -> cfg.kde.loginScreen;
+            message = "services.gaze.kde.loginScreenHandsFree requires services.gaze.kde.loginScreen.";
+          }
+        ]
+        ++ lib.optionals cfg.kde.unlockKwallet (
           [
             {
               assertion = cfg.kde.loginScreen;
@@ -521,7 +533,9 @@ in
       (lib.mkIf cfg.kde.loginScreen {
         security.pam.services.plasmalogin.gaze.enable = lib.mkDefault true;
         security.pam.services.sddm.gaze.enable = lib.mkDefault true;
+      })
 
+      (lib.mkIf cfg.kde.loginScreenHandsFree {
         # Pre-submit face auth requires plasma-login-manager!185.
         # As above, run gates before Gaze because success=done ends authentication.
         security.pam.services."plasmalogin-fingerprint".text =
