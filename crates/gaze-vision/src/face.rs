@@ -201,16 +201,28 @@ pub enum IrFrameKind {
 pub struct IrDarkFrameGate {
     threshold: u8,
     consecutive_dark: u32,
+    previous_luma: Option<u8>,
+    strobing: bool,
 }
 
 impl IrDarkFrameGate {
     const EMITTER_DARK_STREAK: u32 = 8;
+    // A dim strobe-lit frame can sit far below the threshold yet hold a usable face, since
+    // mean luma counts the black room around it. The black gaps between strobes give it away.
+    const STROBE_GAP_MAX_LUMA: u8 = 2;
+    const STROBE_LIT_MIN_LUMA: u8 = 5;
 
     pub fn new(threshold: u8) -> Self {
         Self {
             threshold,
             consecutive_dark: 0,
+            previous_luma: None,
+            strobing: false,
         }
+    }
+
+    pub fn min_lit_luma(&self) -> u8 {
+        self.threshold.min(Self::STROBE_LIT_MIN_LUMA)
     }
 
     pub fn classify(&mut self, frame: &Mat) -> IrFrameKind {
@@ -224,7 +236,13 @@ impl IrDarkFrameGate {
     }
 
     pub fn classify_luma(&mut self, luma: u8) -> IrFrameKind {
-        if luma >= self.threshold {
+        if let Some(previous) = self.previous_luma.replace(luma) {
+            let (low, high) = (previous.min(luma), previous.max(luma));
+            if low <= Self::STROBE_GAP_MAX_LUMA && high >= Self::STROBE_LIT_MIN_LUMA {
+                self.strobing = true;
+            }
+        }
+        if luma >= self.threshold || (self.strobing && luma >= Self::STROBE_LIT_MIN_LUMA) {
             self.consecutive_dark = 0;
             return IrFrameKind::Lit;
         }
@@ -874,6 +892,42 @@ mod tests {
         assert_eq!(gate.classify(&gate_frame(2.0)), IrFrameKind::EmitterDark);
         assert_eq!(gate.classify(&gate_frame(120.0)), IrFrameKind::Lit);
         assert_eq!(gate.classify(&gate_frame(2.0)), IrFrameKind::StrobeDark);
+    }
+
+    #[test]
+    fn dim_frames_between_black_strobe_gaps_count_as_lit() {
+        let mut gate = IrDarkFrameGate::new(20);
+        assert_eq!(gate.classify_luma(14), IrFrameKind::StrobeDark);
+        for luma in [13, 12, 11, 11, 7, 7, 7, 7, 7, 7] {
+            assert_eq!(gate.classify_luma(0), IrFrameKind::StrobeDark);
+            assert_eq!(gate.classify_luma(luma), IrFrameKind::Lit);
+        }
+    }
+
+    #[test]
+    fn steady_dim_noise_without_strobe_gaps_is_still_dark() {
+        let mut gate = IrDarkFrameGate::new(20);
+        for _ in 0..7 {
+            assert_eq!(gate.classify_luma(9), IrFrameKind::StrobeDark);
+        }
+        assert_eq!(gate.classify_luma(9), IrFrameKind::EmitterDark);
+    }
+
+    #[test]
+    fn a_strobe_too_faint_to_clear_the_gap_is_still_dark() {
+        let mut gate = IrDarkFrameGate::new(20);
+        for _ in 0..3 {
+            assert_eq!(gate.classify_luma(0), IrFrameKind::StrobeDark);
+            assert_eq!(gate.classify_luma(4), IrFrameKind::StrobeDark);
+        }
+        assert_eq!(gate.classify_luma(0), IrFrameKind::StrobeDark);
+        assert_eq!(gate.classify_luma(4), IrFrameKind::EmitterDark);
+    }
+
+    #[test]
+    fn the_lit_floor_never_rises_above_the_configured_threshold() {
+        assert_eq!(IrDarkFrameGate::new(20).min_lit_luma(), 5);
+        assert_eq!(IrDarkFrameGate::new(3).min_lit_luma(), 3);
     }
 
     #[test]

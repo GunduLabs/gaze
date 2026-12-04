@@ -879,7 +879,7 @@ impl V4l2IrCamera {
     pub(super) fn poll_ir_sample(
         &mut self,
         timeout_ms: i32,
-        dark_luma_threshold: u8,
+        min_lit_luma: u8,
         stream_error: &mut Option<String>,
     ) -> IrSamplePoll {
         enum RawSample {
@@ -891,7 +891,7 @@ impl V4l2IrCamera {
             stream_error,
             |raw, width, height, bytesperline, levels| {
                 let luma = grey_mean_luma(raw, width, height, bytesperline, levels)?;
-                if luma < dark_luma_threshold {
+                if luma < min_lit_luma {
                     return Ok(RawSample::Dark(luma));
                 }
                 let mat = grey_capture_frame(raw, width, height, bytesperline, levels)?;

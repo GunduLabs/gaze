@@ -1217,7 +1217,7 @@ impl AuthDaemon {
 
                         while let Some(sample) = cam.next_ir_sample_interruptible(
                             &stop_clone,
-                            config_clone.cameras.dark_luma_threshold,
+                            dark_gate.min_lit_luma(),
                         ) {
                             if stop_clone.load(std::sync::atomic::Ordering::Relaxed) {
                                 break;
