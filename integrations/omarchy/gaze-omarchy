@@ -99,7 +99,7 @@ unlocked_status() {
 
 enable_plugin() {
 	unlocked_status
-	compatible || fail 'This Omarchy version needs review. Supported baseline: 4.5.0.'
+	compatible || fail 'This Omarchy version needs review. Supported baseline: 4.6.0.'
 	pam_ready || fail 'Reinstall gaze-omarchy: its dedicated face PAM service is missing or modified.'
 	catalog=$(run omarchy plugin list --json) || fail 'Cannot query the Omarchy plugin list.'
 	printf '%s\n' "$catalog" | jq -e 'type == "array"' >/dev/null || fail 'Invalid plugin list.'
