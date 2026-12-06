@@ -11,6 +11,7 @@ use gaze_core::config::{
     MODEL_QUALITY_OPTIONS, START_DELAY_SCOPE_LABELS, SecurityLevel,
 };
 use gaze_core::dbus::{GazeProxy, apply_config_to_daemon, apply_config_with_keyring_to_daemon};
+use gaze_vision::camera::CameraChoice;
 
 use crate::{get_current_user, keyring};
 
@@ -31,12 +32,18 @@ pub fn config_show_text(config: &Config) -> anyhow::Result<String> {
     ))
 }
 
-fn ensure_configured_source_listed(options: &mut Vec<(String, String)>, configured: &str) {
+fn ensure_configured_source_listed(options: &mut Vec<CameraChoice>, configured: &str) {
     let configured = configured.trim();
-    if configured.is_empty() || gaze_vision::camera::is_listed_source(options, configured) {
+    if configured.is_empty() {
         return;
     }
-    options.push((format!("{configured} (configured)"), configured.to_string()));
+    match gaze_vision::camera::find_source(options, configured) {
+        Some(index) => options[index].target = configured.to_string(),
+        None => options.push(CameraChoice::new(
+            format!("{configured} (configured)"),
+            configured,
+        )),
+    }
 }
 
 fn prompt_security_threshold(
@@ -347,15 +354,15 @@ fn edit_cameras(term: &Term, theme: &ColorfulTheme, config: &mut Config) -> anyh
         gaze_vision::camera::source_index(&cameras, config.cameras.rgb.first());
     let keep_fallback_idx = if matches!(config.cameras.rgb, CameraSources::Ordered(_)) {
         default_cam_idx = cameras.len();
-        cameras.push((
+        cameras.push(CameraChoice::new(
             format!("Keep ordered fallback: {}", config.cameras.rgb),
-            String::new(),
+            "",
         ));
         Some(default_cam_idx)
     } else {
         None
     };
-    let cam_names: Vec<String> = cameras.iter().map(|(n, _)| n.clone()).collect();
+    let cam_names: Vec<String> = cameras.iter().map(|choice| choice.label.clone()).collect();
 
     let selected_cam_idx = Select::with_theme(theme)
         .with_prompt("Color camera")
@@ -364,13 +371,16 @@ fn edit_cameras(term: &Term, theme: &ColorfulTheme, config: &mut Config) -> anyh
         .pick()?;
 
     if Some(selected_cam_idx) != keep_fallback_idx {
-        config.cameras.rgb = cameras[selected_cam_idx].1.clone().into();
+        config.cameras.rgb = cameras[selected_cam_idx].target.clone().into();
     }
 
     let mut ir_options = gaze_vision::camera::ir_choices();
     ensure_configured_source_listed(&mut ir_options, &config.cameras.ir);
 
-    let ir_names: Vec<String> = ir_options.iter().map(|(n, _)| n.clone()).collect();
+    let ir_names: Vec<String> = ir_options
+        .iter()
+        .map(|choice| choice.label.clone())
+        .collect();
     let default_ir_idx = gaze_vision::camera::source_index(&ir_options, &config.cameras.ir);
 
     let selected_ir_idx = Select::with_theme(theme)
@@ -379,7 +389,7 @@ fn edit_cameras(term: &Term, theme: &ColorfulTheme, config: &mut Config) -> anyh
         .default(default_ir_idx)
         .pick()?;
 
-    config.cameras.ir = ir_options[selected_ir_idx].1.clone();
+    config.cameras.ir = ir_options[selected_ir_idx].target.clone();
 
     if config.cameras.rgb.is_empty() && config.cameras.ir.is_empty() {
         term.write_line(&format!(
@@ -788,24 +798,21 @@ mod tests {
 
     #[test]
     fn a_configured_camera_that_is_not_enumerated_is_still_offered() {
-        let mut options = vec![("Built-in".to_string(), "/dev/video0".to_string())];
+        let mut options = vec![CameraChoice::new("Built-in", "/dev/video0")];
 
         ensure_configured_source_listed(&mut options, "/dev/video9");
 
         assert_eq!(options.len(), 2);
         assert_eq!(
             options[1],
-            (
-                "/dev/video9 (configured)".to_string(),
-                "/dev/video9".to_string()
-            ),
+            CameraChoice::new("/dev/video9 (configured)", "/dev/video9"),
             "a camera that is unplugged right now must not silently change"
         );
     }
 
     #[test]
     fn an_enumerated_camera_is_not_listed_twice() {
-        let mut options = vec![("Built-in".to_string(), "/dev/video0".to_string())];
+        let mut options = vec![CameraChoice::new("Built-in", "/dev/video0")];
 
         ensure_configured_source_listed(&mut options, "/dev/video0");
         ensure_configured_source_listed(&mut options, "  /dev/video0  ");
@@ -814,8 +821,26 @@ mod tests {
     }
 
     #[test]
+    fn a_configured_node_keeps_its_value_on_the_pipewire_entry_behind_it() {
+        let mut options = vec![
+            CameraChoice::new("Built-in", "/dev/video0"),
+            CameraChoice {
+                label: "IR Camera".to_string(),
+                target: "pipewiresrc target-object=v4l2_input.ir".to_string(),
+                node: Some("/dev/video93".to_string()),
+            },
+        ];
+
+        ensure_configured_source_listed(&mut options, "/dev/video93");
+
+        assert_eq!(options.len(), 2);
+        assert_eq!(options[1].label, "IR Camera");
+        assert_eq!(options[1].target, "/dev/video93");
+    }
+
+    #[test]
     fn an_unset_camera_adds_no_option() {
-        let mut options = vec![("Built-in".to_string(), "/dev/video0".to_string())];
+        let mut options = vec![CameraChoice::new("Built-in", "/dev/video0")];
 
         ensure_configured_source_listed(&mut options, "");
         ensure_configured_source_listed(&mut options, "   ");
