@@ -12,7 +12,10 @@
 #include <QFile>
 #include <algorithm>
 
+#include <fcntl.h>
+#include <linux/videodev2.h>
 #include <pwd.h>
+#include <sys/ioctl.h>
 #include <unistd.h>
 
 K_PLUGIN_CLASS_WITH_JSON(GazeKcm, "kcm_gaze.json")
@@ -62,6 +65,37 @@ QString testFailureText(const QString &rgb, const QString &ir)
     if (rgb == QLatin1String("too-dark") || ir == QLatin1String("too-dark")) return i18n("Too dark for face authentication");
     if (idle(rgb) && idle(ir)) return i18n("No face detected");
     return i18n("Move your face into the frame and try again");
+}
+
+enum class CameraKind { Color, Infrared, Unknown };
+
+bool isMonoFormat(quint32 pixelformat)
+{
+    static const QList<QByteArray> mono{"GREY", "Y04 ", "Y06 ", "Y10 ", "Y12 ", "Y14 ", "Y16 ", "Y10B", "Y10P", "Y12P", "Y14P", "Y8I ", "Y12I", "Y16I"};
+    const quint32 fourcc = pixelformat & ~(1U << 31);
+    const char code[] = {char(fourcc & 0xff), char((fourcc >> 8) & 0xff), char((fourcc >> 16) & 0xff), char((fourcc >> 24) & 0xff)};
+    return mono.contains(QByteArray(code, sizeof(code)));
+}
+
+CameraKind cameraKind(const QString &device)
+{
+    const int fd = ::open(QFile::encodeName(device).constData(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) {
+        return CameraKind::Unknown;
+    }
+    v4l2_fmtdesc format{};
+    format.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+    bool sawFormat = false;
+    bool color = false;
+    for (; ::ioctl(fd, VIDIOC_ENUM_FMT, &format) == 0; ++format.index) {
+        sawFormat = true;
+        if (!isMonoFormat(format.pixelformat)) {
+            color = true;
+            break;
+        }
+    }
+    ::close(fd);
+    return sawFormat && !color ? CameraKind::Infrared : CameraKind::Color;
 }
 }
 
@@ -382,9 +416,14 @@ void GazeKcm::onVerifyDiagnostic(const QDBusMessage &message)
     m_testDiagnostic = message.arguments().at(0).toString();
 }
 
-QVariantList GazeKcm::cameraSources() const
+QVariantList GazeKcm::cameraSources(bool infrared) const
 {
-    QList<std::pair<QString, QString>> cameras;
+    struct Camera {
+        QString label;
+        QString device;
+        CameraKind kind;
+    };
+    QList<Camera> cameras;
     const QDir sysfs(QStringLiteral("/sys/class/video4linux"));
     for (const QString &node : sysfs.entryList({QStringLiteral("video*")}, QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::LocaleAware)) {
         // Each camera exposes metadata nodes next to its capture node. Only capture nodes have index 0.
@@ -395,17 +434,29 @@ QVariantList GazeKcm::cameraSources() const
         QFile name(sysfs.filePath(node + QStringLiteral("/name")));
         const QString device = QStringLiteral("/dev/") + node;
         const QString label = name.open(QIODevice::ReadOnly) ? QString::fromLocal8Bit(name.readAll().trimmed()) : QString();
-        cameras.append({label.isEmpty() ? device : label, device});
+        cameras.append({label.isEmpty() ? device : label, device, cameraKind(device)});
     }
 
+    const bool anyInfrared = std::any_of(cameras.cbegin(), cameras.cend(), [](const Camera &camera) {
+        return camera.kind == CameraKind::Infrared;
+    });
+    const auto offered = [&](const Camera &camera) {
+        if (camera.kind == CameraKind::Unknown) return true;
+        if (!infrared) return camera.kind == CameraKind::Color;
+        return anyInfrared ? camera.kind == CameraKind::Infrared : cameras.size() > 1;
+    };
+
     QVariantList sources;
-    for (const auto &[label, device] : cameras) {
-        const bool shared = std::count_if(cameras.cbegin(), cameras.cend(), [&](const auto &other) {
-                                return other.first == label;
+    for (const Camera &camera : std::as_const(cameras)) {
+        if (!offered(camera)) {
+            continue;
+        }
+        const bool shared = std::count_if(cameras.cbegin(), cameras.cend(), [&](const Camera &other) {
+                                return other.label == camera.label;
                             })
             > 1;
-        const QString text = shared && label != device ? QStringLiteral("%1 (%2)").arg(label, device) : label;
-        sources.append(QVariantMap{{QStringLiteral("text"), text}, {QStringLiteral("value"), device}});
+        const QString text = shared && camera.label != camera.device ? QStringLiteral("%1 (%2)").arg(camera.label, camera.device) : camera.label;
+        sources.append(QVariantMap{{QStringLiteral("text"), text}, {QStringLiteral("value"), camera.device}});
     }
     return sources;
 }
