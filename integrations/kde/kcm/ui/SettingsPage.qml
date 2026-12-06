@@ -190,7 +190,7 @@ KCM.SimpleKCM {
             OptionCombo {
                 key: "cameras.rgb"
                 options: [{ text: i18n("Primary camera"), value: "primary" }]
-                    .concat(kcm.cameraSources())
+                    .concat(kcm.cameraSources(false))
                     .concat([{ text: i18n("None (IR only)"), value: "" }])
             }
         }
@@ -198,7 +198,7 @@ KCM.SimpleKCM {
             title: i18n("IR camera source")
             OptionCombo {
                 key: "cameras.ir"
-                options: [{ text: i18n("None"), value: "" }].concat(kcm.cameraSources())
+                options: [{ text: i18n("None"), value: "" }].concat(kcm.cameraSources(true))
             }
         }
         SettingRow {
