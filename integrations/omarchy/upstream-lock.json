@@ -1,19 +1,20 @@
 {
   "profiles": [
     {
-      "ref": "v4.5.0",
+      "ref": "v4.6.0",
       "sha256": {
         "shell/Commons/Border.qml": "4062986c0226eed4a7e054381ddf3f5bdbe20081a0c2f5efd7803a8606ea4b07",
-        "shell/Commons/Color.qml": "08af401286831759b63279cf6d6732d666256c751864a03bd5594ea29a29f0e5",
-        "shell/Commons/Style.qml": "65758e4935a225984d88afee65e740bae99e335d608d12befdbe5ec5e2e57f90",
-        "shell/Commons/Util.qml": "f252d02a43c9ae10d394e1a2e9349a74a81e1c83021314299b182d58c21f3cf6",
+        "shell/Commons/Color.qml": "4128a18710f6e52301b026cf909ef860431f6e4a6f73ed9f04d285693c90e5ff",
+        "shell/Commons/Style.qml": "d1518f58bf8d847c23e833c10e34c4205daba38a21ef27a8332c93baf4faa819",
+        "shell/Commons/Util.qml": "7af23c9e3b0aa5cae7cd01f9b4faf11457448b8c050440150510ee48b87d057f",
+        "shell/Ui/BackgroundMedia.qml": "163108e5b22f9afd49b072226cad119c2a0e5a2dc19e024f6884d4a4fe02e568",
         "shell/Ui/BorderSurface.qml": "e17d8150d0b0e60f431bd6df5e661f5d9fe1f5eec9c2e2420f6eff2179a45baf",
         "shell/plugins/lock/FingerprintModel.js": "6684762de3e3b88445a165344a9093e8faedb0647137199f16ffd1861db6f87c",
-        "shell/plugins/lock/LockView.qml": "e5ec598e4dfafc0c6acb3ab8de1c3be810437ae943f6888fdcf1f92a6400876a",
-        "shell/plugins/lock/Service.qml": "cf9da581ab749194d44d5f7f73dc028704373f59dd6b131a90b9c07419fed7c9",
+        "shell/plugins/lock/LockView.qml": "24b0833d34db9e6b21dc83460c31ddd011f7ac7ae2ddf8257d03e641bfb929bd",
+        "shell/plugins/lock/Service.qml": "62ee28db8469fe7e57d0b2f950077c483778416402a2ff0d2c06c3c8bf06fe3c",
         "shell/plugins/lock/manifest.json": "58af8610a79045dfc09b541a5c2fdfd2e8886624549a49114ba424b4833cc546",
-        "shell/services/PluginRegistry.qml": "3acf0f442fd8da5b9acd1eaf4cd19b7617cbe22d29bedb22e5a3bd527a8421d1",
-        "shell/shell.qml": "d6d99af10ca020ca2c578bc7f67bf674d954efc206012a71af6769c662c37c37"
+        "shell/services/PluginRegistry.qml": "d1a7b5c76ba9f55aa30d5a270679d7a36dd896853e2e72982c24ff9c0abecc70",
+        "shell/shell.qml": "a4b943244aa023c10f1af4dc933d86903e7b2adc2540326b9031f6b64a8608f2"
       }
     }
   ]
