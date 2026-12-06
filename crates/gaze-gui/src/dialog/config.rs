@@ -13,7 +13,7 @@ use gaze_core::dbus::{
     GazeProxy, apply_config_to_daemon, apply_config_with_keyring_to_daemon, connect_gaze,
     load_config_with_keyring_from_daemon,
 };
-use gaze_vision::camera::{is_listed_source, source_index};
+use gaze_vision::camera::{CameraChoice, is_listed_source, source_index};
 use gtk4::glib;
 use gtk4::prelude::*;
 use libadwaita::prelude::*;
@@ -300,11 +300,11 @@ fn commit_focused_spin_row(window: &libadwaita::Window, rows: &ConfigRows) {
 }
 
 struct CameraChoices<'a> {
-    cameras: &'a [(String, String)],
-    ir_options: &'a [(String, String)],
+    cameras: &'a [CameraChoice],
+    ir_options: &'a [CameraChoice],
 }
 
-fn camera_subtitle(options: &[(String, String)], configured: &str) -> Option<String> {
+fn camera_subtitle(options: &[CameraChoice], configured: &str) -> Option<String> {
     if is_listed_source(options, configured) {
         None
     } else {
@@ -315,11 +315,7 @@ fn camera_subtitle(options: &[(String, String)], configured: &str) -> Option<Str
     }
 }
 
-fn set_camera_row_subtitle(
-    row: &libadwaita::ComboRow,
-    options: &[(String, String)],
-    configured: &str,
-) {
+fn set_camera_row_subtitle(row: &libadwaita::ComboRow, options: &[CameraChoice], configured: &str) {
     match camera_subtitle(options, configured) {
         Some(subtitle) => row.set_subtitle(&subtitle),
         None => row.set_subtitle(""),
@@ -474,11 +470,8 @@ pub fn show_config_dialog(
             let scan = gtk4::gio::spawn_blocking(|| {
                 let cameras = gaze_vision::camera::rgb_choices().unwrap_or_else(|_| {
                     vec![
-                        (tr("Primary camera").to_string(), DEFAULT_RGB_CAMERA.to_string()),
-                        (
-                            gaze_vision::camera::RGB_NONE_DISPLAY_NAME.to_string(),
-                            String::new(),
-                        ),
+                        CameraChoice::new(tr("Primary camera"), DEFAULT_RGB_CAMERA),
+                        CameraChoice::new(gaze_vision::camera::RGB_NONE_DISPLAY_NAME, ""),
                     ]
                 });
                 (cameras, gaze_vision::camera::ir_choices())
@@ -504,8 +497,8 @@ pub fn show_config_dialog(
 fn build_config_dialog(
     window: libadwaita::Window,
     overlay: &libadwaita::ToastOverlay,
-    cameras: Vec<(String, String)>,
-    ir_options: Vec<(String, String)>,
+    cameras: Vec<CameraChoice>,
+    ir_options: Vec<CameraChoice>,
 ) {
     let config = Rc::new(RefCell::new(Config::default()));
 
@@ -630,7 +623,10 @@ fn build_config_dialog(
     inference_device_row.set_model(Some(&inference_device_model));
     hardware_group.add(&inference_device_row);
 
-    let cam_names = cameras.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>();
+    let cam_names = cameras
+        .iter()
+        .map(|choice| choice.label.clone())
+        .collect::<Vec<_>>();
 
     let camera_row = libadwaita::ComboRow::new();
     camera_row.set_title(tr("RGB camera source"));
@@ -640,7 +636,7 @@ fn build_config_dialog(
 
     let ir_names = ir_options
         .iter()
-        .map(|(n, _)| n.clone())
+        .map(|choice| choice.label.clone())
         .collect::<Vec<_>>();
 
     let ir_row = libadwaita::ComboRow::new();
@@ -1248,19 +1244,16 @@ fn build_config_dialog(
                 );
             }
 
-            if camera_touched.get()
-                || (matches!(cfg.cameras.rgb, CameraSources::Single(_))
-                    && is_listed_source(&cameras, cfg.cameras.rgb.first()))
-            {
+            if camera_touched.get() {
                 let cam_idx = camera_row.selected() as usize;
-                if let Some((_, target)) = cameras.get(cam_idx) {
-                    cfg.cameras.rgb = target.clone().into();
+                if let Some(choice) = cameras.get(cam_idx) {
+                    cfg.cameras.rgb = choice.target.clone().into();
                 }
             }
-            if ir_touched.get() || is_listed_source(&ir_options, &cfg.cameras.ir) {
+            if ir_touched.get() {
                 let ir_idx = ir_row.selected() as usize;
-                if let Some((_, target)) = ir_options.get(ir_idx) {
-                    cfg.cameras.ir = target.clone();
+                if let Some(choice) = ir_options.get(ir_idx) {
+                    cfg.cameras.ir = choice.target.clone();
                 }
             }
             cfg.cameras
@@ -1919,11 +1912,17 @@ mod tests {
     #[test]
     fn camera_subtitle_is_empty_for_listed_sources() {
         let options = vec![
-            ("Primary camera".to_string(), "primary".to_string()),
-            ("USB camera".to_string(), "/dev/video0".to_string()),
+            CameraChoice::new("Primary camera", "primary"),
+            CameraChoice::new("USB camera", "/dev/video0"),
+            CameraChoice {
+                label: "IR camera".to_string(),
+                target: "pipewiresrc target-object=v4l2_input.ir".to_string(),
+                node: Some("/dev/video93".to_string()),
+            },
         ];
         assert_eq!(camera_subtitle(&options, "primary"), None);
         assert_eq!(camera_subtitle(&options, "/dev/video0"), None);
+        assert_eq!(camera_subtitle(&options, "/dev/video93"), None);
         let unlisted =
             camera_subtitle(&options, "/dev/video9").expect("unlisted source must explain itself");
         assert!(
