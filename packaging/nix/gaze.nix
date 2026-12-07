@@ -4,7 +4,6 @@
 # Daemon, CLI, and PAM modules for Gaze (mirrors packaging/nfpm/gaze.yaml).
 {
   lib,
-  aws-lc,
   rustPlatform,
   pkg-config,
   makeWrapper,
@@ -56,7 +55,6 @@ rustPlatform.buildRustPackage {
   ];
 
   buildInputs = [
-    aws-lc
     glib
     gst_all_1.gstreamer
     gst_all_1.gst-plugins-base
@@ -67,6 +65,10 @@ rustPlatform.buildRustPackage {
     tpm2-tss
     zstd
   ];
+
+  preBuild = ''
+    export AWS_LC_SYS_USE_SYSTEM=0
+  '';
 
   # Two invocations keep gaze-vision's `detection` feature out of the clients.
   buildPhase = ''
