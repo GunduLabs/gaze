@@ -681,6 +681,11 @@ pub fn config_update_from_property(
     Ok(config)
 }
 
+pub fn config_from_toml(text: &str) -> anyhow::Result<Config> {
+    toml_edit::de::from_str(text)
+        .map_err(|e| anyhow::anyhow!("Failed to decode the daemon's configuration: {e}"))
+}
+
 pub async fn load_config_from_daemon(proxy: &GazeProxy<'_>) -> anyhow::Result<Config> {
     try_load_config_from_daemon(proxy).await?.ok_or_else(|| {
         anyhow::anyhow!(
@@ -701,7 +706,14 @@ pub struct KeyringSupport {
 pub async fn load_config_with_keyring_from_daemon(
     proxy: &GazeProxy<'_>,
 ) -> anyhow::Result<(Config, KeyringSupport)> {
-    let mut config = load_config_from_daemon(proxy).await?;
+    let mut config = match proxy.config_toml().await {
+        Ok(text) => config_from_toml(&text)?,
+        Err(error) if dbus_is_unknown_method(&error) => load_config_from_daemon(proxy).await?,
+        Err(error) => {
+            let message = format!("Failed to read the configuration: {error}");
+            return Err(anyhow::Error::new(error).context(message));
+        }
+    };
     let supported = match proxy.keyring_enabled().await {
         Ok(enabled) => {
             config.storage.unlock_gnome_keyring = enabled;
@@ -1025,6 +1037,7 @@ pub trait Gaze {
     async fn keyring_enabled(&self) -> zbus::Result<bool>;
     async fn kwallet_enabled(&self) -> zbus::Result<bool>;
     async fn ir_frame_size(&self) -> zbus::Result<(u32, u32)>;
+    async fn config_toml(&self) -> zbus::Result<String>;
 
     #[zbus(allow_interactive_auth)]
     async fn set_ir_frame_size(&self, width: u32, height: u32) -> zbus::Result<()>;
@@ -1526,6 +1539,50 @@ mod tests {
             let decoded: Config = DbusConfig::try_from(raw).unwrap().into();
             assert_eq!(decoded.cameras.rgb, rgb);
         }
+    }
+
+    #[test]
+    fn file_only_settings_survive_the_config_toml_reply() {
+        let mut config = Config::default();
+        config.liveness.ir_model = true;
+        config.liveness.ir_threshold = 0.6;
+        config.auth.require_attention = true;
+        config.cameras.auto_rotate = false;
+        config.cameras.allow_nonphysical_rgb = true;
+        config.cameras.ir_source_marker = Some("/run/ir-bridge".to_string());
+        config.cameras.fallback = vec![crate::config::CameraSystem {
+            rgb: "usb:045e:0991".into(),
+            ir: "/dev/video6".to_string(),
+            ir_frame_width: None,
+            ir_frame_height: None,
+            emitter_enabled: true,
+            ir_source_marker: None,
+            ir_source_driver: None,
+        }];
+        config.duress.enabled = true;
+        config.storage.unlock_kwallet = true;
+        config.cameras.set_ir_frame_size(Some((340, 340)));
+
+        let legacy =
+            config_from_property(OwnedVariant::try_from(DbusConfig::from(config.clone())).unwrap())
+                .unwrap()
+                .unwrap();
+        assert!(!legacy.liveness.ir_model);
+
+        let decoded = config_from_toml(&config.to_toml().unwrap()).unwrap();
+        assert!(decoded.liveness.ir_model);
+        assert_eq!(decoded.liveness.ir_threshold, 0.6);
+        assert!(decoded.auth.require_attention);
+        assert!(!decoded.cameras.auto_rotate);
+        assert!(decoded.cameras.allow_nonphysical_rgb);
+        assert_eq!(
+            decoded.cameras.ir_source_marker.as_deref(),
+            Some("/run/ir-bridge")
+        );
+        assert_eq!(decoded.cameras.fallback, config.cameras.fallback);
+        assert!(decoded.duress.enabled);
+        assert!(decoded.storage.unlock_kwallet);
+        assert_eq!(decoded.cameras.ir_frame_size(), Some((340, 340)));
     }
 
     #[test]

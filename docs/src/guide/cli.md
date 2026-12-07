@@ -258,6 +258,8 @@ gaze config --show
 
 Prints every setting as TOML, in the same layout as `/etc/gaze/config.toml`, followed by comments with the values that presets resolve to (detector, recognizer, thresholds, hybrid policy, parallel capture, and start delay scope).
 
+The values come from the running `gazed`, so they include settings that can only be set in the file, such as `liveness.ir_model`. A `gazed` older than the CLI cannot send those and they show as their defaults until it is updated and restarted.
+
 To read or change one setting without the wizard:
 
 ```bash
