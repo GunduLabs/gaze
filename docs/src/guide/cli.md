@@ -270,6 +270,8 @@ gaze config set cameras.dark_luma_threshold 40
 
 `set` checks the value against the setting's type and the same validation the daemon uses, then applies it through `gazed`.
 
+Settings that are only read from `/etc/gaze/config.toml`, such as `liveness.ir_model`, `auth.require_attention`, `cameras.auto_rotate`, and the `[duress]` section, cannot be changed with `set`; it refuses them and names the file to edit.
+
 ## Shell completions
 
 `gaze` generates its own completions at runtime, including the names of your

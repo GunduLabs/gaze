@@ -1036,9 +1036,11 @@ const OPTIONAL_CONFIG_KEYS: [(&str, &str); 5] = [
     ("cameras", "fallback"),
 ];
 
-const FILE_ONLY_CONFIG_KEYS: [&str; 7] = [
+const FILE_ONLY_CONFIG_KEYS: [&str; 9] = [
+    "auth.require_attention",
     "liveness.ir_model",
     "liveness.ir_threshold",
+    "cameras.auto_rotate",
     "cameras.allow_nonphysical_rgb",
     "cameras.allow_untrusted_rgb_writers",
     "cameras.ir_source_marker",
@@ -1833,6 +1835,8 @@ mod tests {
         assert!(config.to_toml().unwrap().contains("[duress]"));
         assert!(config.with_key("liveness.ir_model", "true").is_err());
         assert!(config.with_key("liveness.ir_threshold", "0.6").is_err());
+        assert!(config.with_key("auth.require_attention", "true").is_err());
+        assert!(config.with_key("cameras.auto_rotate", "false").is_err());
         assert!(
             config
                 .with_key("cameras.allow_nonphysical_rgb", "true")
