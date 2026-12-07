@@ -66,6 +66,10 @@ rustPlatform.buildRustPackage {
     zstd
   ];
 
+  preBuild = ''
+    export AWS_LC_SYS_USE_SYSTEM=0
+  '';
+
   # Two invocations keep gaze-vision's `detection` feature out of the clients.
   buildPhase = ''
     runHook preBuild
