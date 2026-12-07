@@ -284,6 +284,15 @@ impl AuthDaemon {
             .unwrap_or((0, 0)))
     }
 
+    async fn config_toml(&self, #[zbus(header)] header: Header<'_>) -> fdo::Result<String> {
+        Self::ensure_config_read_access(&header).await?;
+        let mut config = self.current_config().await;
+        config.security = config.security.effective();
+        config
+            .to_toml()
+            .map_err(|e| fdo::Error::Failed(e.to_string()))
+    }
+
     async fn set_ir_frame_size(
         &self,
         #[zbus(signal_emitter)] ctxt: SignalEmitter<'_>,
