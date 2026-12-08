@@ -437,11 +437,8 @@ mod tests {
 
     #[test]
     fn extension_installed_needs_the_metadata_file() {
-        let root =
-            std::env::temp_dir().join(format!("gaze-doctor-installed-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
-
-        let share = root.join("usr/share");
+        let root = tempfile::tempdir().unwrap();
+        let share = root.path().join("usr/share");
         let extension = share
             .join("gnome-shell")
             .join("extensions")
@@ -456,17 +453,13 @@ mod tests {
 
         fs::write(extension.join("metadata.json"), b"{}").unwrap();
         assert!(extension_installed_in(&dirs));
-
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
     fn extension_schema_dir_finds_a_compiled_schema_in_the_extension() {
-        let root = std::env::temp_dir().join(format!("gaze-doctor-schema-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
-
-        let fhs = root.join("usr/share");
-        let nix = root.join("nix/share");
+        let root = tempfile::tempdir().unwrap();
+        let fhs = root.path().join("usr/share");
+        let nix = root.path().join("nix/share");
         let extension = nix
             .join("gnome-shell")
             .join("extensions")
@@ -486,7 +479,5 @@ mod tests {
             extension_schema_dir_in(&dirs),
             Some(extension.join("schemas"))
         );
-
-        let _ = fs::remove_dir_all(&root);
     }
 }

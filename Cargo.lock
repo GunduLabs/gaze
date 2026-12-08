@@ -1012,8 +1012,11 @@ dependencies = [
  "gaze-security",
  "gaze-vision",
  "libc",
+ "nix 0.32.0",
  "ratatui",
+ "tempfile",
  "tokio",
+ "toml_edit",
  "zbus",
 ]
 
@@ -1023,6 +1026,7 @@ version = "0.6.1"
 dependencies = [
  "anyhow",
  "libc",
+ "nix 0.32.0",
  "serde",
  "serde_plain",
  "strum",
@@ -1079,9 +1083,11 @@ dependencies = [
  "gstreamer-video",
  "libc",
  "ndarray",
+ "nix 0.32.0",
  "opencv",
  "ort",
  "sha2 0.11.3",
+ "tempfile",
  "tracing",
 ]
 
@@ -1100,6 +1106,7 @@ dependencies = [
  "libc",
  "nalgebra",
  "ndarray",
+ "nix 0.32.0",
  "opencv",
  "ort",
  "tempfile",
@@ -2336,6 +2343,7 @@ dependencies = [
  "gaze-core",
  "gaze-security",
  "libc",
+ "nix 0.32.0",
  "parking_lot 0.13.0",
  "tokio",
  "zbus",
