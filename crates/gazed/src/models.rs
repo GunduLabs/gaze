@@ -4,8 +4,8 @@
 use gaze_vision::inference::ModelFile;
 use std::fs;
 use std::io::{Read, Write};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-use std::path::{Path, PathBuf};
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
 use std::time::Duration;
 use tracing::{debug, info, warn};
 
@@ -123,14 +123,6 @@ fn cached_model(path: &Path, name: &str) -> anyhow::Result<Option<ModelFile>> {
     Ok(Some(model))
 }
 
-struct DownloadTemp(PathBuf);
-
-impl Drop for DownloadTemp {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
-    }
-}
-
 fn download_file(url: &str, dest: &Path, expected_sha256: &str) -> anyhow::Result<ModelFile> {
     info!(url, timeout = ?MODEL_DOWNLOAD_TIMEOUT, "Downloading model file");
     let agent: ureq::Agent = ureq::Agent::config_builder()
@@ -158,25 +150,21 @@ fn save_model(
         .file_name()
         .and_then(|n| n.to_str())
         .ok_or_else(|| anyhow::anyhow!("invalid model file path"))?;
-    let tmp_path = dest.with_file_name(format!(".{file_name}.{}.tmp", uuid::Uuid::new_v4()));
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&tmp_path)?;
-    // Only clean up files we created.
-    let temp = DownloadTemp(tmp_path);
+    let parent = dest
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("model has no parent directory"))?;
+    let mut file = tempfile::Builder::new()
+        .prefix(&format!(".{file_name}."))
+        .suffix(".tmp")
+        .permissions(fs::Permissions::from_mode(0o600))
+        .tempfile_in(parent)?;
     std::io::copy(&mut reader, &mut file)?;
     file.flush()?;
-    file.sync_all()?;
-    drop(file);
-    let model = ModelFile::verify(&temp.0, expected)?;
-    let model = model.rename(dest)?;
-    fs::File::open(
-        dest.parent()
-            .ok_or_else(|| anyhow::anyhow!("model has no parent directory"))?,
-    )?
-    .sync_all()?;
+    file.as_file().sync_all()?;
+    let temp = file.into_temp_path();
+    let model = ModelFile::verify(temp.to_path_buf(), expected)?.rename(dest)?;
+    let _ = temp.keep();
+    fs::File::open(parent)?.sync_all()?;
     Ok(model)
 }
 
@@ -263,7 +251,7 @@ fn ensure_models_with(
         let expected_sha256 = expected_pack_sha256(pack_name)?;
 
         download(&url, &zip_path, expected_sha256)?;
-        let _archive = DownloadTemp(zip_path.clone());
+        let _archive = tempfile::TempPath::try_from_path(&zip_path)?;
         for model in extract_onnx_from_zip(&zip_path, dir, &wanted)? {
             if model.path() == det_path {
                 detector = Some(model.clone());
