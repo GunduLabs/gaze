@@ -1010,6 +1010,7 @@ dependencies = [
  "ratatui",
  "tempfile",
  "tokio",
+ "toml_edit",
  "zbus",
 ]
 

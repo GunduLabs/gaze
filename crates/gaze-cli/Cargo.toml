@@ -33,6 +33,7 @@ libc.workspace = true
 nix = { workspace = true, features = ["user"] }
 ratatui.workspace = true
 tokio = { workspace = true, features = ["full", "rt-multi-thread"] }
+toml_edit = { workspace = true, features = ["serde"] }
 zbus.workspace = true
 
 [dev-dependencies]
