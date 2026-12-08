@@ -25,6 +25,7 @@ image = { workspace = true, features = ["jpeg"] }
 libc.workspace = true
 nalgebra.workspace = true
 ndarray.workspace = true
+nix = { workspace = true, features = ["user"] }
 opencv = { workspace = true, features = ["imgproc"] }
 ort.workspace = true
 tempfile.workspace = true

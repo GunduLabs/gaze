@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::*;
+use nix::unistd::{Gid, Group, Uid, User};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct DaemonCredentials {
@@ -89,39 +90,25 @@ pub(super) fn node_openable(
 }
 
 pub(super) fn group_gid(name: &str) -> Option<u32> {
-    let name = std::ffi::CString::new(name).ok()?;
-    let entry = unsafe { libc::getgrnam(name.as_ptr()) };
-    if entry.is_null() {
-        return None;
-    }
-    Some(unsafe { (*entry).gr_gid })
+    Some(Group::from_name(name).ok()??.gid.as_raw())
 }
 
 pub(super) fn user_uid(name: &str) -> Option<u32> {
-    let name = std::ffi::CString::new(name).ok()?;
-    let entry = unsafe { libc::getpwnam(name.as_ptr()) };
-    if entry.is_null() {
-        return None;
-    }
-    Some(unsafe { (*entry).pw_uid })
+    Some(User::from_name(name).ok()??.uid.as_raw())
 }
 
 pub(super) fn user_name(uid: u32) -> String {
-    let entry = unsafe { libc::getpwuid(uid) };
-    if entry.is_null() {
-        return uid.to_string();
+    match User::from_uid(Uid::from_raw(uid)) {
+        Ok(Some(user)) => user.name,
+        _ => uid.to_string(),
     }
-    let name = unsafe { std::ffi::CStr::from_ptr((*entry).pw_name) };
-    name.to_str().map(str::to_owned).unwrap_or(uid.to_string())
 }
 
 pub(super) fn group_name(gid: u32) -> String {
-    let entry = unsafe { libc::getgrgid(gid) };
-    if entry.is_null() {
-        return gid.to_string();
+    match Group::from_gid(Gid::from_raw(gid)) {
+        Ok(Some(group)) => group.name,
+        _ => gid.to_string(),
     }
-    let name = unsafe { std::ffi::CStr::from_ptr((*entry).gr_name) };
-    name.to_str().map(str::to_owned).unwrap_or(gid.to_string())
 }
 
 pub(super) async fn read_daemon_config(
