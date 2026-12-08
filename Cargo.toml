@@ -60,6 +60,7 @@ ort = { version = "2.0.0-rc.15", default-features = false, features = [
 ] }
 pangocairo = "0.22.9"
 parking_lot = "0.13.0"
+polib = "0.3.0"
 ratatui = "0.30.2"
 serde = "1.0.229"
 serde_plain = "1.0.2"
