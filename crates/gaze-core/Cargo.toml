@@ -25,6 +25,7 @@ tracing.workspace = true
 toml_edit = { workspace = true, features = ["serde"] }
 strum.workspace = true
 strum_macros.workspace = true
+tempfile.workspace = true
 
 [build-dependencies]
 toml_edit = { workspace = true, features = ["serde"] }
@@ -32,4 +33,3 @@ serde = { workspace = true, features = ["derive"] }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt", "time"] }
-tempfile = "=3.27.0"

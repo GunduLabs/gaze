@@ -244,29 +244,6 @@ fn ensure_private_dir(path: &Path) -> anyhow::Result<()> {
 mod tests {
     use super::*;
     use image::Rgb;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    struct TempDir {
-        path: PathBuf,
-    }
-
-    impl TempDir {
-        fn new(name: &str) -> Self {
-            let nanos = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos();
-            let path = std::env::temp_dir()
-                .join(format!("gaze-duress-{name}-{}-{nanos}", std::process::id()));
-            Self { path }
-        }
-    }
-
-    impl Drop for TempDir {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.path);
-        }
-    }
 
     #[test]
     fn pre_process_outputs_nchw_bgr_scaled_around_127() {
@@ -348,17 +325,18 @@ mod tests {
 
     #[test]
     fn lockout_persists_across_instances_until_cleared() {
-        let temp = TempDir::new("persist");
-        let lockout = DuressLockout::new(&temp.path);
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("duress");
+        let lockout = DuressLockout::new(&dir);
         assert!(!lockout.is_locked("alice"));
 
         lockout.lock("alice").unwrap();
         assert!(lockout.is_locked("alice"));
         assert!(!lockout.is_locked("bob"));
-        let mode = std::fs::metadata(&temp.path).unwrap().permissions().mode() & 0o777;
+        let mode = std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o700);
 
-        let reloaded = DuressLockout::new(&temp.path);
+        let reloaded = DuressLockout::new(&dir);
         assert!(reloaded.is_locked("alice"));
         assert!(reloaded.clear("alice").unwrap());
         assert!(!reloaded.is_locked("alice"));
@@ -367,8 +345,8 @@ mod tests {
 
     #[test]
     fn lockout_rejects_path_tricks_and_fails_closed_on_them() {
-        let temp = TempDir::new("names");
-        let lockout = DuressLockout::new(&temp.path);
+        let temp = tempfile::tempdir().unwrap();
+        let lockout = DuressLockout::new(temp.path().join("duress"));
         assert!(lockout.lock("../etc").is_err());
         assert!(lockout.is_locked("../etc"));
         assert!(lockout.clear("a/b").is_err());
@@ -376,11 +354,11 @@ mod tests {
 
     #[test]
     fn lockout_holds_in_memory_when_the_directory_is_unwritable() {
-        let temp = TempDir::new("unwritable");
-        std::fs::write(&temp.path, b"not a directory").unwrap();
-        let lockout = DuressLockout::new(temp.path.join("duress"));
+        let temp = tempfile::tempdir().unwrap();
+        let blocker = temp.path().join("blocker");
+        std::fs::write(&blocker, b"not a directory").unwrap();
+        let lockout = DuressLockout::new(blocker.join("duress"));
         assert!(lockout.lock("alice").is_err());
         assert!(lockout.is_locked("alice"));
-        std::fs::remove_file(&temp.path).unwrap();
     }
 }

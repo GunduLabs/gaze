@@ -3,10 +3,8 @@
 
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 pub const GDM_DCONF_PROFILE: &str = "gdm";
 pub const GDM_DCONF_PROFILE_PATH: &str = "/etc/dconf/profile/gdm";
@@ -41,31 +39,13 @@ pub fn dconf_read_with_profile(
 
 // Root shares /tmp outside gazed's PrivateTmp, so never follow a planted path.
 fn write_private_profile(tag: &str, body: &str) -> Option<PathBuf> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    for _ in 0..16 {
-        let path = std::env::temp_dir().join(format!(
-            "gaze-{tag}-{}-{}.profile",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        let file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&path);
-        match file {
-            Ok(mut file) => {
-                if file.write_all(body.as_bytes()).is_err() {
-                    let _ = fs::remove_file(&path);
-                    return None;
-                }
-                return Some(path);
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(_) => return None,
-        }
-    }
-    None
+    let mut file = tempfile::Builder::new()
+        .prefix(&format!("gaze-{tag}-"))
+        .suffix(".profile")
+        .tempfile()
+        .ok()?;
+    file.write_all(body.as_bytes()).ok()?;
+    file.into_temp_path().keep().ok()
 }
 
 pub fn gdm_system_dconf_read(key: &str) -> Option<String> {

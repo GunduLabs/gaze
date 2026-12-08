@@ -1168,14 +1168,8 @@ mod tests {
     #[test]
     fn physical_detection_follows_bus_links_instead_of_path_prefixes() {
         use std::os::unix::fs::symlink;
-        let root = std::env::temp_dir().join(format!(
-            "gaze-physical-camera-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
         for bus in ["pci", "usb", "platform"] {
             std::fs::create_dir_all(root.join("bus").join(bus)).unwrap();
         }
@@ -1206,7 +1200,6 @@ mod tests {
         assert!(!has_physical_bus_ancestor(&virtual_device));
         assert!(!has_physical_bus_ancestor(&root.join("missing")));
         assert!(!is_physical_node("/dev/video-does-not-exist"));
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -1768,16 +1761,14 @@ mod tests {
 
     #[test]
     fn a_usb_camera_is_only_absent_when_the_kernel_lists_no_such_device() {
-        let root = std::env::temp_dir().join(format!("gaze-usb-camera-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
         let file = root.join("not-a-directory");
         std::fs::write(&file, "").unwrap();
 
-        assert!(!usb_camera_present(&root, 0xffff, 0xffff));
+        assert!(!usb_camera_present(root, 0xffff, 0xffff));
         assert!(!usb_camera_present(&root.join("missing"), 0xffff, 0xffff));
         assert!(usb_camera_present(&file, 0xffff, 0xffff));
-
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -1850,12 +1841,12 @@ mod tests {
 
     #[test]
     fn a_virtual_node_without_a_bridge_marker_stays_refused() {
-        let path =
-            std::env::temp_dir().join(format!("gaze-test-virtual-node-{}", std::process::id()));
-        std::fs::write(&path, b"").unwrap();
-        let result =
-            check_trusted_node(path.to_str().unwrap(), None, NonphysicalRgbOptIn::default());
-        std::fs::remove_file(&path).unwrap();
+        let node = tempfile::NamedTempFile::new().unwrap();
+        let result = check_trusted_node(
+            node.path().to_str().unwrap(),
+            None,
+            NonphysicalRgbOptIn::default(),
+        );
         let err = result.unwrap_err();
         assert!(
             err.to_string().contains("not a physical camera"),
@@ -1884,10 +1875,9 @@ mod tests {
     #[test]
     fn the_nonphysical_opt_in_gates_untrusted_writers_separately() {
         use std::os::unix::fs::PermissionsExt;
-        let path =
-            std::env::temp_dir().join(format!("gaze-test-writable-node-{}", std::process::id()));
-        std::fs::write(&path, b"").unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o666)).unwrap();
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let path = file.path();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o666)).unwrap();
         let node = path.to_str().unwrap();
         let nonphysical = NonphysicalRgbOptIn {
             enabled: true,
@@ -1902,7 +1892,6 @@ mod tests {
                 allow_untrusted_writers: true,
             },
         );
-        std::fs::remove_file(&path).unwrap();
         let err = refused.unwrap_err();
         assert!(
             err.to_string().contains("writable by unprivileged users"),
