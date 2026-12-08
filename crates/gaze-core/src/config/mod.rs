@@ -1873,37 +1873,6 @@ mod tests {
     }
     use std::fs;
     use std::path::PathBuf;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    struct TempDir {
-        path: PathBuf,
-    }
-
-    impl TempDir {
-        fn new(name: &str) -> Self {
-            let unique = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos();
-            let path = std::env::temp_dir().join(format!(
-                "gaze-config-test-{}-{}-{name}",
-                std::process::id(),
-                unique
-            ));
-            fs::create_dir(&path).unwrap();
-            Self { path }
-        }
-
-        fn path(&self) -> &Path {
-            &self.path
-        }
-    }
-
-    impl Drop for TempDir {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.path);
-        }
-    }
 
     #[test]
     fn the_highest_allowed_threshold_can_still_be_matched() {
@@ -2070,7 +2039,7 @@ mod tests {
 
     #[test]
     fn load_from_falls_back_on_a_degenerate_custom_threshold() {
-        let temp = TempDir::new("bad-threshold");
+        let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("config.toml");
         std::fs::write(
             &path,
@@ -2100,7 +2069,7 @@ mod tests {
     #[test]
     fn load_from_migrates_legacy_max_frames() {
         // Case 1: default 40 frames migrates to 2.0s.
-        let temp = TempDir::new("legacy-max-frames-40");
+        let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("config.toml");
         let legacy = "[liveness]\nenabled = true\nthreshold = 0.85\nmax_frames = 40\n";
         std::fs::write(&path, legacy).unwrap();
@@ -2116,7 +2085,7 @@ mod tests {
         assert!(!on_disk.contains("max_frames"));
 
         // Case 2: custom non-40 frames migrates faithfully (e.g. 25 frames -> 0.83s).
-        let temp2 = TempDir::new("legacy-max-frames-custom");
+        let temp2 = tempfile::tempdir().unwrap();
         let path2 = temp2.path().join("config.toml");
         std::fs::write(
             &path2,
@@ -2135,7 +2104,7 @@ mod tests {
 
     #[test]
     fn an_unversioned_never_becomes_auto_once() {
-        let temp = TempDir::new("legacy-parallel-never");
+        let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("config.toml");
         let path = path.to_str().unwrap();
         std::fs::write(
@@ -2177,7 +2146,7 @@ mod tests {
 
     #[test]
     fn a_saved_config_records_its_version() {
-        let temp = TempDir::new("config-version-save");
+        let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("config.toml");
         let path = path.to_str().unwrap();
         std::fs::write(path, "# admin notes\n[security]\nlevel = \"high\"\n").unwrap();
@@ -2250,7 +2219,7 @@ mod tests {
 
     #[test]
     fn load_from_tolerates_invalid_level_with_fallback() {
-        let temp = TempDir::new("bad-level");
+        let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("config.toml");
         std::fs::write(&path, "[security]\nlevel = \"bogus\"\n").unwrap();
 
@@ -2336,7 +2305,7 @@ mod tests {
 
     #[test]
     fn load_from_keeps_loading_when_a_key_is_misspelled() {
-        let temp = TempDir::new("typo-key");
+        let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("config.toml");
         std::fs::write(
             &path,
@@ -2355,7 +2324,7 @@ mod tests {
 
     #[test]
     fn load_from_honours_the_legacy_confirmation_key() {
-        let temp = TempDir::new("legacy-confirmation");
+        let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("config.toml");
         std::fs::write(&path, "[auth]\nrequire_confirmation = true\n").unwrap();
 
@@ -2367,7 +2336,7 @@ mod tests {
 
     #[test]
     fn save_to_keeps_comments_and_file_mode() {
-        let temp = TempDir::new("preserve-comments");
+        let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("config.toml");
         let original = include_str!("../../../../packaging/config/config.toml");
         fs::write(&path, original).unwrap();
@@ -2409,7 +2378,7 @@ mod tests {
 
     #[test]
     fn save_to_a_new_file_uses_the_packaged_mode() {
-        let temp = TempDir::new("new-config-mode");
+        let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("config.toml");
         Config::default().save_to(path.to_str().unwrap()).unwrap();
         assert_eq!(
@@ -2420,7 +2389,7 @@ mod tests {
 
     #[test]
     fn save_to_preserves_a_tightened_mode() {
-        let temp = TempDir::new("tight-config-mode");
+        let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("config.toml");
         fs::write(&path, "[security]\nlevel = \"medium\"\n").unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
@@ -2450,7 +2419,7 @@ mod tests {
 
     #[test]
     fn save_to_cleans_up_after_replace_failure_and_allows_retry() {
-        let temp = TempDir::new("rename-failure-retry");
+        let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("config.toml");
         fs::create_dir(&path).unwrap();
 
@@ -2473,7 +2442,7 @@ mod tests {
 
     #[test]
     fn atomic_replace_cleans_up_after_rename_failure_and_allows_retry() {
-        let temp = TempDir::new("atomic-rename-failure-retry");
+        let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("config.toml");
         fs::create_dir(&path).unwrap();
 
@@ -2493,7 +2462,7 @@ mod tests {
 
     #[test]
     fn load_from_missing_file_returns_default() {
-        let temp = TempDir::new("missing");
+        let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("missing.toml");
 
         let config = Config::load_from(path.to_str().unwrap()).unwrap();
@@ -2520,7 +2489,7 @@ mod tests {
 
     #[test]
     fn save_to_and_load_from_round_trip() {
-        let temp = TempDir::new("round-trip");
+        let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("config.toml");
         let config = Config {
             version: CONFIG_VERSION,
@@ -3291,7 +3260,7 @@ level = "low""#,
 
     #[test]
     fn save_to_omits_an_unset_ir_frame_size_and_removes_a_cleared_one() {
-        let temp = TempDir::new("ir-frame-size");
+        let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("config.toml");
         let path = path.to_str().unwrap();
 

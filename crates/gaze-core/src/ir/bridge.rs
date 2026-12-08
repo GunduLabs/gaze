@@ -86,16 +86,9 @@ mod tests {
 
     #[test]
     fn a_bridge_marker_must_be_root_controlled_and_name_a_video_node() {
-        let root = std::env::temp_dir().join(format!(
-            "gaze-bridge-marker-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir_all(&root).unwrap();
-        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        std::fs::set_permissions(root, std::fs::Permissions::from_mode(0o755)).unwrap();
         let marker = root.join("marker");
         let marker = marker.to_str().unwrap();
         let as_root = unsafe { libc::geteuid() } == 0;
@@ -137,7 +130,6 @@ mod tests {
         );
 
         assert!(read_bridge_marker(&root.join("missing").to_string_lossy()).is_err());
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

@@ -122,7 +122,7 @@ mod tests {
 
     #[test]
     fn the_enrolling_account_keeps_its_templates() {
-        let temp = TempDir::new("owner-keep");
+        let temp = tempfile::tempdir().unwrap();
         let mut db = store(&temp);
         enroll(&mut db, "bob");
         assert_eq!(
@@ -138,7 +138,7 @@ mod tests {
 
     #[test]
     fn a_recreated_account_does_not_inherit_templates() {
-        let temp = TempDir::new("owner-reassign");
+        let temp = tempfile::tempdir().unwrap();
         let mut db = store(&temp);
         enroll(&mut db, "bob");
         db.reconcile_owner("bob", 1500).unwrap();
@@ -161,7 +161,7 @@ mod tests {
 
     #[test]
     fn users_without_templates_are_not_recorded() {
-        let temp = TempDir::new("owner-empty");
+        let temp = tempfile::tempdir().unwrap();
         let mut db = store(&temp);
         assert_eq!(
             db.reconcile_owner("eve", 1700).unwrap(),
@@ -178,7 +178,7 @@ mod tests {
 
     #[test]
     fn owner_records_survive_names_with_spaces_and_reject_corruption() {
-        let temp = TempDir::new("owner-format");
+        let temp = tempfile::tempdir().unwrap();
         let mut db = store(&temp);
         enroll(&mut db, "Alice Smith");
         db.reconcile_owner("Alice Smith", 1800).unwrap();
