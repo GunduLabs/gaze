@@ -20,8 +20,6 @@ anyhow.workspace = true
 getrandom.workspace = true
 libc.workspace = true
 sha2.workspace = true
+tempfile.workspace = true
 tss-esapi.workspace = true
 zeroize.workspace = true
-
-[dev-dependencies]
-tempfile = "=3.27.0"

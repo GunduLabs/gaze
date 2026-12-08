@@ -55,20 +55,10 @@ impl UserDatabase {
             .into_iter()
             .map(|(username, uid)| format!("{uid}\t{username}\n"))
             .collect();
-        let tmp = parent.join(format!("{OWNERS_FILE}.{}.tmp", uuid::Uuid::new_v4()));
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&tmp)?;
-        if let Err(error) = file
-            .write_all(contents.as_bytes())
-            .and_then(|_| file.sync_all())
-            .and_then(|_| fs::rename(&tmp, &path))
-        {
-            let _ = fs::remove_file(&tmp);
-            return Err(error);
-        }
+        let mut file = private_temp_file(parent, OWNERS_FILE)?;
+        file.write_all(contents.as_bytes())?;
+        file.as_file().sync_all()?;
+        file.persist(&path).map_err(|error| error.error)?;
         sync_dir(parent)
     }
 
@@ -122,7 +112,7 @@ mod tests {
 
     #[test]
     fn the_enrolling_account_keeps_its_templates() {
-        let temp = TempDir::new("owner-keep");
+        let temp = tempfile::tempdir().unwrap();
         let mut db = store(&temp);
         enroll(&mut db, "bob");
         assert_eq!(
@@ -138,7 +128,7 @@ mod tests {
 
     #[test]
     fn a_recreated_account_does_not_inherit_templates() {
-        let temp = TempDir::new("owner-reassign");
+        let temp = tempfile::tempdir().unwrap();
         let mut db = store(&temp);
         enroll(&mut db, "bob");
         db.reconcile_owner("bob", 1500).unwrap();
@@ -161,7 +151,7 @@ mod tests {
 
     #[test]
     fn users_without_templates_are_not_recorded() {
-        let temp = TempDir::new("owner-empty");
+        let temp = tempfile::tempdir().unwrap();
         let mut db = store(&temp);
         assert_eq!(
             db.reconcile_owner("eve", 1700).unwrap(),
@@ -178,7 +168,7 @@ mod tests {
 
     #[test]
     fn owner_records_survive_names_with_spaces_and_reject_corruption() {
-        let temp = TempDir::new("owner-format");
+        let temp = tempfile::tempdir().unwrap();
         let mut db = store(&temp);
         enroll(&mut db, "Alice Smith");
         db.reconcile_owner("Alice Smith", 1800).unwrap();

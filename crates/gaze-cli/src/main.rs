@@ -213,8 +213,7 @@ async fn describe_dbus_error(proxy: &GazeProxy<'_>, context: &str, err: &zbus::E
 }
 
 fn user_exists(name: &str) -> bool {
-    std::ffi::CString::new(name)
-        .is_ok_and(|name| !unsafe { libc::getpwnam(name.as_ptr()) }.is_null())
+    matches!(nix::unistd::User::from_name(name), Ok(Some(_)))
 }
 
 fn exit_with_error(message: &str) -> ! {
