@@ -18,6 +18,7 @@ use gaze_core::desktop::{
     kscreenlocker_starts_smartcard_slot,
 };
 use gaze_security::tpm::TPM_DEVICES;
+use serde::Serialize;
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs;
@@ -85,7 +86,8 @@ const PRIVILEGED_FILES: [&str; 5] = [
     "/usr/share/polkit-1/actions/com.gundulabs.gaze.policy",
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
 enum Level {
     Pass,
     /// A working feature that the user has turned off. It has no checkmark, but
@@ -93,17 +95,6 @@ enum Level {
     Off,
     Warning,
     Error,
-}
-
-impl Level {
-    fn as_str(self) -> &'static str {
-        match self {
-            Level::Pass => "pass",
-            Level::Off => "off",
-            Level::Warning => "warning",
-            Level::Error => "error",
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,7 +105,7 @@ pub enum Output {
     Report,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Serialize)]
 struct Check {
     level: Level,
     name: &'static str,
@@ -244,28 +235,16 @@ impl Report {
     }
 
     fn to_json(&self) -> String {
-        let checks: Vec<String> = self
-            .checks
-            .iter()
-            .map(|check| {
-                format!(
-                    "{{\"level\":\"{}\",\"name\":{},\"message\":{},\"fix\":{}}}",
-                    check.level.as_str(),
-                    crate::json_string(check.name),
-                    crate::json_string(&check.message),
-                    check
-                        .fix
-                        .as_deref()
-                        .map(crate::json_string)
-                        .unwrap_or_else(|| "null".to_string())
-                )
-            })
-            .collect();
-        format!(
-            "{{\"healthy\":{},\"checks\":[{}]}}",
-            self.is_healthy(),
-            checks.join(",")
-        )
+        #[derive(Serialize)]
+        struct Json<'a> {
+            healthy: bool,
+            checks: &'a [Check],
+        }
+        serde_json::to_string(&Json {
+            healthy: self.is_healthy(),
+            checks: &self.checks,
+        })
+        .expect("a doctor report always serializes")
     }
 }
 
