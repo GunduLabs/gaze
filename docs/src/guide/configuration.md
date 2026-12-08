@@ -56,6 +56,7 @@ abort_before_first_resume = false
 require_confirmation_lock_screen = false
 require_confirmation_elevation = true
 require_attention = false
+prewarm_ir_on_resume = false
 resume_grace_ms = 0
 start_delay_ms = 0
 start_delay_scope = "screen_lock"
@@ -578,6 +579,7 @@ abort_before_first_resume = false
 require_confirmation_lock_screen = false
 require_confirmation_elevation = true
 require_attention = false
+prewarm_ir_on_resume = false
 resume_grace_ms = 0
 start_delay_ms = 0
 start_delay_scope = "screen_lock"
@@ -621,6 +623,8 @@ With simultaneous mode (`pam_gaze.so simultaneous`):
     - On other graphical environments, it prompts you to press "Enter" to confirm.
 
 `resume_grace_ms` delays face verification on system resume by the specified number of milliseconds (e.g. `3000` ms) to allow slower displays/GPUs to initialize and repaint, preventing verification from occurring behind a blank screen. Set to `0` to disable the delay.
+
+`prewarm_ir_on_resume` opens a direct V4L2 IR camera the moment the machine wakes with a locked session, before any prompt asks for face authentication, and keeps it open for up to 4 seconds. A lock screen that starts scanning right after wake, such as GNOME's, then skips the camera's cold start and unlocks a little faster. The camera light comes on at every wake, including on lock screens like KDE's that do not scan until you raise the password prompt, so it is off by default. It is ignored while `resume_grace_ms` is above `0`, since that setting asks Gaze to leave the camera alone right after a resume. The setting is only read from `config.toml`: `gaze config set` refuses it, and saving from the GUI keeps it.
 
 `start_delay_ms` delays face verification by the specified number of milliseconds, not only after suspend. Set to `0` to disable the delay.
 

@@ -34,6 +34,9 @@ async fn any_session_locked(conn: &zbus::Connection) -> zbus::Result<bool> {
 }
 
 async fn trigger_wake_prewarm(prewarm: WakePrewarm, conn: zbus::Connection) {
+    if !prewarm.settings.read().await.auth.prewarms_ir_on_resume() {
+        return;
+    }
     if *prewarm.sleeping.borrow() {
         return;
     }
