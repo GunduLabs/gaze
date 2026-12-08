@@ -1006,7 +1006,9 @@ dependencies = [
  "gaze-security",
  "gaze-vision",
  "libc",
+ "nix 0.32.0",
  "ratatui",
+ "tempfile",
  "tokio",
  "toml_edit",
  "zbus",
@@ -1076,6 +1078,7 @@ dependencies = [
  "opencv",
  "ort",
  "sha2 0.11.3",
+ "tempfile",
  "tracing",
 ]
 
@@ -1094,6 +1097,7 @@ dependencies = [
  "libc",
  "nalgebra",
  "ndarray",
+ "nix 0.32.0",
  "opencv",
  "ort",
  "tempfile",
@@ -2321,6 +2325,7 @@ dependencies = [
  "gaze-core",
  "gaze-security",
  "libc",
+ "nix 0.32.0",
  "parking_lot 0.13.0",
  "tokio",
  "zbus",
