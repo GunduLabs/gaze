@@ -5,8 +5,6 @@ use std::os::unix::fs::FileTypeExt;
 use std::os::unix::io::AsRawFd;
 use std::path::Path;
 
-const I2C_SLAVE: libc::c_ulong = 0x0703;
-const I2C_RDWR: libc::c_ulong = 0x0707;
 const I2C_M_RD: u16 = 0x0001;
 
 #[repr(C)]
@@ -21,6 +19,11 @@ struct I2cMsg {
 struct I2cRdwrIoctlData {
     msgs: *mut I2cMsg,
     nmsgs: u32,
+}
+
+mod ioctl {
+    nix::ioctl_write_int_bad!(i2c_slave, 0x0703);
+    nix::ioctl_readwrite_bad!(i2c_rdwr, 0x0707, super::I2cRdwrIoctlData);
 }
 
 pub struct I2cIrProfile {
@@ -105,21 +108,17 @@ impl I2cEmitter {
 
     fn ensure_address_claimed(&self, fd: i32) -> anyhow::Result<()> {
         let address = self.profile.address;
-        let result = unsafe { libc::ioctl(fd, I2C_SLAVE, address as libc::c_ulong) };
-        if result == 0 {
-            anyhow::bail!(
+        match unsafe { ioctl::i2c_slave(fd, address.into()) } {
+            Ok(_) => anyhow::bail!(
                 "no driver claims address 0x{address:02x} on {}; refusing to write to an unidentified device",
                 self.bus
-            );
-        }
-        let err = std::io::Error::last_os_error();
-        if err.raw_os_error() == Some(libc::EBUSY) {
-            Ok(())
-        } else {
-            Err(anyhow::anyhow!(
-                "check I2C address 0x{address:02x} on {}: {err}",
-                self.bus
-            ))
+            ),
+            Err(nix::errno::Errno::EBUSY) => Ok(()),
+            Err(err) => Err(anyhow::anyhow!(
+                "check I2C address 0x{address:02x} on {}: {}",
+                self.bus,
+                std::io::Error::from(err)
+            )),
         }
     }
 
@@ -184,17 +183,14 @@ impl I2cEmitter {
             msgs: msgs.as_mut_ptr(),
             nmsgs: msgs.len() as u32,
         };
-        let result = unsafe { libc::ioctl(fd, I2C_RDWR, &mut data as *mut I2cRdwrIoctlData) };
-        if result < 0 {
-            Err(std::io::Error::last_os_error())
-        } else if result as usize != msgs.len() {
-            Err(std::io::Error::other(format!(
-                "completed {result} of {} I2C messages",
+        let completed = unsafe { ioctl::i2c_rdwr(fd, &mut data) }?;
+        if completed as usize != msgs.len() {
+            return Err(std::io::Error::other(format!(
+                "completed {completed} of {} I2C messages",
                 msgs.len()
-            )))
-        } else {
-            Ok(())
+            )));
         }
+        Ok(())
     }
 }
 

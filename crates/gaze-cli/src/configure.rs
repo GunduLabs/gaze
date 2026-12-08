@@ -14,6 +14,8 @@ use gaze_core::dbus::{GazeProxy, apply_config_to_daemon, apply_config_with_keyri
 use gaze_vision::camera::CameraChoice;
 
 use crate::{get_current_user, keyring};
+use std::collections::{BTreeMap, BTreeSet};
+use toml_edit::TableLike;
 
 pub fn config_show_text(config: &Config) -> anyhow::Result<String> {
     Ok(format!(
@@ -76,25 +78,33 @@ fn prompt_security_threshold(
 }
 
 pub fn change_summary(before: &Config, after: &Config) -> anyhow::Result<Vec<String>> {
-    fn fields(config: &Config) -> anyhow::Result<std::collections::BTreeMap<String, String>> {
-        let mut fields = std::collections::BTreeMap::new();
-        let mut section = String::new();
-        for line in config.to_toml()?.lines() {
-            let line = line.trim();
-            if line.starts_with('[') {
-                section = line.trim_matches(['[', ']']).to_string();
-            } else if let Some((key, value)) = line.split_once('=') {
-                fields.insert(
-                    format!("{section}.{}", key.trim()),
-                    value.trim().to_string(),
-                );
+    fn flatten(prefix: &str, table: &dyn TableLike, fields: &mut BTreeMap<String, String>) {
+        for (key, item) in table.iter() {
+            let path = if prefix.is_empty() {
+                key.to_string()
+            } else {
+                format!("{prefix}.{key}")
+            };
+            match item.as_table_like() {
+                Some(child) => flatten(&path, child, fields),
+                None => {
+                    fields.insert(path, item.to_string().trim().to_string());
+                }
             }
         }
+    }
+    fn fields(config: &Config) -> anyhow::Result<BTreeMap<String, String>> {
+        let mut fields = BTreeMap::new();
+        flatten(
+            "",
+            toml_edit::ser::to_document(config)?.as_table(),
+            &mut fields,
+        );
         Ok(fields)
     }
     let old = fields(before)?;
     let new = fields(after)?;
-    let keys: std::collections::BTreeSet<_> = old.keys().chain(new.keys()).collect();
+    let keys: BTreeSet<_> = old.keys().chain(new.keys()).collect();
     Ok(keys
         .into_iter()
         .filter(|key| old.get(*key) != new.get(*key))
@@ -794,6 +804,18 @@ mod tests {
                 .any(|line| line == "cameras.dark_luma_threshold: 20 → 30")
         );
         assert!(change_summary(&before, &before).unwrap().is_empty());
+    }
+
+    #[test]
+    fn review_lists_changes_inside_camera_lists() {
+        let mut before = Config::default();
+        before.cameras.rgb = CameraSources::Ordered(vec!["primary".into()]);
+        let mut after = before.clone();
+        after.cameras.rgb = CameraSources::Ordered(vec!["usb:046d:081b".into(), "primary".into()]);
+        let changes = change_summary(&before, &after).unwrap();
+        assert_eq!(changes.len(), 1, "{changes:?}");
+        assert!(changes[0].starts_with("cameras.rgb: "), "{changes:?}");
+        assert!(changes[0].contains("usb:046d:081b"), "{changes:?}");
     }
 
     #[test]

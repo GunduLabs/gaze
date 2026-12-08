@@ -9,9 +9,6 @@ use std::collections::HashMap;
 use std::os::unix::io::AsRawFd;
 use std::sync::{Mutex, OnceLock};
 
-// UVCIOC_CTRL_QUERY, i.e. _IOWR('u', 0x21, struct uvc_xu_control_query). Hardcoded because
-// libc exposes no uvcvideo bindings; the 0x0010 in the middle is this struct's 16-byte size.
-const UVC_CTRL_QUERY: libc::c_ulong = 0xC010_7521;
 const SET_CUR: u8 = 0x01;
 const GET_CUR: u8 = 0x81;
 
@@ -35,6 +32,10 @@ struct XuCtrlQuery {
 }
 
 const _: () = assert!(std::mem::size_of::<XuCtrlQuery>() == 16);
+
+mod ioctl {
+    nix::ioctl_readwrite!(uvc_ctrl_query, b'u', 0x21, super::XuCtrlQuery);
+}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct RuntimeControl {
@@ -209,12 +210,8 @@ fn xu_ioctl(
         data: payload.as_mut_ptr(),
     };
 
-    let ret = unsafe { libc::ioctl(fd, UVC_CTRL_QUERY, &mut query as *mut XuCtrlQuery) };
-    if ret < 0 {
-        Err(std::io::Error::last_os_error())
-    } else {
-        Ok(())
-    }
+    unsafe { ioctl::uvc_ctrl_query(fd, &mut query) }?;
+    Ok(())
 }
 
 static PROBE_CACHE: OnceLock<Mutex<HashMap<String, Option<IrProfile>>>> = OnceLock::new();
@@ -360,17 +357,6 @@ mod tests {
                 source: "unit test".to_string(),
             }),
         }
-    }
-
-    #[test]
-    fn the_query_code_matches_the_kernels_iowr_encoding() {
-        // _IOWR('u', 0x21, struct uvc_xu_control_query): dir=3, size=16, type='u', nr=0x21.
-        let expected = (3 << 30)
-            | ((std::mem::size_of::<XuCtrlQuery>() as libc::c_ulong) << 16)
-            | ((b'u' as libc::c_ulong) << 8)
-            | 0x21;
-        assert_eq!(UVC_CTRL_QUERY, expected);
-        assert_eq!(UVC_CTRL_QUERY, 0xC010_7521);
     }
 
     #[test]

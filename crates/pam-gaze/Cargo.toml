@@ -21,6 +21,7 @@ crate-type = ["cdylib"]
 gaze-security.workspace = true
 gaze-core.workspace = true
 libc.workspace = true
+nix = { workspace = true, features = ["user"] }
 zbus.workspace = true
 tokio = { workspace = true, features = ["full"] }
 parking_lot.workspace = true
