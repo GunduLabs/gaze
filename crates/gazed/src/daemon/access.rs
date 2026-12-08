@@ -93,47 +93,18 @@ impl AuthDaemon {
     pub(super) fn username_uid(username: &str) -> fdo::Result<u32> {
         UserDatabase::validate_username(username).map_err(Self::map_user_db_error)?;
 
-        let c_username = CString::new(username)
-            .map_err(|_| fdo::Error::InvalidArgs("username contains NUL byte".into()))?;
-        let mut pwd = unsafe { std::mem::zeroed::<libc::passwd>() };
-        let mut result: *mut libc::passwd = ptr::null_mut();
-        let buf_size = unsafe { libc::sysconf(libc::_SC_GETPW_R_SIZE_MAX) };
-        let buf_size = if buf_size > 0 {
-            buf_size as usize
-        } else {
-            16 * 1024
-        };
-        let mut buf = vec![0u8; buf_size];
-
-        // Directory-backed (LDAP/AD) entries can exceed the advertised size.
-        let ret = loop {
-            let ret = unsafe {
-                libc::getpwnam_r(
-                    c_username.as_ptr(),
-                    &mut pwd,
-                    buf.as_mut_ptr() as *mut libc::c_char,
-                    buf.len(),
-                    &mut result,
-                )
-            };
-            if ret != libc::ERANGE || buf.len() >= 1024 * 1024 {
-                break ret;
-            }
-            buf.resize(buf.len() * 2, 0);
-        };
-
-        if ret != 0 {
-            return Err(fdo::Error::Failed(format!(
-                "failed to resolve user '{username}'"
-            )));
+        if username.contains('\0') {
+            return Err(fdo::Error::InvalidArgs("username contains NUL byte".into()));
         }
-        if result.is_null() {
-            return Err(fdo::Error::AccessDenied(format!(
+        match nix::unistd::User::from_name(username) {
+            Ok(Some(user)) => Ok(user.uid.as_raw()),
+            Ok(None) => Err(fdo::Error::AccessDenied(format!(
                 "unknown user '{username}'"
-            )));
+            ))),
+            Err(_) => Err(fdo::Error::Failed(format!(
+                "failed to resolve user '{username}'"
+            ))),
         }
-
-        Ok(pwd.pw_uid)
     }
 
     pub(super) async fn caller_uid(header: &Header<'_>) -> fdo::Result<u32> {
