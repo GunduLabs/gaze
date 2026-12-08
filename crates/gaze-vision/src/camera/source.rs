@@ -692,8 +692,6 @@ pub(super) fn libcamera_fallback_applies(
         && failed_node.is_none_or(node_requires_media_controller)
 }
 
-pub(super) const VIDIOC_QUERYCAP: libc::c_ulong = 0x8068_5600;
-
 pub(super) const V4L2_CAP_VIDEO_CAPTURE: u32 = 0x0000_0001;
 
 pub(super) const V4L2_CAP_VIDEO_CAPTURE_MPLANE: u32 = 0x0000_1000;
@@ -711,6 +709,10 @@ pub(super) struct V4l2Capability {
     pub(super) capabilities: u32,
     pub(super) device_caps: u32,
     pub(super) _reserved: [u32; 3],
+}
+
+mod ioctl {
+    nix::ioctl_read!(querycap, b'V', 0, super::V4l2Capability);
 }
 
 pub(super) fn effective_device_caps(capabilities: u32, device_caps: u32) -> u32 {
@@ -738,14 +740,8 @@ pub(super) fn query_v4l2_device_caps(node: &str) -> Option<u32> {
         device_caps: 0,
         _reserved: [0; 3],
     };
-    let ret = unsafe {
-        libc::ioctl(
-            file.as_raw_fd(),
-            VIDIOC_QUERYCAP as libc::Ioctl,
-            &mut cap as *mut V4l2Capability,
-        )
-    };
-    (ret == 0).then(|| effective_device_caps(cap.capabilities, cap.device_caps))
+    unsafe { ioctl::querycap(file.as_raw_fd(), &mut cap) }.ok()?;
+    Some(effective_device_caps(cap.capabilities, cap.device_caps))
 }
 
 pub(super) fn node_supports_video_capture(node: &str) -> bool {
@@ -1826,12 +1822,8 @@ mod tests {
     }
 
     #[test]
-    fn the_querycap_code_matches_the_kernels_ior_encoding() {
-        let expected = (2 << 30)
-            | ((std::mem::size_of::<V4l2Capability>() as libc::c_ulong) << 16)
-            | ((b'V' as libc::c_ulong) << 8);
+    fn the_querycap_struct_matches_the_kernel_layout() {
         assert_eq!(std::mem::size_of::<V4l2Capability>(), 104);
-        assert_eq!(VIDIOC_QUERYCAP, expected);
     }
 
     #[test]

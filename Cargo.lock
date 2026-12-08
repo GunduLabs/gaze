@@ -1017,6 +1017,7 @@ version = "0.6.1"
 dependencies = [
  "anyhow",
  "libc",
+ "nix 0.32.0",
  "serde",
  "serde_plain",
  "strum",
@@ -1072,6 +1073,7 @@ dependencies = [
  "gstreamer-video",
  "libc",
  "ndarray",
+ "nix 0.32.0",
  "opencv",
  "ort",
  "sha2 0.11.3",
