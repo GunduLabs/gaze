@@ -4,9 +4,8 @@
 use anyhow::Context;
 use serde::{Deserialize, Serialize};
 use std::io::Write;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
 
 mod security;
 
@@ -41,7 +40,6 @@ pub const INFERENCE_EXECUTION_PROVIDER_LABELS: [&str; 4] =
 pub const INFERENCE_DEVICE_OPTIONS: [&str; 3] = ["cpu", "gpu", "npu"];
 pub const INFERENCE_DEVICE_LABELS: [&str; 3] = ["CPU", "GPU", "NPU"];
 pub const DEFAULT_ENROLLMENT_MIN_FACE_SIZE_RATIO: f64 = 0.25;
-static CONFIG_TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 pub const MIN_ENROLLMENT_FACE_SIZE_RATIO: f64 = 0.10;
 pub const MAX_ENROLLMENT_FACE_SIZE_RATIO: f64 = 0.75;
 pub const DEFAULT_SECURITY_THRESHOLD: f64 = 0.4;
@@ -1135,58 +1133,15 @@ pub fn unknown_config_keys(contents: &str) -> Vec<String> {
     unknown
 }
 
-struct TempFileCleanup {
-    path: PathBuf,
-    armed: bool,
-}
-
-impl TempFileCleanup {
-    fn new(path: PathBuf) -> Self {
-        Self { path, armed: true }
-    }
-
-    fn disarm(&mut self) {
-        self.armed = false;
-    }
-}
-
-impl Drop for TempFileCleanup {
-    fn drop(&mut self) {
-        if self.armed {
-            let _ = std::fs::remove_file(&self.path);
-        }
-    }
-}
-
 fn create_temp_config_file(
     parent: &Path,
     file_name: &str,
-) -> std::io::Result<(PathBuf, std::fs::File, TempFileCleanup)> {
-    for _ in 0..1024 {
-        let counter = CONFIG_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let tmp = parent.join(format!(
-            ".{file_name}.{}.{}.tmp",
-            std::process::id(),
-            counter
-        ));
-        match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&tmp)
-        {
-            Ok(file) => {
-                let cleanup = TempFileCleanup::new(tmp.clone());
-                return Ok((tmp, file, cleanup));
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(e),
-        }
-    }
-    Err(std::io::Error::new(
-        std::io::ErrorKind::AlreadyExists,
-        "could not create a unique temporary config file",
-    ))
+) -> std::io::Result<tempfile::NamedTempFile> {
+    tempfile::Builder::new()
+        .prefix(&format!(".{file_name}."))
+        .suffix(".tmp")
+        .permissions(std::fs::Permissions::from_mode(0o600))
+        .tempfile_in(parent)
 }
 
 /// Replacement succeeded, but its directory could not be synchronized.
@@ -1221,14 +1176,13 @@ fn replace_file_atomically(path: &Path, contents: &str) -> std::io::Result<()> {
         .map(|meta| meta.permissions().mode() & 0o777)
         .unwrap_or(DEFAULT_CONFIG_MODE);
 
-    let (tmp, mut file, mut cleanup) = create_temp_config_file(parent, file_name)?;
+    let mut file = create_temp_config_file(parent, file_name)?;
     file.write_all(contents.as_bytes())
         .and_then(|_| file.flush())?;
-    file.set_permissions(std::fs::Permissions::from_mode(mode))?;
-    file.sync_all()?;
-    drop(file);
-    std::fs::rename(&tmp, path)?;
-    cleanup.disarm();
+    file.as_file()
+        .set_permissions(std::fs::Permissions::from_mode(mode))?;
+    file.as_file().sync_all()?;
+    file.persist(path).map_err(|error| error.error)?;
     std::fs::File::open(parent)?.sync_all()
 }
 
@@ -1407,25 +1361,25 @@ impl Config {
             .file_name()
             .and_then(|n| n.to_str())
             .context("config path must have a valid file name")?;
-        let (tmp_path, mut file, mut cleanup) = create_temp_config_file(parent, file_name)
-            .with_context(|| {
-                format!(
-                    "failed to create temporary config file for {}",
-                    path.display()
-                )
-            })?;
+        let mut file = create_temp_config_file(parent, file_name).with_context(|| {
+            format!(
+                "failed to create temporary config file for {}",
+                path.display()
+            )
+        })?;
         file.write_all(encoded.as_bytes())
             .and_then(|_| file.flush())
             .with_context(|| format!("failed to write config file: {}", path.display()))?;
         let target_mode = existing_mode.unwrap_or(DEFAULT_CONFIG_MODE);
-        file.set_permissions(std::fs::Permissions::from_mode(target_mode))
+        file.as_file()
+            .set_permissions(std::fs::Permissions::from_mode(target_mode))
             .with_context(|| format!("failed to set mode {target_mode:o} on {}", path.display()))?;
-        file.sync_all()
+        file.as_file()
+            .sync_all()
             .with_context(|| format!("failed to sync config file: {}", path.display()))?;
-        drop(file);
-        std::fs::rename(&tmp_path, path)
+        file.persist(path)
+            .map_err(|error| error.error)
             .with_context(|| format!("failed to replace config file: {}", path.display()))?;
-        cleanup.disarm();
         std::fs::File::open(parent)
             .and_then(|dir| dir.sync_all())
             .map_err(ConfigCommitUncertain)?;
