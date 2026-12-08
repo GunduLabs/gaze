@@ -33,3 +33,6 @@ libc.workspace = true
 ratatui.workspace = true
 tokio = { workspace = true, features = ["full", "rt-multi-thread"] }
 zbus.workspace = true
+
+[dev-dependencies]
+tempfile = "=3.27.0"
