@@ -398,26 +398,22 @@ pub(super) fn check_pam(report: &mut Report) {
 }
 
 pub(super) fn shared_stack_hint_for(os_release: &str) -> &'static str {
-    let os_release = os_release.to_ascii_lowercase();
-    if os_release.contains("suse") {
-        "Run `sudo pam-config --add --gaze` then `sudo pam-config --update`, and confirm pam_gaze.so appears in /etc/pam.d/common-auth. See https://gaze.gundulabs.com/guide/pam"
-    } else if ["fedora", "rhel", "centos"]
-        .iter()
-        .any(|family| os_release.contains(family))
-    {
-        "Run `sudo authselect select gaze with-silent-lastlog --force`. See https://gaze.gundulabs.com/guide/pam"
-    } else if ["debian", "ubuntu"]
-        .iter()
-        .any(|family| os_release.contains(family))
-    {
-        "Run `sudo pam-auth-update --package` and enable the Gaze profile. See https://gaze.gundulabs.com/guide/pam"
-    } else if ["arch", "manjaro", "omarchy"]
-        .iter()
-        .any(|family| os_release.contains(family))
-    {
-        "Add 'auth        sufficient    pam_gaze.so' above the first auth line of /etc/pam.d/sudo. See https://gaze.gundulabs.com/guide/pam"
-    } else {
-        "Add 'auth        sufficient    pam_gaze.so' above the first auth line of your shared auth stack (/etc/pam.d/system-auth, or /etc/pam.d/common-auth on openSUSE). See https://gaze.gundulabs.com/guide/pam"
+    match os_family(os_release) {
+        Some(OsFamily::Suse) => {
+            "Run `sudo pam-config --add --gaze` then `sudo pam-config --update`, and confirm pam_gaze.so appears in /etc/pam.d/common-auth. See https://gaze.gundulabs.com/guide/pam"
+        }
+        Some(OsFamily::Fedora) => {
+            "Run `sudo authselect select gaze with-silent-lastlog --force`. See https://gaze.gundulabs.com/guide/pam"
+        }
+        Some(OsFamily::Debian) => {
+            "Run `sudo pam-auth-update --package` and enable the Gaze profile. See https://gaze.gundulabs.com/guide/pam"
+        }
+        Some(OsFamily::Arch) => {
+            "Add 'auth        sufficient    pam_gaze.so' above the first auth line of /etc/pam.d/sudo. See https://gaze.gundulabs.com/guide/pam"
+        }
+        None => {
+            "Add 'auth        sufficient    pam_gaze.so' above the first auth line of your shared auth stack (/etc/pam.d/system-auth, or /etc/pam.d/common-auth on openSUSE). See https://gaze.gundulabs.com/guide/pam"
+        }
     }
 }
 
@@ -533,10 +529,8 @@ pub(super) fn sudo_policy(username: &str) -> SudoPolicy {
 }
 
 pub(super) fn os_release_is_suse() -> bool {
-    fs::read_to_string("/etc/os-release")
-        .unwrap_or_default()
-        .to_ascii_lowercase()
-        .contains("suse")
+    let os_release = fs::read_to_string("/etc/os-release").unwrap_or_default();
+    os_family(&os_release) == Some(OsFamily::Suse)
 }
 
 pub(super) fn check_sudo_policy(report: &mut Report, username: &str) {

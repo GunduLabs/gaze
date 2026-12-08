@@ -60,6 +60,36 @@ const KDE_LOGIN_GREETER_SERVICES: [&str; 2] = ["sddm", "plasmalogin"];
 const ELEVATION_PAM_SERVICE: &str = "sudo";
 const PAM_SUDO_OPTOUT_PATH: &str = "/etc/gaze/pam-sudo.optout";
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OsFamily {
+    Arch,
+    Debian,
+    Fedora,
+    Suse,
+}
+
+fn os_family(os_release: &str) -> Option<OsFamily> {
+    let field = |name: &str| {
+        os_release
+            .lines()
+            .filter_map(|line| line.split_once('='))
+            .find(|(key, _)| key.trim() == name)
+            .map(|(_, value)| value.trim().trim_matches(['"', '\'']).to_ascii_lowercase())
+            .unwrap_or_default()
+    };
+    let (id, like) = (field("ID"), field("ID_LIKE"));
+    std::iter::once(id.as_str())
+        .chain(like.split_whitespace())
+        .find_map(|id| match id {
+            "arch" | "manjaro" | "omarchy" => Some(OsFamily::Arch),
+            "debian" | "ubuntu" => Some(OsFamily::Debian),
+            "fedora" | "rhel" | "centos" => Some(OsFamily::Fedora),
+            "suse" | "sles" => Some(OsFamily::Suse),
+            id if id.starts_with("opensuse") => Some(OsFamily::Suse),
+            _ => None,
+        })
+}
+
 fn read_pam_service(path: &str) -> Option<String> {
     fs::read_to_string(path).ok().or_else(|| {
         let name = path.rsplit('/').next()?;
@@ -395,6 +425,25 @@ fn command_output_env(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn os_family_reads_id_and_id_like_instead_of_searching_the_whole_file() {
+        let ubuntu = "NAME=\"Ubuntu\"\nID=ubuntu\nID_LIKE=debian\nHOME_URL=\"https://www.ubuntu.com/research\"\n";
+        assert_eq!(os_family(ubuntu), Some(OsFamily::Debian));
+        assert_eq!(
+            os_family("ID=pop\nID_LIKE=\"ubuntu debian\"\n"),
+            Some(OsFamily::Debian)
+        );
+        assert_eq!(
+            os_family("ID=\"opensuse-leap\"\nID_LIKE=\"suse opensuse\"\n"),
+            Some(OsFamily::Suse)
+        );
+        assert_eq!(
+            os_family("ID=endeavouros\nID_LIKE=arch\n"),
+            Some(OsFamily::Arch)
+        );
+        assert_eq!(os_family("ID=void\nVARIANT=\"suse-free archive\"\n"), None);
+    }
 
     #[test]
     fn concise_report_leads_with_problems_and_hides_optional_setup() {
