@@ -804,6 +804,7 @@ pub struct AuthConfig {
     pub require_confirmation_lock_screen: bool,
     pub require_confirmation_elevation: bool,
     pub require_attention: bool,
+    pub prewarm_ir_on_resume: bool,
     pub resume_grace_ms: u64,
     pub start_delay_ms: u64,
     pub start_delay_scope: String,
@@ -825,6 +826,8 @@ struct AuthConfigFile {
     require_confirmation_elevation: Option<bool>,
     #[serde(default = "default_false")]
     require_attention: bool,
+    #[serde(default = "default_false")]
+    prewarm_ir_on_resume: bool,
     #[serde(default = "default_resume_grace_ms")]
     resume_grace_ms: u64,
     #[serde(default = "default_start_delay_ms")]
@@ -854,6 +857,7 @@ impl<'de> Deserialize<'de> for AuthConfig {
                 .or(legacy)
                 .unwrap_or(true),
             require_attention: file.require_attention,
+            prewarm_ir_on_resume: file.prewarm_ir_on_resume,
             resume_grace_ms: file.resume_grace_ms,
             start_delay_ms: file.start_delay_ms,
             start_delay_scope: file.start_delay_scope,
@@ -874,6 +878,10 @@ fn default_start_delay_ms() -> u64 {
 }
 
 impl AuthConfig {
+    pub fn prewarms_ir_on_resume(&self) -> bool {
+        self.prewarm_ir_on_resume && self.resume_grace_ms == 0
+    }
+
     pub fn requires_confirmation(&self, surface: AuthSurface) -> bool {
         match surface {
             AuthSurface::Elevation => self.require_confirmation_elevation,
@@ -1001,6 +1009,7 @@ impl Default for AuthConfig {
             require_confirmation_lock_screen: false,
             require_confirmation_elevation: true,
             require_attention: false,
+            prewarm_ir_on_resume: false,
             resume_grace_ms: default_resume_grace_ms(),
             start_delay_ms: default_start_delay_ms(),
             start_delay_scope: default_start_delay_scope(),
@@ -1036,8 +1045,9 @@ const OPTIONAL_CONFIG_KEYS: [(&str, &str); 5] = [
     ("cameras", "fallback"),
 ];
 
-const FILE_ONLY_CONFIG_KEYS: [&str; 9] = [
+const FILE_ONLY_CONFIG_KEYS: [&str; 10] = [
     "auth.require_attention",
+    "auth.prewarm_ir_on_resume",
     "liveness.ir_model",
     "liveness.ir_threshold",
     "cameras.auto_rotate",
@@ -1836,6 +1846,11 @@ mod tests {
         assert!(config.with_key("liveness.ir_model", "true").is_err());
         assert!(config.with_key("liveness.ir_threshold", "0.6").is_err());
         assert!(config.with_key("auth.require_attention", "true").is_err());
+        assert!(
+            config
+                .with_key("auth.prewarm_ir_on_resume", "true")
+                .is_err()
+        );
         assert!(config.with_key("cameras.auto_rotate", "false").is_err());
         assert!(
             config
@@ -2544,6 +2559,7 @@ mod tests {
                 require_confirmation_lock_screen: true,
                 require_confirmation_elevation: true,
                 require_attention: false,
+                prewarm_ir_on_resume: true,
                 resume_grace_ms: 3000,
                 start_delay_ms: 1500,
                 start_delay_scope: "screen_lock".to_string(),
@@ -2718,6 +2734,8 @@ mod tests {
         assert!(!config.auth.require_confirmation_lock_screen);
         assert!(config.auth.require_confirmation_elevation);
         assert!(!config.auth.require_attention);
+        assert!(!config.auth.prewarm_ir_on_resume);
+        assert!(!config.auth.prewarms_ir_on_resume());
         assert_eq!(config.auth.start_delay_ms, 0);
         assert_eq!(config.enrollment.max_templates, 2);
         assert_eq!(
@@ -2956,6 +2974,21 @@ mod tests {
     fn callers_with_no_pam_service_are_direct() {
         assert_eq!(classify_pam_service(None), AuthSurface::Direct);
         assert_eq!(classify_pam_service(Some("")), AuthSurface::Direct);
+    }
+
+    #[test]
+    fn a_resume_grace_keeps_the_camera_off_at_wake() {
+        let auth = AuthConfig {
+            prewarm_ir_on_resume: true,
+            ..Default::default()
+        };
+        assert!(auth.prewarms_ir_on_resume());
+
+        let held = AuthConfig {
+            resume_grace_ms: 3000,
+            ..auth
+        };
+        assert!(!held.prewarms_ir_on_resume());
     }
 
     #[test]

@@ -121,6 +121,7 @@ impl From<DbusAuthConfig> for AuthConfig {
             require_confirmation_lock_screen: auth.require_confirmation_lock_screen,
             require_confirmation_elevation: auth.require_confirmation_elevation,
             require_attention: false,
+            prewarm_ir_on_resume: false,
             resume_grace_ms: auth.resume_grace_ms,
             start_delay_ms: auth.start_delay_ms,
             start_delay_scope: auth.start_delay_scope,
@@ -1547,6 +1548,7 @@ mod tests {
         config.liveness.ir_model = true;
         config.liveness.ir_threshold = 0.6;
         config.auth.require_attention = true;
+        config.auth.prewarm_ir_on_resume = true;
         config.cameras.auto_rotate = false;
         config.cameras.allow_nonphysical_rgb = true;
         config.cameras.ir_source_marker = Some("/run/ir-bridge".to_string());
@@ -1573,6 +1575,7 @@ mod tests {
         assert!(decoded.liveness.ir_model);
         assert_eq!(decoded.liveness.ir_threshold, 0.6);
         assert!(decoded.auth.require_attention);
+        assert!(decoded.auth.prewarm_ir_on_resume);
         assert!(!decoded.cameras.auto_rotate);
         assert!(decoded.cameras.allow_nonphysical_rgb);
         assert_eq!(
