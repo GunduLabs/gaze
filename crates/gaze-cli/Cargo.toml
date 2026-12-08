@@ -32,4 +32,5 @@ gaze-vision.workspace = true
 libc.workspace = true
 ratatui.workspace = true
 tokio = { workspace = true, features = ["full", "rt-multi-thread"] }
+which.workspace = true
 zbus.workspace = true
