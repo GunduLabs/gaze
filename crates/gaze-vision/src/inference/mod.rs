@@ -44,14 +44,7 @@ impl ModelFile {
             }
             hasher.update(&buffer[..count]);
         }
-        let sha256 = hasher
-            .finalize()
-            .iter()
-            .fold(String::with_capacity(64), |mut hex, byte| {
-                use std::fmt::Write;
-                let _ = write!(hex, "{byte:02x}");
-                hex
-            });
+        let sha256 = hex::encode(hasher.finalize());
         if let Some(expected) = expected {
             anyhow::ensure!(
                 sha256 == expected,
@@ -160,12 +153,7 @@ fn cache_dir(
     let dir = root
         .join("inference")
         .join(provider)
-        .join(
-            namespace
-                .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect::<String>(),
-        )
+        .join(hex::encode(namespace))
         .join(model.sha256());
     std::fs::create_dir_all(&dir)
         .with_context(|| format!("cannot create inference cache {}", dir.display()))?;

@@ -1070,6 +1070,7 @@ dependencies = [
  "gstreamer",
  "gstreamer-app",
  "gstreamer-video",
+ "hex",
  "libc",
  "ndarray",
  "opencv",

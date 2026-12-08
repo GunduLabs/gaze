@@ -21,6 +21,7 @@ detection = ["dep:ort"]
 [dependencies]
 gaze-core.workspace = true
 anyhow.workspace = true
+hex.workspace = true
 ndarray.workspace = true
 opencv = { workspace = true, features = ["imgproc"] }
 ort = { workspace = true, optional = true }
