@@ -309,11 +309,11 @@ impl UserDatabase {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::users::tests::{TempDir, all_bins_encrypted, embedding, rgb_embeds, test_cipher};
+    use crate::users::tests::{all_bins_encrypted, embedding, rgb_embeds, test_cipher};
 
     #[test]
     fn uncertain_config_commit_preserves_both_stores_and_disables_matching() {
-        let temp = TempDir::new("config-uncertain");
+        let temp = tempfile::tempdir().unwrap();
         let mut db = UserDatabase::new(temp.path().to_str().unwrap(), 4).unwrap();
         db.add_template("alice", "work", "1", rgb_embeds(vec![embedding(&[1.0])]))
             .unwrap();
@@ -348,7 +348,7 @@ mod tests {
 
     #[test]
     fn uncertain_plain_config_commit_also_disables_matching() {
-        let temp = TempDir::new("plain-config-uncertain");
+        let temp = tempfile::tempdir().unwrap();
         let mut db = UserDatabase::new(temp.path().to_str().unwrap(), 4).unwrap();
         let result = db.apply_settings(None, false, None, 4, || {
             Err(
@@ -364,7 +364,7 @@ mod tests {
 
     #[test]
     fn failed_config_save_restores_the_exact_store_and_live_cipher() {
-        let temp = TempDir::new("config-rollback");
+        let temp = tempfile::tempdir().unwrap();
         let mut db = UserDatabase::new(temp.path().to_str().unwrap(), 4).unwrap();
         db.add_template("alice", "work", "1", rgb_embeds(vec![embedding(&[1.0])]))
             .unwrap();
@@ -393,7 +393,7 @@ mod tests {
 
     #[test]
     fn failed_rollback_preserves_backup_and_disables_matching_and_writes() {
-        let temp = TempDir::new("rollback-failure");
+        let temp = tempfile::tempdir().unwrap();
         let base = temp.path().join("users");
         let mut db = UserDatabase::new(base.to_str().unwrap(), 4).unwrap();
         db.add_template("alice", "work", "1", rgb_embeds(vec![embedding(&[1.0])]))
@@ -431,7 +431,7 @@ mod tests {
 
     #[test]
     fn rejected_settings_restore_recognizer_snapshot_and_template_cap() {
-        let temp = TempDir::new("settings-rollback");
+        let temp = tempfile::tempdir().unwrap();
         let mut db = UserDatabase::new(temp.path().to_str().unwrap(), 4).unwrap();
         db.use_recognizer("old").unwrap();
         db.add_template("alice", "work", "1", rgb_embeds(vec![embedding(&[1.0])]))
@@ -465,7 +465,7 @@ mod tests {
     #[test]
     fn legacy_ciphertext_is_only_accepted_by_explicit_maintenance() {
         use aes_gcm::aead::{Aead, KeyInit};
-        let temp = TempDir::new("legacy-migration");
+        let temp = tempfile::tempdir().unwrap();
         let base = temp.path().to_str().unwrap();
         let mut db = UserDatabase::new(base, 4).unwrap();
         db.add_template("alice", "work", "1", rgb_embeds(vec![embedding(&[1.0])]))
@@ -496,7 +496,7 @@ mod tests {
     #[test]
     fn a_current_store_is_not_rewritten_on_startup() {
         use std::os::unix::fs::MetadataExt;
-        let temp = TempDir::new("no-op-migration");
+        let temp = tempfile::tempdir().unwrap();
         let mut db =
             UserDatabase::new_with_cipher(temp.path().to_str().unwrap(), 4, Some(test_cipher()))
                 .unwrap();
@@ -510,7 +510,7 @@ mod tests {
 
     #[test]
     fn cleanup_does_not_delete_arbitrary_reserved_labels() {
-        let temp = TempDir::new("reserved-label");
+        let temp = tempfile::tempdir().unwrap();
         fs::create_dir_all(temp.path().join("alice/.gaze-existing-face")).unwrap();
         let mut db = UserDatabase::new(temp.path().to_str().unwrap(), 4).unwrap();
         db.add_template("alice", "work", "1", rgb_embeds(vec![embedding(&[1.0])]))
@@ -524,7 +524,7 @@ mod tests {
 
     #[test]
     fn migration_finishes_a_mixed_store_and_binds_every_template() {
-        let temp = TempDir::new("mixed-migration");
+        let temp = tempfile::tempdir().unwrap();
         let base = temp.path().to_str().unwrap();
         let mut db = UserDatabase::new(base, 4).unwrap();
         db.add_template("alice", "work", "1", rgb_embeds(vec![embedding(&[1.0])]))
@@ -546,7 +546,7 @@ mod tests {
 
     #[test]
     fn migrate_plaintext_to_encrypted_converts_in_place() {
-        let temp = TempDir::new("enc-migrate");
+        let temp = tempfile::tempdir().unwrap();
         let base = temp.path().to_str().unwrap();
 
         let mut plain = UserDatabase::new(base, 4).unwrap();
@@ -581,7 +581,7 @@ mod tests {
 
     #[test]
     fn decrypt_all_with_reverses_encryption() {
-        let temp = TempDir::new("enc-decrypt");
+        let temp = tempfile::tempdir().unwrap();
         let base = temp.path().to_str().unwrap();
 
         let mut enc = UserDatabase::new_with_cipher(base, 4, Some(test_cipher())).unwrap();
@@ -604,7 +604,7 @@ mod tests {
 
     #[test]
     fn migrating_an_already_encrypted_store_re_encrypts_nothing() {
-        let temp = TempDir::new("migrate-idempotent");
+        let temp = tempfile::tempdir().unwrap();
         let base = temp.path().to_str().unwrap();
         let mut db = UserDatabase::new_with_cipher(base, 4, Some(test_cipher())).unwrap();
         db.add_template("alice", "work", "1", rgb_embeds(vec![embedding(&[1.0])]))
@@ -616,7 +616,7 @@ mod tests {
 
     #[test]
     fn migrating_without_a_key_is_a_no_op() {
-        let temp = TempDir::new("migrate-no-key");
+        let temp = tempfile::tempdir().unwrap();
         let mut db = UserDatabase::new(temp.path().to_str().unwrap(), 4).unwrap();
         db.add_template("alice", "work", "1", rgb_embeds(vec![embedding(&[1.0])]))
             .unwrap();
@@ -627,7 +627,7 @@ mod tests {
 
     #[test]
     fn decrypting_with_the_wrong_key_changes_nothing_on_disk() {
-        let temp = TempDir::new("wrong-key");
+        let temp = tempfile::tempdir().unwrap();
         let base = temp.path().to_str().unwrap();
         let mut db = UserDatabase::new_with_cipher(base, 4, Some(test_cipher())).unwrap();
         db.add_template("alice", "work", "1", rgb_embeds(vec![embedding(&[1.0])]))

@@ -92,8 +92,8 @@ mod tests {
 
     #[test]
     fn discovers_both_vendors_and_ignores_unbound_or_unrelated_devices() {
-        let root = std::env::temp_dir().join(format!("gaze-npu-discovery-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
         for (name, driver) in [
             ("accel0", "intel_vpu"),
             ("accel1", "amdxdna"),
@@ -109,8 +109,7 @@ mod tests {
             .unwrap();
         }
         std::fs::create_dir_all(root.join("accel3/device")).unwrap();
-        let devices = discover_npus_at(&root, Path::new("/dev/accel"));
-        std::fs::remove_dir_all(&root).unwrap();
+        let devices = discover_npus_at(root, Path::new("/dev/accel"));
         assert_eq!(devices.len(), 2);
         assert_eq!(devices[0].provider, "openvino");
         assert_eq!(devices[1].provider, "vitis");
