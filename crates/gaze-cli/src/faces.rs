@@ -4,9 +4,10 @@
 use console::{Term, style};
 use dialoguer::{Confirm, theme::ColorfulTheme};
 use gaze_core::dbus::{GazeProxy, dbus_is_file_not_found, try_load_config_from_daemon};
+use serde::Serialize;
 
 use crate::tui::Tone;
-use crate::{describe_dbus_error, exit_with_error, interactive_terminal, json_string, run_busy};
+use crate::{describe_dbus_error, exit_with_error, interactive_terminal, run_busy};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SpectrumBadge {
@@ -57,20 +58,28 @@ async fn print_faces_json(proxy: &GazeProxy<'_>, user: &str) -> anyhow::Result<(
             exit_with_error(&describe_dbus_error(proxy, "Failed to fetch faces", &err).await)
         }
     };
-    let entries: Vec<String> = faces
+    #[derive(Serialize)]
+    struct Face<'a> {
+        name: &'a str,
+        captures: u32,
+        rgb: bool,
+        ir: bool,
+    }
+    #[derive(Serialize)]
+    struct Faces<'a> {
+        user: &'a str,
+        faces: Vec<Face<'a>>,
+    }
+    let faces = faces
         .iter()
-        .map(|(face, count, has_rgb, has_ir)| {
-            format!(
-                "{{\"name\":{},\"captures\":{count},\"rgb\":{has_rgb},\"ir\":{has_ir}}}",
-                json_string(face)
-            )
+        .map(|(name, captures, rgb, ir)| Face {
+            name,
+            captures: *captures,
+            rgb: *rgb,
+            ir: *ir,
         })
         .collect();
-    println!(
-        "{{\"user\":{},\"faces\":[{}]}}",
-        json_string(user),
-        entries.join(",")
-    );
+    println!("{}", serde_json::to_string(&Faces { user, faces })?);
     Ok(())
 }
 
