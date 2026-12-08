@@ -17,6 +17,7 @@ repository.workspace = true
 [dependencies]
 anyhow.workspace = true
 libc.workspace = true
+nix = { workspace = true, features = ["ioctl"] }
 zbus.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_plain.workspace = true
