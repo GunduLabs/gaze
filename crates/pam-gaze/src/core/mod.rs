@@ -901,20 +901,8 @@ pub unsafe fn get_username(pamh: PamHandle) -> Option<String> {
 }
 
 pub fn account_uid(username: &str) -> Option<u32> {
-    let name = CString::new(username).ok()?;
-    let mut buffer = vec![0u8; 65536];
-    let mut pwd = MaybeUninit::<libc::passwd>::uninit();
-    let mut result = ptr::null_mut();
-    let status = unsafe {
-        libc::getpwnam_r(
-            name.as_ptr(),
-            pwd.as_mut_ptr(),
-            buffer.as_mut_ptr().cast(),
-            buffer.len(),
-            &mut result,
-        )
-    };
-    (status == 0 && !result.is_null()).then(|| unsafe { (*result).pw_uid })
+    let user = nix::unistd::User::from_name(username).ok()??;
+    Some(user.uid.as_raw())
 }
 
 pub unsafe fn username_and_runtime(

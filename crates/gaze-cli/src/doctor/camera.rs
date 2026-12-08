@@ -39,26 +39,22 @@ pub(super) fn detected_source_remedy(
 }
 
 pub(super) fn gstreamer_package_hint_for(os_release: &str) -> &'static str {
-    let os_release = os_release.to_ascii_lowercase();
-    if ["arch", "manjaro", "omarchy"]
-        .iter()
-        .any(|family| os_release.contains(family))
-    {
-        "Install them with `sudo pacman -S gst-plugins-base gst-plugins-good gst-plugin-pipewire`."
-    } else if ["debian", "ubuntu"]
-        .iter()
-        .any(|family| os_release.contains(family))
-    {
-        "Install them with `sudo apt install gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-pipewire`."
-    } else if ["fedora", "rhel", "centos"]
-        .iter()
-        .any(|family| os_release.contains(family))
-    {
-        "Install them with `sudo dnf install gstreamer1-plugins-base gstreamer1-plugins-good pipewire-gstreamer`."
-    } else if os_release.contains("suse") {
-        "Install them with `sudo zypper install gstreamer-plugins-base gstreamer-plugins-good gstreamer-plugin-pipewire`."
-    } else {
-        "Install the GStreamer base, good, and PipeWire plugin packages for this distribution."
+    match os_family(os_release) {
+        Some(OsFamily::Arch) => {
+            "Install them with `sudo pacman -S gst-plugins-base gst-plugins-good gst-plugin-pipewire`."
+        }
+        Some(OsFamily::Debian) => {
+            "Install them with `sudo apt install gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-pipewire`."
+        }
+        Some(OsFamily::Fedora) => {
+            "Install them with `sudo dnf install gstreamer1-plugins-base gstreamer1-plugins-good pipewire-gstreamer`."
+        }
+        Some(OsFamily::Suse) => {
+            "Install them with `sudo zypper install gstreamer-plugins-base gstreamer-plugins-good gstreamer-plugin-pipewire`."
+        }
+        None => {
+            "Install the GStreamer base, good, and PipeWire plugin packages for this distribution."
+        }
     }
 }
 

@@ -21,12 +21,17 @@ detection = ["dep:ort"]
 [dependencies]
 gaze-core.workspace = true
 anyhow.workspace = true
+hex.workspace = true
 ndarray.workspace = true
 opencv = { workspace = true, features = ["imgproc"] }
 ort = { workspace = true, optional = true }
 tracing.workspace = true
 libc.workspace = true
+nix = { workspace = true, features = ["ioctl"] }
 sha2.workspace = true
 gstreamer.workspace = true
 gstreamer-app.workspace = true
 gstreamer-video.workspace = true
+
+[dev-dependencies]
+tempfile = "=3.27.0"
