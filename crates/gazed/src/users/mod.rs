@@ -35,6 +35,14 @@ fn sync_dir(path: &Path) -> std::io::Result<()> {
     File::open(path)?.sync_all()
 }
 
+fn private_temp_file(dir: &Path, name: &str) -> std::io::Result<tempfile::NamedTempFile> {
+    tempfile::Builder::new()
+        .prefix(&format!("{name}."))
+        .suffix(".tmp")
+        .permissions(fs::Permissions::from_mode(0o600))
+        .tempfile_in(dir)
+}
+
 /// A private directory which is invisible to store walkers, including after a crash.
 struct StagingDir(PathBuf);
 
@@ -320,24 +328,14 @@ impl UserDatabase {
         let parent = path
             .parent()
             .ok_or_else(|| anyhow::anyhow!("store has no parent"))?;
-        let tmp = parent.join(format!("{FORMAT_FILE}.{}.tmp", uuid::Uuid::new_v4()));
         let contents: &[u8] = match format {
             StoreFormat::Plain => b"plain\n",
             StoreFormat::Encrypted => b"encrypted\n",
         };
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&tmp)?;
-        if let Err(error) = file.write_all(contents).and_then(|_| file.sync_all()) {
-            let _ = fs::remove_file(&tmp);
-            return Err(error.into());
-        }
-        if let Err(error) = fs::rename(&tmp, &path) {
-            let _ = fs::remove_file(&tmp);
-            return Err(error.into());
-        }
+        let mut file = private_temp_file(parent, FORMAT_FILE)?;
+        file.write_all(contents)?;
+        file.as_file().sync_all()?;
+        file.persist(&path).map_err(|error| error.error)?;
         sync_dir(parent)?;
         Ok(())
     }

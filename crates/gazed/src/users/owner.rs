@@ -55,20 +55,10 @@ impl UserDatabase {
             .into_iter()
             .map(|(username, uid)| format!("{uid}\t{username}\n"))
             .collect();
-        let tmp = parent.join(format!("{OWNERS_FILE}.{}.tmp", uuid::Uuid::new_v4()));
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&tmp)?;
-        if let Err(error) = file
-            .write_all(contents.as_bytes())
-            .and_then(|_| file.sync_all())
-            .and_then(|_| fs::rename(&tmp, &path))
-        {
-            let _ = fs::remove_file(&tmp);
-            return Err(error);
-        }
+        let mut file = private_temp_file(parent, OWNERS_FILE)?;
+        file.write_all(contents.as_bytes())?;
+        file.as_file().sync_all()?;
+        file.persist(&path).map_err(|error| error.error)?;
         sync_dir(parent)
     }
 
