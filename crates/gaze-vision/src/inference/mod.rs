@@ -626,16 +626,16 @@ mod tests {
         10, 2, 8, 2, 66, 2, 16, 13,
     ];
 
+    fn identity_model_file() -> tempfile::NamedTempFile {
+        let mut file = tempfile::Builder::new().suffix(".onnx").tempfile().unwrap();
+        std::io::Write::write_all(&mut file, IDENTITY_MODEL).unwrap();
+        file
+    }
+
     #[test]
     fn missing_vendor_providers_keep_cpu_inference_working() {
-        static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let path = std::env::temp_dir().join(format!(
-            "gaze-identity-{}-{}.onnx",
-            std::process::id(),
-            COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        std::fs::write(&path, IDENTITY_MODEL).unwrap();
-        let model = ModelFile::verify(&path, None).unwrap();
+        let file = identity_model_file();
+        let model = ModelFile::verify(file.path(), None).unwrap();
         let input = ndarray::Array4::<f32>::from_elem((1, 3, 2, 2), 0.75);
         for provider in ["cpu", "auto", "openvino", "vitis"] {
             let config = InferenceConfig {
@@ -654,25 +654,19 @@ mod tests {
                 assert!(runtime.fallback_reason.is_some());
             }
         }
-        std::fs::remove_file(path).unwrap();
     }
 
     // Fallback hides a broken provider, so this asserts the session really used OpenVINO.
     #[test]
     #[ignore = "needs Intel's OpenVINO ONNX Runtime; run `just test-openvino`"]
     fn openvino_runtime_creates_an_openvino_session() {
-        let path = std::env::temp_dir().join(format!(
-            "gaze-identity-openvino-{}.onnx",
-            std::process::id()
-        ));
-        std::fs::write(&path, IDENTITY_MODEL).unwrap();
+        let file = identity_model_file();
         let config = InferenceConfig {
             execution_provider: "openvino".into(),
             device: "cpu".into(),
         };
-        let model = ModelFile::verify(&path, None).unwrap();
+        let model = ModelFile::verify(file.path(), None).unwrap();
         let (_, runtime) = create_session(&model, &config).unwrap();
-        std::fs::remove_file(path).unwrap();
         assert_eq!(
             runtime.active_execution_provider, "openvino",
             "OpenVINO fell back to CPU: {:?}",

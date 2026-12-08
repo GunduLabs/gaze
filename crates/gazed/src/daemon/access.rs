@@ -801,26 +801,18 @@ mod tests {
     }
 
     struct FakeProc {
-        root: std::path::PathBuf,
+        root: tempfile::TempDir,
     }
 
     impl FakeProc {
-        fn new(name: &str) -> Self {
-            let unique = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos();
-            let root = std::env::temp_dir().join(format!(
-                "gaze-proc-test-{}-{}-{name}",
-                std::process::id(),
-                unique
-            ));
-            std::fs::create_dir_all(&root).unwrap();
-            Self { root }
+        fn new() -> Self {
+            Self {
+                root: tempfile::tempdir().unwrap(),
+            }
         }
 
         fn add(&self, pid: u32, ppid: u32, comm: &str, environ: &[u8]) {
-            let dir = self.root.join(pid.to_string());
+            let dir = self.root.path().join(pid.to_string());
             // Embed parens/spaces in comm to exercise the stat parser.
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(
@@ -833,19 +825,13 @@ mod tests {
         }
 
         fn root(&self) -> &std::path::Path {
-            &self.root
-        }
-    }
-
-    impl Drop for FakeProc {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.root);
+            self.root.path()
         }
     }
 
     #[test]
     fn read_ppid_parses_stat_with_parenthesised_comm() {
-        let proc = FakeProc::new("ppid");
+        let proc = FakeProc::new();
         proc.add(42, 7, "weird (name)", b"");
         assert_eq!(AuthDaemon::read_ppid_at(proc.root(), 42), Some(7));
         assert_eq!(AuthDaemon::read_ppid_at(proc.root(), 999), None);
@@ -853,7 +839,7 @@ mod tests {
 
     #[test]
     fn ssh_detected_via_ancestor_environ_marker() {
-        let proc = FakeProc::new("ancestor-env");
+        let proc = FakeProc::new();
         proc.add(1000, 900, "sshd", b"SSH_CONNECTION=1.2.3.4 5 6.7.8.9 22\0");
         proc.add(1001, 1000, "sudo", b"USER=alice\0");
         proc.add(1002, 1001, "unix_chkpwd", b"USER=alice\0");
@@ -863,7 +849,7 @@ mod tests {
 
     #[test]
     fn ssh_detected_via_ancestor_comm_when_environ_is_bare() {
-        let proc = FakeProc::new("ancestor-comm");
+        let proc = FakeProc::new();
         proc.add(2000, 1, "sshd-session", b"PATH=/usr/bin\0");
         proc.add(2001, 2000, "bash", b"PATH=/usr/bin\0");
         proc.add(2002, 2001, "sudo", b"PATH=/usr/bin\0");
@@ -873,7 +859,7 @@ mod tests {
 
     #[test]
     fn local_session_chain_is_not_flagged_as_ssh() {
-        let proc = FakeProc::new("local");
+        let proc = FakeProc::new();
         proc.add(3000, 1, "systemd", b"PATH=/usr/bin\0");
         proc.add(3001, 3000, "gdm-session-wor", b"PATH=/usr/bin\0");
         proc.add(3002, 3001, "sudo", b"USER=alice\0");
@@ -883,13 +869,13 @@ mod tests {
 
     #[test]
     fn unresolved_caller_pid_fails_closed_as_ssh() {
-        let proc = FakeProc::new("unresolved-pid");
+        let proc = FakeProc::new();
         assert!(AuthDaemon::caller_is_ssh_session_at(proc.root(), None));
     }
 
     #[test]
     fn resolved_local_caller_is_not_flagged_as_ssh() {
-        let proc = FakeProc::new("resolved-local");
+        let proc = FakeProc::new();
         proc.add(6000, 1, "systemd", b"PATH=/usr/bin\0");
         proc.add(6001, 6000, "sudo", b"USER=alice\0");
         assert!(!AuthDaemon::caller_is_ssh_session_at(
@@ -900,7 +886,7 @@ mod tests {
 
     #[test]
     fn detached_scrubbed_process_escapes_environ_ancestry_check() {
-        let proc = FakeProc::new("detached");
+        let proc = FakeProc::new();
         proc.add(1, 0, "systemd", b"PATH=/usr/bin\0");
         proc.add(5000, 1, "gaze", b"PATH=/usr/bin\0");
         assert!(!AuthDaemon::process_chain_is_ssh_at(proc.root(), 5000));
@@ -937,7 +923,7 @@ mod tests {
 
     #[test]
     fn process_chain_walk_terminates_on_self_referential_ppid() {
-        let proc = FakeProc::new("cycle");
+        let proc = FakeProc::new();
         proc.add(4000, 4000, "bash", b"USER=alice\0");
         assert!(!AuthDaemon::process_chain_is_ssh_at(proc.root(), 4000));
     }

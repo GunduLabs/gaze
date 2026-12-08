@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use std::ffi::{CStr, CString};
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 pub use zeroize::Zeroizing;
 
@@ -274,30 +274,17 @@ fn read_record(path: &Path, owner: u32) -> anyhow::Result<Option<Vec<u8>>> {
 }
 
 fn write_record(dir: &Path, account: &Account, blob: &[u8]) -> anyhow::Result<()> {
-    let mut random = [0; 8];
-    getrandom::fill(&mut random).map_err(|_| anyhow::anyhow!("random filename unavailable"))?;
-    let tmp = dir.join(format!(
-        ".{}-{}.tmp",
-        account.uid,
-        u64::from_le_bytes(random)
-    ));
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&tmp)?;
-    // Cleanup must only remove a temporary file this call successfully created.
-    let result = (|| {
-        file.write_all(blob)?;
-        file.sync_all()?;
-        std::fs::rename(&tmp, record_path(dir, account.uid))?;
-        File::open(dir)?.sync_all()?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(tmp);
-    }
-    result
+    let mut file = tempfile::Builder::new()
+        .prefix(&format!(".{}-", account.uid))
+        .suffix(".tmp")
+        .permissions(std::fs::Permissions::from_mode(0o600))
+        .tempfile_in(dir)?;
+    file.write_all(blob)?;
+    file.as_file().sync_all()?;
+    file.persist(record_path(dir, account.uid))
+        .map_err(|error| error.error)?;
+    File::open(dir)?.sync_all()?;
+    Ok(())
 }
 
 fn remove_record(dir: &Path, uid: u32) -> anyhow::Result<()> {
@@ -390,7 +377,7 @@ pub fn load_for(backend: Backend, username: &str) -> anyhow::Result<Option<Secre
 mod tests {
     use super::*;
     use std::cell::Cell;
-    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::os::unix::fs::symlink;
 
     const KEY: [u8; 32] = [7; 32];
     fn account() -> Account {
