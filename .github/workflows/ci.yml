@@ -75,7 +75,7 @@ jobs:
           build-deps: "false"
 
       - name: Install cargo-audit
-        uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17
+        uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
         with:
           tool: cargo-audit
 
@@ -168,7 +168,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "26.14.0"
+          node-version: "26.15.0"
 
       - name: Test supported GNOME Shell versions
         run: node scripts/test-gnome.mjs
@@ -187,7 +187,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "26.14.0"
+          node-version: "26.15.0"
 
       - name: Test KCM navigation
         run: node scripts/test-kcm.mjs
@@ -209,7 +209,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "26.14.0"
+          node-version: "26.15.0"
 
       - name: Test supported Cinnamon versions
         run: node scripts/test-cinnamon.mjs
@@ -353,7 +353,7 @@ jobs:
 
       - name: Install Rust toolchain
         if: ${{ matrix.format == 'rpm' && matrix.distro != 'opensuse' }}
-        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       - name: Install just
         if: ${{ matrix.format == 'rpm' && matrix.distro != 'opensuse' }}
