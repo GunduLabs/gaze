@@ -21,16 +21,27 @@ pub fn disk_encryption(path: &Path) -> DiskEncryption {
         for ancestor in path.ancestors() {
             match std::fs::metadata(ancestor) {
                 Ok(meta) => {
-                    metadata = Some(meta);
+                    metadata = Some((ancestor, meta));
                     break;
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
                 Err(_) => return DiskEncryption::Unknown,
             }
         }
-        let Some(meta) = metadata else {
+        let Some((ancestor, meta)) = metadata else {
             return DiskEncryption::Unknown;
         };
+        // btrfs gives every subvolume an anonymous device number (major 0) that has no
+        // /sys/dev/block entry; its member devices are listed under /sys/fs/btrfs instead.
+        if libc::major(meta.dev()) == 0 {
+            let (Ok(path), Ok(mountinfo)) = (
+                std::fs::canonicalize(ancestor),
+                std::fs::read_to_string("/proc/self/mountinfo"),
+            ) else {
+                return DiskEncryption::Unknown;
+            };
+            return btrfs_encryption(&path, &mountinfo, Path::new("/sys/fs/btrfs"));
+        }
         let device = Path::new("/sys/dev/block").join(format!(
             "{}:{}",
             libc::major(meta.dev()),
@@ -77,7 +88,63 @@ pub fn encryption_warning(status: DiskEncryption) -> Option<&'static str> {
     }
 }
 
+/// Encryption of the btrfs filesystem mounted at the deepest mount point above `path`:
+/// every member device under `sys_fs_btrfs/<fsid>/devices` must be encrypted. Anything other
+/// than btrfs, or a filesystem whose members cannot be found, stays unknown.
 #[cfg(any(target_os = "linux", test))]
+fn btrfs_encryption(path: &Path, mountinfo: &str, sys_fs_btrfs: &Path) -> DiskEncryption {
+    let Some((fstype, source)) = mountinfo
+        .lines()
+        .filter_map(|line| {
+            let (mount, filesystem) = line.split_once(" - ")?;
+            let mount_point = mount.split(' ').nth(4)?;
+            let mut filesystem = filesystem.split(' ');
+            let fstype = filesystem.next()?;
+            let source = filesystem.next()?;
+            path.starts_with(mount_point)
+                .then_some((mount_point.len(), fstype, source))
+        })
+        .max_by_key(|(depth, _, _)| *depth)
+        .map(|(_, fstype, source)| (fstype, source))
+    else {
+        return DiskEncryption::Unknown;
+    };
+    if fstype != "btrfs" {
+        return DiskEncryption::Unknown;
+    }
+    let Some(name) = std::fs::canonicalize(source)
+        .ok()
+        .and_then(|device| device.file_name().map(|name| name.to_owned()))
+    else {
+        return DiskEncryption::Unknown;
+    };
+    let Ok(filesystems) = std::fs::read_dir(sys_fs_btrfs) else {
+        return DiskEncryption::Unknown;
+    };
+    for filesystem in filesystems.flatten() {
+        let devices = filesystem.path().join("devices");
+        if !devices.join(&name).exists() {
+            continue;
+        }
+        let Ok(members) = std::fs::read_dir(&devices) else {
+            return DiskEncryption::Unknown;
+        };
+        let mut status = DiskEncryption::Encrypted;
+        for member in members {
+            let Ok(member) = member else {
+                return DiskEncryption::Unknown;
+            };
+            match device_encryption(&member.path(), &mut Default::default()) {
+                DiskEncryption::Unencrypted => return DiskEncryption::Unencrypted,
+                DiskEncryption::Unknown => status = DiskEncryption::Unknown,
+                DiskEncryption::Encrypted => {}
+            }
+        }
+        return status;
+    }
+    DiskEncryption::Unknown
+}
+
 fn device_encryption(
     path: &Path,
     visited: &mut std::collections::HashSet<std::path::PathBuf>,
@@ -194,6 +261,79 @@ mod tests {
                 DiskEncryption::Unencrypted
             );
         }
+    }
+
+    /// A btrfs filesystem on `members` (name, encrypted), mounted at `/` from the first member.
+    fn btrfs_tree(root: &Path, members: &[(&str, bool)]) -> (String, std::path::PathBuf) {
+        let dev = root.join("dev");
+        let block = root.join("sys/block");
+        let devices = root.join("sys/fs/btrfs/fsid/devices");
+        fs::create_dir_all(dev.join("mapper")).unwrap();
+        fs::create_dir_all(&devices).unwrap();
+        for (name, encrypted) in members {
+            fs::write(dev.join(name), "").unwrap();
+            let node = block.join(name);
+            fs::create_dir_all(node.join("slaves")).unwrap();
+            if *encrypted {
+                fs::create_dir(node.join("dm")).unwrap();
+                fs::write(node.join("dm/uuid"), "CRYPT-LUKS2-test").unwrap();
+            }
+            symlink(&node, devices.join(name)).unwrap();
+        }
+        symlink(dev.join(members[0].0), dev.join("mapper/luks-test")).unwrap();
+        let mountinfo = format!(
+            "22 1 0:39 /root / rw,relatime shared:1 - btrfs {} rw,ssd\n\
+             23 22 259:5 / /boot rw,relatime shared:2 - ext4 /dev/nvme0n1p5 rw\n",
+            dev.join("mapper/luks-test").display()
+        );
+        (mountinfo, root.join("sys/fs/btrfs"))
+    }
+
+    #[test]
+    fn btrfs_on_luks_is_encrypted() {
+        let root = tempfile::tempdir().unwrap();
+        let (mountinfo, btrfs) = btrfs_tree(root.path(), &[("dm-0", true)]);
+        assert_eq!(
+            btrfs_encryption(Path::new("/var/lib/gaze"), &mountinfo, &btrfs),
+            DiskEncryption::Encrypted
+        );
+    }
+
+    #[test]
+    fn every_btrfs_member_must_be_encrypted() {
+        let root = tempfile::tempdir().unwrap();
+        let (mountinfo, btrfs) = btrfs_tree(root.path(), &[("dm-0", true), ("nvme1n1", false)]);
+        assert_eq!(
+            btrfs_encryption(Path::new("/var/lib/gaze"), &mountinfo, &btrfs),
+            DiskEncryption::Unencrypted
+        );
+    }
+
+    #[test]
+    fn the_deepest_mount_decides_and_other_filesystems_stay_unknown() {
+        let root = tempfile::tempdir().unwrap();
+        let (mountinfo, btrfs) = btrfs_tree(root.path(), &[("dm-0", true)]);
+        assert_eq!(
+            btrfs_encryption(Path::new("/boot/efi"), &mountinfo, &btrfs),
+            DiskEncryption::Unknown
+        );
+        let overlay = "30 1 0:50 / /var/lib rw - overlay overlay rw\n";
+        assert_eq!(
+            btrfs_encryption(
+                Path::new("/var/lib/gaze"),
+                &format!("{mountinfo}{overlay}"),
+                &btrfs
+            ),
+            DiskEncryption::Unknown
+        );
+        assert_eq!(
+            btrfs_encryption(
+                Path::new("/var/lib/gaze"),
+                &mountinfo,
+                &root.path().join("none")
+            ),
+            DiskEncryption::Unknown
+        );
     }
 
     #[test]
