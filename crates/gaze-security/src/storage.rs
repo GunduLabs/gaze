@@ -74,8 +74,8 @@ pub fn disk_encryption_for_paths(paths: &[&Path]) -> DiskEncryption {
     )
 }
 
-/// Unknown must produce a warning too: network, overlay, btrfs multi-device, and
-/// inaccessible sysfs cannot safely be called either encrypted or unencrypted.
+/// Unknown must produce a warning too: network, overlay, and inaccessible sysfs
+/// cannot safely be called either encrypted or unencrypted.
 pub fn encryption_warning(status: DiskEncryption) -> Option<&'static str> {
     match status {
         DiskEncryption::Encrypted => None,
@@ -145,6 +145,7 @@ fn btrfs_encryption(path: &Path, mountinfo: &str, sys_fs_btrfs: &Path) -> DiskEn
     DiskEncryption::Unknown
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn device_encryption(
     path: &Path,
     visited: &mut std::collections::HashSet<std::path::PathBuf>,
