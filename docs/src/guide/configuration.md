@@ -574,6 +574,7 @@ Gaze skips face authentication in sessions where the camera is unlikely or unsaf
 ```toml
 [auth]
 abort_if_ssh = true
+ssh_trusted_hosts = []
 abort_if_lid_closed = true
 abort_before_first_resume = false
 require_confirmation_lock_screen = false
@@ -585,7 +586,16 @@ start_delay_ms = 0
 start_delay_scope = "screen_lock"
 ```
 
-`abort_if_ssh` asks logind whether the D-Bus caller's session is remote, falling back to the caller process environment and ancestry where logind is unreachable. For elevation prompts (`sudo`, `su`, `doas`, `run0`, polkit and `pkexec`) it also refuses face authentication while the user has any open remote login session. A command started over SSH can reach those prompts through a process outside the SSH session, such as a tmux server started at the desk, `systemd-run --user`, or polkit's socket-activated agent helper, and the camera would see whoever sits at the desk. Lock screens and login greeters are not affected. While you are signed in over SSH, `sudo` at the desk asks for your password. `abort_if_lid_closed` reads ACPI lid state when available and is ignored on systems without a lid sensor. When logind is configured to suspend on lid close, a closed lid holds the attempt for up to 3 seconds instead of refusing it outright: if the suspend starts, face authentication resumes after wake rather than failing in the locker that came up on lid close. See [Suspend during an attempt](/guide/how-it-works#suspend-during-an-attempt).
+`abort_if_ssh` asks logind whether the D-Bus caller's session is remote, falling back to the caller process environment and ancestry where logind is unreachable. For elevation prompts (`sudo`, `su`, `doas`, `run0`, polkit and `pkexec`) it also refuses face authentication while the user has any open remote login session. A command started over SSH can reach those prompts through a process outside the SSH session, such as a tmux server started at the desk, `systemd-run --user`, or polkit's socket-activated agent helper, and the camera would see whoever sits at the desk. Lock screens and login greeters are not affected. While you are signed in over SSH, `sudo` at the desk asks for your password.
+
+Some remote sessions are not you: a monitoring or backup script on another machine of yours that keeps an SSH connection open (an OpenSSH `ControlPersist` master never closes while it is reused), or an editor's remote extension. Such a session switches face authentication for elevation off for as long as it stays open. `ssh_trusted_hosts` lists hosts you trust: remote sessions from them do not count for this check. Hosts are matched against logind's `RemoteHost`, usually the client's IP address: `loginctl show-session <id> -p RemoteHost` shows it, and the refusal in `journalctl -u gazed` names the host that caused it. `"*"` trusts every host, which checks only the session the prompt runs in. Only list hosts you trust as much as the desk itself: a login from a listed host can reach an elevation prompt at the desk the same way as above. The list never lets a prompt that runs inside an SSH session through, and it is not shown in the desktop settings.
+
+```toml
+[auth]
+ssh_trusted_hosts = ["192.168.1.20"]
+```
+
+`abort_if_lid_closed` reads ACPI lid state when available and is ignored on systems without a lid sensor. When logind is configured to suspend on lid close, a closed lid holds the attempt for up to 3 seconds instead of refusing it outright: if the suspend starts, face authentication resumes after wake rather than failing in the locker that came up on lid close. See [Suspend during an attempt](/guide/how-it-works#suspend-during-an-attempt).
 
 Aborting face authentication when you type a password is not a key in this file. It is a property of the PAM stack: [simultaneous mode](/guide/pam#what-gaze-installs) (`pam_gaze.so simultaneous`) stands Gaze down as soon as you submit a password, and [retry mode](/guide/pam#retry-after-a-rejected-password) (`pam_gaze.so retry`) gives face authentication one more attempt if that password turns out to be wrong.
 

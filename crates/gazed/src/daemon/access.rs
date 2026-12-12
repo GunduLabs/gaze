@@ -192,9 +192,14 @@ impl AuthDaemon {
         heuristic_is_ssh || session_remote.unwrap_or(false) || user_remote.unwrap_or(false)
     }
 
-    pub(super) async fn user_has_remote_session(uid: u32) -> Option<bool> {
+    /// `Some(Some(host))` when `uid` has a live remote session from a host `auth` does not trust,
+    /// `Some(None)` when it has none, and `None` when logind could not be asked.
+    pub(super) async fn user_remote_session_host(
+        uid: u32,
+        auth: &gaze_core::config::AuthConfig,
+    ) -> Option<Option<String>> {
         let conn = system_bus().await.ok()?;
-        gaze_core::dbus::uid_has_live_remote_session_on(&conn, uid)
+        gaze_core::dbus::uid_remote_session_host_on(&conn, uid, |host| auth.trusts_ssh_host(host))
             .await
             .ok()
     }
@@ -273,16 +278,20 @@ impl AuthDaemon {
                 Some(pid) if !heuristic_is_ssh => Self::caller_session_is_remote(pid).await,
                 _ => None,
             };
-            let user_remote = match elevating_uid {
+            let remote_host = match elevating_uid {
                 Some(uid) if !heuristic_is_ssh && session_remote != Some(true) => {
-                    Self::user_has_remote_session(uid).await
+                    Self::user_remote_session_host(uid, auth).await
                 }
                 _ => None,
             };
+            let user_remote = remote_host.as_ref().map(Option::is_some);
             if Self::ssh_session_verdict(heuristic_is_ssh, session_remote, user_remote) {
+                let remote_host = remote_host.flatten();
                 warn!(
                     caller_pid,
-                    user_remote, "SSH session detected, aborting face auth"
+                    user_remote,
+                    remote_host = remote_host.as_deref(),
+                    "SSH session detected, aborting face auth"
                 );
                 return Err(fdo::Error::Failed("SSH session detected".into()));
             }
