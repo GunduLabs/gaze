@@ -393,6 +393,7 @@ impl AuthDaemon {
                     requested.duress = current.duress.clone();
                     requested.auth.require_attention = current.auth.require_attention;
                     requested.auth.prewarm_ir_on_resume = current.auth.prewarm_ir_on_resume;
+                    requested.auth.ssh_trusted_hosts = current.auth.ssh_trusted_hosts.clone();
                     requested.liveness.ir_model = current.liveness.ir_model;
                     requested.liveness.ir_threshold = current.liveness.ir_threshold;
                     requested.cameras.inherit_nonphysical_rgb(&current.cameras);

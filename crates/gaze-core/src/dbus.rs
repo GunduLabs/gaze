@@ -116,6 +116,7 @@ impl From<DbusAuthConfig> for AuthConfig {
     fn from(auth: DbusAuthConfig) -> Self {
         Self {
             abort_if_ssh: auth.abort_if_ssh,
+            ssh_trusted_hosts: Vec::new(),
             abort_if_lid_closed: auth.abort_if_lid_closed,
             abort_before_first_resume: auth.abort_before_first_resume,
             require_confirmation_lock_screen: auth.require_confirmation_lock_screen,
@@ -968,10 +969,13 @@ pub async fn session_paths_on(connection: &zbus::Connection) -> anyhow::Result<V
         .collect())
 }
 
-pub async fn uid_has_live_remote_session_on(
+/// The `RemoteHost` of the first live remote session of `uid` from a host `trusted` does not
+/// accept, or `None` when there is no such session. An empty host means logind has none.
+pub async fn uid_remote_session_host_on(
     connection: &zbus::Connection,
     uid: u32,
-) -> anyhow::Result<bool> {
+    trusted: impl Fn(&str) -> bool,
+) -> anyhow::Result<Option<String>> {
     let proxy = zbus::Proxy::new(
         connection,
         "org.freedesktop.login1",
@@ -992,11 +996,15 @@ pub async fn uid_has_live_remote_session_on(
             "org.freedesktop.login1.Session",
         )
         .await?;
-        if session.get_property::<bool>("Remote").await? {
-            return Ok(true);
+        if !session.get_property::<bool>("Remote").await? {
+            continue;
+        }
+        let host: String = session.get_property("RemoteHost").await?;
+        if !trusted(&host) {
+            return Ok(Some(host));
         }
     }
-    Ok(false)
+    Ok(None)
 }
 
 /// Treats an unreadable session as live, so a failed lookup keeps the seat looking occupied.
@@ -1549,6 +1557,7 @@ mod tests {
         config.liveness.ir_threshold = 0.6;
         config.auth.require_attention = true;
         config.auth.prewarm_ir_on_resume = true;
+        config.auth.ssh_trusted_hosts = vec!["192.0.2.10".to_string()];
         config.cameras.auto_rotate = false;
         config.cameras.allow_nonphysical_rgb = true;
         config.cameras.ir_source_marker = Some("/run/ir-bridge".to_string());
@@ -1576,6 +1585,7 @@ mod tests {
         assert_eq!(decoded.liveness.ir_threshold, 0.6);
         assert!(decoded.auth.require_attention);
         assert!(decoded.auth.prewarm_ir_on_resume);
+        assert_eq!(decoded.auth.ssh_trusted_hosts, ["192.0.2.10"]);
         assert!(!decoded.cameras.auto_rotate);
         assert!(decoded.cameras.allow_nonphysical_rgb);
         assert_eq!(
