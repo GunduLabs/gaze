@@ -797,6 +797,9 @@ fn default_start_delay_scope() -> String {
 #[derive(Serialize, Clone, Debug)]
 pub struct AuthConfig {
     pub abort_if_ssh: bool,
+    /// Remote hosts (logind `RemoteHost`) whose sessions do not count as "you have a remote
+    /// session open" for elevation prompts. `"*"` matches every remote session.
+    pub ssh_trusted_hosts: Vec<String>,
     pub abort_if_lid_closed: bool,
     pub abort_before_first_resume: bool,
     pub require_confirmation_lock_screen: bool,
@@ -812,6 +815,8 @@ pub struct AuthConfig {
 struct AuthConfigFile {
     #[serde(default = "default_true")]
     abort_if_ssh: bool,
+    #[serde(default)]
+    ssh_trusted_hosts: Vec<String>,
     #[serde(default = "default_true")]
     abort_if_lid_closed: bool,
     #[serde(default = "default_false")]
@@ -844,6 +849,7 @@ impl<'de> Deserialize<'de> for AuthConfig {
 
         Ok(Self {
             abort_if_ssh: file.abort_if_ssh,
+            ssh_trusted_hosts: file.ssh_trusted_hosts,
             abort_if_lid_closed: file.abort_if_lid_closed,
             abort_before_first_resume: file.abort_before_first_resume,
             require_confirmation_lock_screen: file
@@ -878,6 +884,14 @@ fn default_start_delay_ms() -> u64 {
 impl AuthConfig {
     pub fn prewarms_ir_on_resume(&self) -> bool {
         self.prewarm_ir_on_resume && self.resume_grace_ms == 0
+    }
+
+    /// Whether a remote session from `host` (logind's `RemoteHost`) is left out of the
+    /// open-remote-session check for elevation prompts.
+    pub fn trusts_ssh_host(&self, host: &str) -> bool {
+        self.ssh_trusted_hosts
+            .iter()
+            .any(|entry| entry == "*" || entry == host)
     }
 
     pub fn requires_confirmation(&self, surface: AuthSurface) -> bool {
@@ -1002,6 +1016,7 @@ impl Default for AuthConfig {
     fn default() -> Self {
         Self {
             abort_if_ssh: true,
+            ssh_trusted_hosts: Vec::new(),
             abort_if_lid_closed: true,
             abort_before_first_resume: false,
             require_confirmation_lock_screen: false,
@@ -2251,6 +2266,18 @@ mod tests {
     }
 
     #[test]
+    fn ssh_trusted_hosts_match_exactly_or_by_wildcard() {
+        let auth: AuthConfig = toml_edit::de::from_str("").unwrap();
+        assert!(!auth.trusts_ssh_host("192.0.2.10"));
+        let auth: AuthConfig =
+            toml_edit::de::from_str("ssh_trusted_hosts = [\"192.0.2.10\"]\n").unwrap();
+        assert!(auth.trusts_ssh_host("192.0.2.10"));
+        assert!(!auth.trusts_ssh_host("192.0.2.100"));
+        let auth: AuthConfig = toml_edit::de::from_str("ssh_trusted_hosts = [\"*\"]\n").unwrap();
+        assert!(auth.trusts_ssh_host("198.51.100.7"));
+    }
+
+    #[test]
     fn a_legacy_false_still_turns_elevation_confirmation_off() {
         let auth: AuthConfig = toml_edit::de::from_str("require_confirmation = false\n").unwrap();
         assert!(!auth.require_confirmation_lock_screen);
@@ -2477,6 +2504,7 @@ mod tests {
             },
             auth: AuthConfig {
                 abort_if_ssh: true,
+                ssh_trusted_hosts: vec!["192.0.2.10".to_string()],
                 abort_if_lid_closed: false,
                 abort_before_first_resume: true,
                 require_confirmation_lock_screen: true,
@@ -2534,6 +2562,7 @@ mod tests {
         assert!(!loaded.cameras.auto_rotate);
         assert_eq!(loaded.cameras.fallback, config.cameras.fallback);
         assert!(loaded.auth.abort_if_ssh);
+        assert_eq!(loaded.auth.ssh_trusted_hosts, ["192.0.2.10"]);
         assert!(!loaded.auth.abort_if_lid_closed);
         assert!(loaded.auth.abort_before_first_resume);
         assert!(loaded.auth.require_confirmation_lock_screen);
