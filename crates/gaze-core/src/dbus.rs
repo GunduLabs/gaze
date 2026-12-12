@@ -989,17 +989,25 @@ pub async fn uid_remote_session_host_on(
         if session_uid != uid || session_is_closing(connection, &path).await {
             continue;
         }
-        let session = zbus::Proxy::new(
+        let host = match zbus::Proxy::new(
             connection,
             "org.freedesktop.login1",
             path,
             "org.freedesktop.login1.Session",
         )
-        .await?;
-        if !session.get_property::<bool>("Remote").await? {
-            continue;
-        }
-        let host: String = session.get_property("RemoteHost").await?;
+        .await
+        {
+            Ok(session) => {
+                if !session.get_property::<bool>("Remote").await.unwrap_or(true) {
+                    continue;
+                }
+                session
+                    .get_property::<String>("RemoteHost")
+                    .await
+                    .unwrap_or_default()
+            }
+            Err(_) => String::new(),
+        };
         if !trusted(&host) {
             return Ok(Some(host));
         }
