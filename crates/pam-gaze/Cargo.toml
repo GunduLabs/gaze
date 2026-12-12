@@ -30,4 +30,4 @@ futures.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
-tokio = { version = "=1.54.1", features = ["full", "test-util"] }
+tokio = { version = "=1.54.2", features = ["full", "test-util"] }
