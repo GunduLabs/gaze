@@ -290,7 +290,10 @@ impl AuthDaemon {
                 warn!(
                     caller_pid,
                     user_remote,
-                    remote_host = remote_host.as_deref(),
+                    remote_host = remote_host.as_deref().map(|host| match host {
+                        "" => "unreadable session",
+                        host => host,
+                    }),
                     "SSH session detected, aborting face auth"
                 );
                 return Err(fdo::Error::Failed("SSH session detected".into()));
