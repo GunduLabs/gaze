@@ -738,7 +738,7 @@ impl AuthDaemon {
                         biased;
                         _ = &mut rx => {
                             info!("VerifyStart: cancelled during start delay");
-                            let _ = Self::verify_status(&ctxt, VerifyResult::VerifyNoMatch, Vec::new(), CaptureStatus::NoFace, CaptureStatus::NoFace).await;
+                            let _ = Self::verify_status(&ctxt, VerifyResult::VerifyNoMatch, Vec::new(), CaptureStatus::Unused, CaptureStatus::Unused).await;
                             return;
                         }
                         changed = sleeping.changed() => {
