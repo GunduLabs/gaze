@@ -184,9 +184,11 @@ pub(super) fn collect_camera_entries(want_color: Option<bool>) -> anyhow::Result
 }
 
 pub(super) fn v4l2_node_of(props: &gstreamer::StructureRef) -> Option<String> {
-    string_property(props, "api.v4l2.path").or_else(|| {
-        string_property(props, "device.path").filter(|path| path.starts_with("/dev/video"))
-    })
+    string_property(props, "api.v4l2.path")
+        .filter(|path| path.starts_with("/dev/video"))
+        .or_else(|| {
+            string_property(props, "device.path").filter(|path| path.starts_with("/dev/video"))
+        })
 }
 
 pub(super) fn wait_for_device_updates(monitor: &gstreamer::DeviceMonitor) {
