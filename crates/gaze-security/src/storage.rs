@@ -97,11 +97,11 @@ fn btrfs_encryption(path: &Path, mountinfo: &str, sys_fs_btrfs: &Path) -> DiskEn
         .lines()
         .filter_map(|line| {
             let (mount, filesystem) = line.split_once(" - ")?;
-            let mount_point = mount.split(' ').nth(4)?;
+            let mount_point = unescape_mountinfo(mount.split(' ').nth(4)?);
             let mut filesystem = filesystem.split(' ');
             let fstype = filesystem.next()?;
-            let source = filesystem.next()?;
-            path.starts_with(mount_point)
+            let source = unescape_mountinfo(filesystem.next()?);
+            path.starts_with(&mount_point)
                 .then_some((mount_point.len(), fstype, source))
         })
         .max_by_key(|(depth, _, _)| *depth)
@@ -143,6 +143,30 @@ fn btrfs_encryption(path: &Path, mountinfo: &str, sys_fs_btrfs: &Path) -> DiskEn
         return status;
     }
     DiskEncryption::Unknown
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn unescape_mountinfo(field: &str) -> String {
+    let bytes = field.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let escaped = bytes
+            .get(i + 1..i + 4)
+            .filter(|digits| bytes[i] == b'\\' && digits.iter().all(|d| (b'0'..=b'7').contains(d)))
+            .and_then(|digits| u8::from_str_radix(std::str::from_utf8(digits).ok()?, 8).ok());
+        match escaped {
+            Some(byte) => {
+                out.push(byte);
+                i += 4;
+            }
+            None => {
+                out.push(bytes[i]);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 #[cfg(any(target_os = "linux", test))]
@@ -335,6 +359,23 @@ mod tests {
             ),
             DiskEncryption::Unknown
         );
+    }
+
+    #[test]
+    fn escaped_mount_points_still_decide() {
+        let root = tempfile::tempdir().unwrap();
+        let (mountinfo, btrfs) = btrfs_tree(root.path(), &[("dm-0", true)]);
+        let spaced = "31 1 0:51 / /mnt/my\\040disk rw - overlay overlay rw\n";
+        assert_eq!(
+            btrfs_encryption(
+                Path::new("/mnt/my disk/gaze"),
+                &format!("{mountinfo}{spaced}"),
+                &btrfs
+            ),
+            DiskEncryption::Unknown
+        );
+        assert_eq!(unescape_mountinfo("/a\\011b\\134c\\0"), "/a\tb\\c\\0");
+        assert_eq!(unescape_mountinfo("/a\\777"), "/a\\777");
     }
 
     #[test]
