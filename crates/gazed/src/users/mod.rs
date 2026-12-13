@@ -227,19 +227,6 @@ impl UserDatabase {
         Self::validate_component("template id", template_id)
     }
 
-    fn ensure_private_dir(path: &Path) -> std::io::Result<()> {
-        fs::create_dir_all(path)?;
-        let meta = fs::symlink_metadata(path)?;
-        if meta.file_type().is_symlink() || !meta.is_dir() {
-            return Err(std::io::Error::other(format!(
-                "{} is not a private directory",
-                path.display()
-            )));
-        }
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
-        Ok(())
-    }
-
     fn remove_private_dir_all(path: &Path) -> std::io::Result<()> {
         let meta = fs::symlink_metadata(path)?;
         if meta.file_type().is_symlink() || !meta.is_dir() {
@@ -275,7 +262,7 @@ impl UserDatabase {
         let parent = base_dir
             .parent()
             .ok_or_else(|| anyhow::anyhow!("store has no parent"))?;
-        Self::ensure_private_dir(parent)?;
+        crate::models::ensure_private_dir(parent)?;
         let file = OpenOptions::new()
             .read(true)
             .write(true)
@@ -388,6 +375,7 @@ impl UserDatabase {
         self.cipher.is_some()
     }
 
+    #[cfg(test)]
     pub fn set_cipher(&mut self, cipher: Option<EmbeddingCipher>) {
         self.cipher = cipher;
     }
@@ -454,7 +442,7 @@ impl UserDatabase {
 
     fn init_dirs(&self) -> std::io::Result<()> {
         self.ensure_available()?;
-        Self::ensure_private_dir(&self.base_dir)?;
+        crate::models::ensure_private_dir(&self.base_dir)?;
         sync_dir(&self.base_dir)?;
         if let Some(parent) = self.base_dir.parent() {
             sync_dir(parent)?;
@@ -746,8 +734,8 @@ impl UserDatabase {
         self.init_dirs()?;
         let user_dir = self.user_dir(username);
         let face_dir = self.face_dir(username, face_name);
-        Self::ensure_private_dir(&user_dir)?;
-        Self::ensure_private_dir(&face_dir)?;
+        crate::models::ensure_private_dir(&user_dir)?;
+        crate::models::ensure_private_dir(&face_dir)?;
         sync_dir(&self.base_dir)?;
         sync_dir(&user_dir)?;
         let template_dir = face_dir.join(template_id);
@@ -1102,6 +1090,7 @@ impl UserDatabase {
             .is_some_and(|faces| faces.values().any(|embeds| !embeds.is_empty())))
     }
 
+    #[cfg(test)]
     pub fn get_user_embeddings(&self, username: &str) -> Option<Vec<&Array1<f32>>> {
         if self.ensure_available().is_err() || Self::validate_username(username).is_err() {
             return None;
@@ -1114,6 +1103,7 @@ impl UserDatabase {
         })
     }
 
+    #[cfg(test)]
     pub fn set_max_templates(&mut self, max: usize) {
         self.max_templates = max;
     }

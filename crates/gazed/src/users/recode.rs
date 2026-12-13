@@ -273,6 +273,7 @@ impl UserDatabase {
         }
     }
 
+    #[cfg(test)]
     pub fn migrate_plaintext_to_encrypted(&self) -> anyhow::Result<usize> {
         let Some(cipher) = self.cipher.as_ref() else {
             return Ok(0);
@@ -280,6 +281,7 @@ impl UserDatabase {
         self.encrypt_all_with(cipher)
     }
 
+    #[cfg(test)]
     pub fn encrypt_all_with(&self, cipher: &EmbeddingCipher) -> anyhow::Result<usize> {
         self.encrypt_all_with_legacy(cipher, false)
     }

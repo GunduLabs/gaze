@@ -137,7 +137,7 @@ fn current_pipewire_uid() -> Option<u32> {
 /// so a device held elsewhere fails during negotiation rather than at open.
 fn device_is_busy(detail: &str) -> bool {
     let detail = detail.to_ascii_lowercase();
-    detail.contains("busy") || detail.contains("ebusy") || detail.contains("already in use")
+    detail.contains("busy") || detail.contains("already in use")
 }
 
 fn retry_while_busy<T>(
@@ -161,7 +161,8 @@ fn retry_while<T>(
                 warn!(
                     attempt,
                     ?delay,
-                    "Privileged capture found {node} busy; retrying"
+                    error = %format!("{err:#}"),
+                    "Privileged capture of {node} failed; retrying"
                 );
                 std::thread::sleep(delay);
                 attempt += 1;

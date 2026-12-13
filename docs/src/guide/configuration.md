@@ -200,7 +200,7 @@ for example because a video call already holds it. In that case Gaze logs the
 camera error and keeps going with IR instead of falling back to your password.
 `and` still fails, since it always needs both spectra.
 
-RGB that finds no face at all for a second counts as too dark too. Some cameras,
+RGB that finds no face at all for half a second counts as too dark too. Some cameras,
 such as libcamera sources on Intel IPU6 laptops, raise their gain in a dark room
 until the noise is brighter than `dark_luma_threshold`, so the frame never
 measures as dark. If RGB sees a face that does not match, IR alone is still not
@@ -905,7 +905,7 @@ Someone can hold your laptop up to your face, but they cannot make you type a pa
 
 How it works:
 
-- After your face matches, Gaze runs a small local open/closed eye classifier ([Intel Open Model Zoo `open-closed-eye-0001`](https://github.com/openvinotoolkit/open_model_zoo/tree/master/models/public/open-closed-eye-0001), about 46 KB, Apache-2.0) on each eye. It downloads into `/var/cache/gaze` the first time duress is enabled.
+- After your face matches, Gaze runs a small local open/closed eye classifier ([Intel Open Model Zoo `open-closed-eye-0001`](https://github.com/openvinotoolkit/open_model_zoo/tree/master/models/public/open-closed-eye-0001), about 46 KB, Apache-2.0) on each eye. It downloads into `/var/cache/gaze` the first time duress is enabled. If it cannot load, face authentication fails closed and falls through to the password.
 - A matched frame where either eye is closed never unlocks. That alone means a blink cannot let a coerced unlock through.
 - If an eye stays closed for `hold_ms`, Gaze rejects the attempt and locks face authentication for that user. While locked, face unlock reports itself as unavailable and falls straight through to the password prompt without touching the camera.
 - The lock is stored in `/var/lib/gaze/duress`, so a reboot or daemon restart does not clear it.

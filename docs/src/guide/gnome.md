@@ -65,11 +65,12 @@ gnome-extensions prefs gaze@gundulabs.com
 
 Or open the **Extensions** app (Extension Manager works too), find **Gaze**, and open its settings from the row.
 
-The window has a single **Behavior** page with two groups:
+The window has a single **Behavior** page with three groups:
 
 | Group | Contains |
 |---|---|
 | **Face authentication** | `Enable face authentication (lock screen)`, `Face retry mode`, `Maximum face tries`. Applies to this session's lock screen only. |
+| **Enrollment** | `Enrolled faces`, which says whether this account has a face enrolled, and an `Open Gaze` button that opens the Gaze app. |
 | **GDM login screen** | `Enable face authentication at GDM login`. Applies to the login screen and asks for admin authorization. |
 
 ## Retry behavior
@@ -105,7 +106,7 @@ To set these for the GDM login screen, write them into the same
 
 ## Enroll a face
 
-Enrollment does not live in the extension preferences. Use the Gaze settings app or the CLI:
+The extension preferences only show whether a face is enrolled. Enroll in the Gaze settings app or with the CLI:
 
 ```bash
 gaze-gui             # Faces list, press + to enroll
@@ -149,8 +150,11 @@ maintain your own `gdm-face` file, use this auth order, and keep the session lin
 
 ```pam
 auth    required   pam_env.so
-auth    [success=1 default=ignore] pam_gaze.so
+auth    requisite  pam_faillock.so preauth
+auth    [success=2 auth_err=ignore default=1] pam_gaze.so
+auth    [default=die] pam_faillock.so authfail
 auth    requisite  pam_deny.so
+auth    required   pam_faillock.so authsucc
 auth    required   pam_permit.so
 -auth   optional   pam_gnome_keyring.so use_authtok
 -auth   optional   pam_oo7.so
@@ -159,7 +163,7 @@ auth    required   pam_permit.so
 -session optional  pam_oo7.so auto_start
 ```
 
-The auth hook saves the token; the `session` hook starts and unlocks the keyring.
+The `pam_faillock.so` lines keep lockout counting for face attempts, as in the packaged `gdm-face`. The auth hook saves the token; the `session` hook starts and unlocks the keyring.
 Fedora 45 and later replace GNOME Keyring with oo7, so the stack carries both
 modules. The leading `-` skips whichever one is not installed. This only works with `pam_gaze.so` in its default sequential mode; the
 `simultaneous` option does not supply the token.

@@ -454,7 +454,7 @@ pub(super) fn report_keyring_record(report: &mut Report, username: &str, state: 
         None => report.warning(
             "Keyring",
             format!(
-                "the {GDM_FACE_PAM_SERVICE} stack passes the token, but whether {username} has \
+                "the login PAM stack passes the token, but whether {username} has \
                  an enrolled credential could not be checked without root"
             ),
             "Run `sudo gaze doctor` to check the credential record.",

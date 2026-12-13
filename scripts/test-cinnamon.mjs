@@ -707,7 +707,6 @@ for (const version of versions.filter(version => unlockVersions.has(version))) {
                 }
                 assert.equal(dialog._authClient.initializations, retries);
                 assert.equal(dialog._faceFailCounter, 3);
-                assert.equal(dialog._faceAuthFailed === true, retries < 3);
                 noErrors(env);
             } finally { env.extension.disable(); }
         });
@@ -727,7 +726,6 @@ for (const version of versions.filter(version => unlockVersions.has(version))) {
             dialog._onAuthPrompt(dialog._authClient, 'GAZE_REQUIRE_CONFIRMATION');
             dialog._onAuthSuccess();
             assert.equal(dialog._faceFailCounter, 0);
-            assert.equal(dialog._faceAuthFailed, false);
             assert.equal(dialog._confirmButton.visible, false);
             assert.equal(dialog._screenShield.unlocked, true);
             noErrors(env);

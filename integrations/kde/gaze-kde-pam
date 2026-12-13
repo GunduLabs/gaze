@@ -488,6 +488,10 @@ report_vendor_drift() {
 }
 
 unwire_lock_slot() {
+	unwire_slot "$1" 'face unlock from the KDE lock screen'
+}
+
+unwire_slot() {
 	unwire_where=$(real_file "$1")
 	unwire_untouched=1
 	untouched_since_install "$1" || unwire_untouched=0
@@ -513,7 +517,7 @@ unwire_lock_slot() {
 	fi
 	if [ "$unwire_removed" -eq 0 ]; then
 		rm -f "$(installed_sum_flag "$1")"
-		printf 'Removed Gaze face unlock from the KDE lock screen (%s).\n' "$unwire_where"
+		printf 'Removed Gaze %s (%s).\n' "$2" "$unwire_where"
 		return 0
 	fi
 	return "$NOTHING_TO_REMOVE"
@@ -569,7 +573,7 @@ enable_lock() {
 
 	# An upgrade must not silently drop a login opt-in made earlier.
 	if [ -f "$(login_flag)" ]; then
-		enable_login
+		enable_login || true
 	fi
 }
 
@@ -618,11 +622,10 @@ enable_login_face() {
 		return 0
 	fi
 	# Ahead of pam_fprintd for the same reason as the lock screen slot.
-	if insert_block "$LOGIN_FACE_PAM_FILE"; then
-		record_installed "$LOGIN_FACE_PAM_FILE"
-		printf 'Enabled hands-free Gaze at the KDE login greeter (%s).\n' \
-			"$(real_file "$LOGIN_FACE_PAM_FILE")"
-	fi
+	insert_block "$LOGIN_FACE_PAM_FILE" || return 1
+	record_installed "$LOGIN_FACE_PAM_FILE"
+	printf 'Enabled hands-free Gaze at the KDE login greeter (%s).\n' \
+		"$(real_file "$LOGIN_FACE_PAM_FILE")"
 }
 
 enable_login() {
@@ -637,24 +640,36 @@ enable_login() {
 	mkdir -p "$STATE_DIR" 2>/dev/null || true
 	: >"$(login_flag)" 2>/dev/null || true
 
-	enable_login_face
+	login_failed=0
+	enable_login_face || login_failed=1
 
-	login_targets | while read -r service; do
-		ensure_local_copy "$service" || continue
-		effective=$(effective_file "$service")
-		if grep -qF "$BEGIN_MARKER" "$effective"; then
-			remove_block "$service" || exit 1
-		fi
-		if has_gaze "$effective"; then
-			printf 'Gaze is already referenced by %s.\n' "$effective"
-			continue
-		fi
-		where=$(real_file "$service")
-		if insert_block "$service"; then
-			record_installed "$service"
-			printf 'Enabled Gaze at the KDE login greeter (%s).\n' "$where"
-		fi
-	done
+	login_targets | {
+		targets_failed=0
+		while read -r service; do
+			ensure_local_copy "$service" || continue
+			effective=$(effective_file "$service")
+			if grep -qF "$BEGIN_MARKER" "$effective"; then
+				remove_block "$service" || exit 1
+			fi
+			if has_gaze "$effective"; then
+				printf 'Gaze is already referenced by %s.\n' "$effective"
+				continue
+			fi
+			where=$(real_file "$service")
+			if insert_block "$service"; then
+				record_installed "$service"
+				printf 'Enabled Gaze at the KDE login greeter (%s).\n' "$where"
+			else
+				targets_failed=1
+			fi
+		done
+		exit "$targets_failed"
+	} || login_failed=1
+
+	if [ "$login_failed" -eq 1 ]; then
+		printf 'Gaze could not be added to every KDE login stack; see the messages above.\n' >&2
+		return 1
+	fi
 
 	if slot_exists "$LOGIN_FACE_PAM_FILE"; then
 		cat <<'EOF'
@@ -687,28 +702,7 @@ disable_login() {
 
 	for service in $LOGIN_PAM_FILES $LOGIN_FACE_PAM_FILE; do
 		[ -f "$service" ] || continue
-		where=$(real_file "$service")
-		untouched=1
-		untouched_since_install "$service" || untouched=0
-
-		removed=0
-		remove_block "$service" || removed=$?
-		[ "$removed" -eq 1 ] && continue
-
-		if [ -f "$(created_flag "$service")" ]; then
-			if [ "$untouched" -eq 1 ]; then
-				rm -f "$where" "$(created_flag "$service")" \
-					"$(installed_sum_flag "$service")" "$(vendor_sum_flag "$service")"
-				printf 'Removed %s.\n' "$where"
-			else
-				rm -f "$(created_flag "$service")" \
-					"$(installed_sum_flag "$service")" "$(vendor_sum_flag "$service")"
-				printf 'Kept %s: it has been changed since Gaze wrote it.\n' "$where"
-			fi
-		elif [ "$removed" -eq 0 ]; then
-			rm -f "$(installed_sum_flag "$service")"
-			printf 'Removed Gaze from the KDE login greeter (%s).\n' "$where"
-		fi
+		unwire_slot "$service" 'from the KDE login greeter' || true
 	done
 }
 

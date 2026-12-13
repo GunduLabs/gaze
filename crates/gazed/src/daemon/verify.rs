@@ -294,48 +294,45 @@ pub(super) fn process_frame_sync(
     }
 }
 
+type UnpaddedFrame<'a> = (
+    image::ImageBuffer<image::Rgb<u8>, &'a [u8]>,
+    [u32; 4],
+    [f32; 4],
+);
+
 // Strip the square padding first, since its black bars read as a replay bezel
 // to the anti-spoof model.
-pub(super) fn crop_liveness_face(data: &FaceData) -> anyhow::Result<image::RgbImage> {
+fn unpadded_liveness_frame<'a>(
+    data: &'a FaceData,
+    spectrum: &str,
+) -> anyhow::Result<UnpaddedFrame<'a>> {
     let mat_rgb = data
         .liveness_frame
         .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("liveness frame was not retained"))?;
+        .ok_or_else(|| anyhow::anyhow!("{spectrum}liveness frame was not retained"))?;
     let rgb = mat_to_rgb(mat_rgb)?;
     let (frame_w, frame_h) = data.frame_size;
     let frame_w = frame_w.min(rgb.width()).max(1);
     let frame_h = frame_h.min(rgb.height()).max(1);
     let pad_x = (rgb.width() - frame_w) / 2;
     let pad_y = (rgb.height() - frame_h) / 2;
-    let content = image::imageops::crop_imm(&rgb, pad_x, pad_y, frame_w, frame_h);
     let bbox = [
         data.bbox[0] - pad_x as f32,
         data.bbox[1] - pad_y as f32,
         data.bbox[2] - pad_x as f32,
         data.bbox[3] - pad_y as f32,
     ];
-    crate::liveness::crop_face(&*content, bbox)
+    Ok((rgb, [pad_x, pad_y, frame_w, frame_h], bbox))
+}
+
+pub(super) fn crop_liveness_face(data: &FaceData) -> anyhow::Result<image::RgbImage> {
+    let (rgb, [x, y, w, h], bbox) = unpadded_liveness_frame(data, "")?;
+    crate::liveness::crop_face(&*image::imageops::crop_imm(&rgb, x, y, w, h), bbox)
 }
 
 pub(super) fn crop_ir_liveness_face(data: &FaceData) -> anyhow::Result<image::RgbImage> {
-    let mat_rgb = data
-        .liveness_frame
-        .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("IR liveness frame was not retained"))?;
-    let rgb = mat_to_rgb(mat_rgb)?;
-    let (frame_w, frame_h) = data.frame_size;
-    let frame_w = frame_w.min(rgb.width()).max(1);
-    let frame_h = frame_h.min(rgb.height()).max(1);
-    let pad_x = (rgb.width() - frame_w) / 2;
-    let pad_y = (rgb.height() - frame_h) / 2;
-    let content = image::imageops::crop_imm(&rgb, pad_x, pad_y, frame_w, frame_h);
-    let bbox = [
-        data.bbox[0] - pad_x as f32,
-        data.bbox[1] - pad_y as f32,
-        data.bbox[2] - pad_x as f32,
-        data.bbox[3] - pad_y as f32,
-    ];
-    crate::liveness::crop_ir_face(&*content, bbox)
+    let (rgb, [x, y, w, h], bbox) = unpadded_liveness_frame(data, "IR ")?;
+    crate::liveness::crop_ir_face(&*image::imageops::crop_imm(&rgb, x, y, w, h), bbox)
 }
 
 pub fn load_eye_state(
@@ -576,7 +573,9 @@ impl AuthDaemon {
             match loaded {
                 Ok(Ok(classifier)) => *self.eye_state.lock().await = Some(classifier),
                 Ok(Err(e)) => {
-                    warn!("Duress detection is enabled but the eye-state model failed to load: {e}")
+                    warn!(
+                        "Duress detection or the attention check needs the eye-state model, but it failed to load: {e}"
+                    )
                 }
                 Err(e) => warn!("Loading the eye-state model panicked: {e}"),
             }
@@ -618,12 +617,15 @@ impl AuthDaemon {
                 }
             };
 
-            if duress_cfg.enabled && eye_state_arc.lock().await.is_none() {
-                let _ = Self::verify_diagnostic(&ctxt, DURESS_MODEL_MISSING_DIAGNOSTIC).await;
-            }
-            if require_attention && eye_state_arc.lock().await.is_none() {
-                error!("The attention check is enabled but the eye-state model is unavailable");
-                let _ = Self::verify_diagnostic(&ctxt, ATTENTION_MODEL_MISSING_DIAGNOSTIC).await;
+            if (duress_cfg.enabled || require_attention) && eye_state_arc.lock().await.is_none() {
+                let diagnostic = if duress_cfg.enabled {
+                    error!("Duress detection is enabled but the eye-state model is unavailable");
+                    DURESS_MODEL_MISSING_DIAGNOSTIC
+                } else {
+                    error!("The attention check is enabled but the eye-state model is unavailable");
+                    ATTENTION_MODEL_MISSING_DIAGNOSTIC
+                };
+                let _ = Self::verify_diagnostic(&ctxt, diagnostic).await;
                 let _ = Self::verify_status(
                     &ctxt,
                     VerifyResult::VerifyNoMatch,
@@ -738,7 +740,7 @@ impl AuthDaemon {
                         biased;
                         _ = &mut rx => {
                             info!("VerifyStart: cancelled during start delay");
-                            let _ = Self::verify_status(&ctxt, VerifyResult::VerifyNoMatch, Vec::new(), CaptureStatus::NoFace, CaptureStatus::NoFace).await;
+                            let _ = Self::verify_status(&ctxt, VerifyResult::VerifyNoMatch, Vec::new(), CaptureStatus::Unused, CaptureStatus::Unused).await;
                             return;
                         }
                         changed = sleeping.changed() => {
@@ -1568,13 +1570,21 @@ impl AuthDaemon {
                                             let matched = final_scores
                                                 .iter()
                                                 .any(|face| face.3 || face.6);
-                                            info!(matched, "VerifyStart: frame budget spent");
-                                            if matched {
-                                                let diagnostic = if rgb_attention_blocked || ir_attention_blocked {
-                                                    ATTENTION_GATE_DIAGNOSTIC
-                                                } else {
-                                                    LIVENESS_GATE_DIAGNOSTIC
-                                                };
+                                            let gated = final_scores.iter().any(|face| {
+                                                (face.3 && rgb_success_embed.is_none())
+                                                    || (face.6 && ir_success_embed.is_none())
+                                            });
+                                            info!(matched, gated, "VerifyStart: frame budget spent");
+                                            let diagnostic = if gated && (rgb_attention_blocked || ir_attention_blocked) {
+                                                Some(ATTENTION_GATE_DIAGNOSTIC)
+                                            } else if gated {
+                                                Some(LIVENESS_GATE_DIAGNOSTIC)
+                                            } else if matched {
+                                                Some(OTHER_CAMERA_NO_MATCH_DIAGNOSTIC)
+                                            } else {
+                                                None
+                                            };
+                                            if let Some(diagnostic) = diagnostic {
                                                 let _ = Self::verify_diagnostic(&ctxt, diagnostic).await;
                                             }
                                             let _ = Self::verify_status(&ctxt, VerifyResult::VerifyNoMatch, final_scores, rgb_status, ir_status).await;
