@@ -1052,6 +1052,7 @@ dependencies = [
  "glib",
  "gtk4",
  "libadwaita",
+ "nix 0.32.0",
  "opencv",
  "pangocairo",
  "polib",

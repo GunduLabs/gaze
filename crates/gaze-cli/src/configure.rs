@@ -209,7 +209,7 @@ pub async fn run_config_wizard(
                     continue;
                 }
             },
-            Some(1) => edit_security(term, &theme, &mut draft),
+            Some(1) => edit_security(&theme, &mut draft),
             Some(2) => edit_authentication(term, &theme, &mut draft),
             Some(3) => {
                 match Select::with_theme(&theme)
@@ -227,11 +227,11 @@ pub async fn run_config_wizard(
                     .interact_opt()?
                 {
                     Some(0) => edit_acceleration(term, &theme, &mut draft),
-                    Some(1) => edit_camera_tuning(term, &theme, &mut draft),
-                    Some(2) => edit_enrollment(term, &theme, &mut draft),
-                    Some(3) => edit_liveness(term, &theme, &mut draft),
+                    Some(1) => edit_camera_tuning(&theme, &mut draft),
+                    Some(2) => edit_enrollment(&theme, &mut draft),
+                    Some(3) => edit_liveness(&theme, &mut draft),
                     Some(4) => edit_storage(term, &theme, &mut draft, keyring_supported),
-                    Some(5) => edit_authentication_tuning(term, &theme, &mut draft),
+                    Some(5) => edit_authentication_tuning(&theme, &mut draft),
                     _ => Ok(()),
                 }
             }
@@ -356,7 +356,6 @@ impl PickOrBack for Confirm<'_> {
 }
 
 fn edit_cameras(term: &Term, theme: &ColorfulTheme, config: &mut Config) -> anyhow::Result<()> {
-    let _ = term;
     let mut cameras = gaze_vision::camera::rgb_choices()
         .map_err(|e| anyhow::anyhow!("Could not list cameras: {e}"))?;
     ensure_configured_source_listed(&mut cameras, config.cameras.rgb.first());
@@ -412,8 +411,7 @@ fn edit_cameras(term: &Term, theme: &ColorfulTheme, config: &mut Config) -> anyh
     Ok(())
 }
 
-fn edit_security(term: &Term, theme: &ColorfulTheme, config: &mut Config) -> anyhow::Result<()> {
-    let _ = term;
+fn edit_security(theme: &ColorfulTheme, config: &mut Config) -> anyhow::Result<()> {
     let selected = Select::with_theme(theme)
         .with_prompt("Security level")
         .items([
@@ -472,7 +470,6 @@ fn edit_acceleration(
     theme: &ColorfulTheme,
     config: &mut Config,
 ) -> anyhow::Result<()> {
-    let _ = term;
     if config.inference.is_representable() {
         let selected_execution_provider = Select::with_theme(theme)
             .with_prompt("Hardware acceleration (vendor runtime required; CPU is recommended)")
@@ -521,7 +518,6 @@ fn edit_authentication(
     theme: &ColorfulTheme,
     config: &mut Config,
 ) -> anyhow::Result<()> {
-    let _ = term;
     term.write_line("On KDE lock/login screens, requiring confirmation uses your password instead of face unlock.")?;
     config.auth.require_confirmation_lock_screen = Confirm::with_theme(theme)
         .with_prompt(
@@ -557,12 +553,7 @@ fn edit_authentication(
     Ok(())
 }
 
-fn edit_authentication_tuning(
-    term: &Term,
-    theme: &ColorfulTheme,
-    config: &mut Config,
-) -> anyhow::Result<()> {
-    let _ = term;
+fn edit_authentication_tuning(theme: &ColorfulTheme, config: &mut Config) -> anyhow::Result<()> {
     config.auth.abort_if_ssh = Confirm::with_theme(theme)
         .with_prompt("Abort face authentication for SSH sessions")
         .default(config.auth.abort_if_ssh)
@@ -586,15 +577,16 @@ fn edit_authentication_tuning(
     Ok(())
 }
 
-fn edit_enrollment(term: &Term, theme: &ColorfulTheme, config: &mut Config) -> anyhow::Result<()> {
-    let _ = term;
+fn edit_enrollment(theme: &ColorfulTheme, config: &mut Config) -> anyhow::Result<()> {
     config.enrollment.max_templates = Input::with_theme(theme)
         .with_prompt("Max templates (sets of captures, 0 for no limit)")
         .default(config.enrollment.max_templates)
         .interact_text()?;
 
     let min_face_size_ratio: f64 = Input::with_theme(theme)
-        .with_prompt("Minimum enrollment face size ratio (0.10 - 0.75; lower allows more distance)")
+        .with_prompt(format!(
+            "Minimum enrollment face size ratio ({MIN_ENROLLMENT_FACE_SIZE_RATIO:.2} - {MAX_ENROLLMENT_FACE_SIZE_RATIO:.2}; lower allows more distance)"
+        ))
         .default(config.enrollment.min_face_size_ratio)
         .validate_with(|value: &f64| {
             if (MIN_ENROLLMENT_FACE_SIZE_RATIO..=MAX_ENROLLMENT_FACE_SIZE_RATIO).contains(value) {
@@ -611,8 +603,7 @@ fn edit_enrollment(term: &Term, theme: &ColorfulTheme, config: &mut Config) -> a
     Ok(())
 }
 
-fn edit_liveness(term: &Term, theme: &ColorfulTheme, config: &mut Config) -> anyhow::Result<()> {
-    let _ = term;
+fn edit_liveness(theme: &ColorfulTheme, config: &mut Config) -> anyhow::Result<()> {
     config.liveness.enabled = Confirm::with_theme(theme)
         .with_prompt("Enable liveness anti-spoofing")
         .default(config.liveness.enabled)
@@ -642,7 +633,7 @@ fn edit_liveness(term: &Term, theme: &ColorfulTheme, config: &mut Config) -> any
             .unwrap_or(0.8);
         config.liveness.max_seconds = Input::with_theme(theme)
             .with_prompt(format!(
-                "Liveness max seconds ({MIN_LIVENESS_MAX_SECONDS}..={MAX_LIVENESS_MAX_SECONDS})"
+                "Liveness max seconds ({MIN_LIVENESS_MAX_SECONDS} - {MAX_LIVENESS_MAX_SECONDS})"
             ))
             .default(config.liveness.max_seconds)
             .validate_with(|value: &f64| {
@@ -666,7 +657,6 @@ fn edit_storage(
     config: &mut Config,
     keyring_supported: gaze_core::dbus::KeyringSupport,
 ) -> anyhow::Result<()> {
-    let _ = term;
     config.storage.encrypt_templates = Confirm::with_theme(theme)
         .with_prompt("Encrypt face templates at rest using TPM 2.0")
         .default(config.storage.encrypt_templates)
@@ -685,36 +675,28 @@ fn edit_storage(
         }
     }
 
-    config.storage.unlock_gnome_keyring =
-        if keyring_supported.gnome && config.storage.encrypt_templates && config.liveness.enabled {
-            Confirm::with_theme(theme)
-                .with_prompt("Enable TPM-backed GNOME Keyring unlock for GDM or greetd face logins")
-                .default(config.storage.unlock_gnome_keyring)
-                .pick()?
-        } else {
-            false
-        };
+    config.storage.unlock_gnome_keyring = if keyring_supported.gnome && keyring_prerequisites {
+        Confirm::with_theme(theme)
+            .with_prompt("Enable TPM-backed GNOME Keyring unlock for GDM or greetd face logins")
+            .default(config.storage.unlock_gnome_keyring)
+            .pick()?
+    } else {
+        false
+    };
 
-    config.storage.unlock_kwallet =
-        if keyring_supported.kwallet && config.storage.encrypt_templates && config.liveness.enabled
-        {
-            Confirm::with_theme(theme)
-                .with_prompt("Enable TPM-backed KWallet unlock for KDE face logins")
-                .default(config.storage.unlock_kwallet)
-                .pick()?
-        } else {
-            false
-        };
+    config.storage.unlock_kwallet = if keyring_supported.kwallet && keyring_prerequisites {
+        Confirm::with_theme(theme)
+            .with_prompt("Enable TPM-backed KWallet unlock for KDE face logins")
+            .default(config.storage.unlock_kwallet)
+            .pick()?
+    } else {
+        false
+    };
 
     Ok(())
 }
 
-fn edit_camera_tuning(
-    term: &Term,
-    theme: &ColorfulTheme,
-    config: &mut Config,
-) -> anyhow::Result<()> {
-    let _ = term;
+fn edit_camera_tuning(theme: &ColorfulTheme, config: &mut Config) -> anyhow::Result<()> {
     config.cameras.dark_luma_threshold = Input::<u8>::with_theme(theme)
         .with_prompt("Darkness cutoff: reject frames below this mean brightness (0-255)")
         .default(config.cameras.dark_luma_threshold)

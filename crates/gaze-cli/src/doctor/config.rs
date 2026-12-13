@@ -188,7 +188,7 @@ pub(super) fn check_config_permissions(report: &mut Report, path: &Path) {
 
 pub(super) fn config_findings(config: &Config) -> Vec<Check> {
     let mut findings = Vec::new();
-    let mut error = |message: String, fix: &'static str| {
+    let mut error = |message: String, fix: &str| {
         findings.push(Check {
             level: Level::Error,
             name: "Config values",
@@ -212,7 +212,9 @@ pub(super) fn config_findings(config: &Config) -> Vec<Check> {
     if let Err(err) = config.enrollment.validate() {
         error(
             err.to_string(),
-            "Set enrollment.min_face_size_ratio to a value from 0.10 through 0.75.",
+            &format!(
+                "Set enrollment.min_face_size_ratio to a value from {MIN_ENROLLMENT_FACE_SIZE_RATIO:.2} through {MAX_ENROLLMENT_FACE_SIZE_RATIO:.2}."
+            ),
         );
     }
     if let Err(err) = config.cameras.validate() {
@@ -270,7 +272,9 @@ pub(super) fn config_findings(config: &Config) -> Vec<Check> {
                     "liveness.threshold must be between {MIN_LIVENESS_THRESHOLD} and {MAX_LIVENESS_THRESHOLD}, got {}",
                     config.liveness.threshold
                 ),
-                "Set liveness.threshold to a value between 0.10 and 1.0.",
+                &format!(
+                    "Set liveness.threshold to a value between {MIN_LIVENESS_THRESHOLD:.2} and {MAX_LIVENESS_THRESHOLD:.1}."
+                ),
             );
         }
         if !config.liveness.max_seconds.is_finite()
@@ -282,7 +286,9 @@ pub(super) fn config_findings(config: &Config) -> Vec<Check> {
                     "liveness.max_seconds must be between {MIN_LIVENESS_MAX_SECONDS} and {MAX_LIVENESS_MAX_SECONDS}, got {}",
                     config.liveness.max_seconds
                 ),
-                "Set liveness.max_seconds to a value between 0.2 and 30.0 (the default is 2.0).",
+                &format!(
+                    "Set liveness.max_seconds to a value between {MIN_LIVENESS_MAX_SECONDS:.1} and {MAX_LIVENESS_MAX_SECONDS:.1} (the default is {DEFAULT_LIVENESS_MAX_SECONDS:.1})."
+                ),
             );
         }
         if config.liveness.ir_model
@@ -295,7 +301,9 @@ pub(super) fn config_findings(config: &Config) -> Vec<Check> {
                     "liveness.ir_threshold must be between {MIN_LIVENESS_THRESHOLD} and {MAX_LIVENESS_THRESHOLD}, got {}",
                     config.liveness.ir_threshold
                 ),
-                "Set liveness.ir_threshold to a value between 0.10 and 1.0 (the default is 0.5).",
+                &format!(
+                    "Set liveness.ir_threshold to a value between {MIN_LIVENESS_THRESHOLD:.2} and {MAX_LIVENESS_THRESHOLD:.1} (the default is {DEFAULT_IR_LIVENESS_THRESHOLD:.1})."
+                ),
             );
         }
     }
@@ -401,9 +409,10 @@ pub(super) fn config_findings(config: &Config) -> Vec<Check> {
             level: Level::Warning,
             name: "Enrollment limit",
             message: "max_templates is zero, which disables template eviction".to_string(),
-            fix: Some(
-                "Set enrollment.max_templates to a positive value (the default is 2).".into(),
-            ),
+            fix: Some(format!(
+                "Set enrollment.max_templates to a positive value (the default is {}).",
+                Config::default().enrollment.max_templates
+            )),
         });
     }
 

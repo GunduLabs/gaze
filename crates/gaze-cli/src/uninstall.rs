@@ -508,6 +508,10 @@ pub fn handle_uninstall(yes: bool, keep_data: bool, dry_run: bool) -> anyhow::Re
     }
 
     if !yes {
+        anyhow::ensure!(
+            crate::interactive_terminal(),
+            "gaze uninstall needs confirmation; pass --yes to run it without a terminal"
+        );
         let theme = ColorfulTheme::default();
         let proceed = Select::with_theme(&theme)
             .with_prompt("Proceed with uninstall?")
@@ -628,7 +632,7 @@ mod tests {
             "Remove apt packages",
             "Remove layered packages",
             "Stop and disable daemon",
-            "Remove desktop settings",
+            "Remove GDM dconf overrides",
         ] {
             let plan = vec![
                 (label, "fail".into()),

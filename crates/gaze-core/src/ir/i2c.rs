@@ -97,10 +97,11 @@ impl I2cEmitter {
         let readback = self.read_register(fd)?;
         if readback & profile.mask != wanted {
             anyhow::bail!(
-                "I2C emitter register 0x{:04x} at 0x{:02x} on {} reads 0x{readback:02x} after writing 0x{next:02x}",
+                "I2C emitter register 0x{:04x} at 0x{:02x} on {} reads 0x{readback:02x}, expected 0x{wanted:02x} under mask 0x{:02x}",
                 profile.register,
                 profile.address,
-                self.bus
+                self.bus,
+                profile.mask
             );
         }
         Ok(())

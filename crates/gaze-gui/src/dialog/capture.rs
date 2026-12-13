@@ -15,7 +15,6 @@ use std::rc::Rc;
 use std::time::Duration;
 
 const PREVIEW_GRACE: Duration = Duration::from_secs(10);
-const ENROLLMENT_DEADLINE: Duration = Duration::from_secs(240);
 
 async fn wait_for_daemon_loss(proxy: &GazeProxy<'_>) {
     let inner = proxy.inner();
@@ -61,14 +60,14 @@ impl CameraSetup {
 }
 
 /// Begin warming the camera before the enrollment authorization dialog appears.
-pub fn prepare_camera_feed(camera: &CameraSetup) -> anyhow::Result<CameraFeed> {
+pub fn prepare_camera_feed(camera: &CameraSetup) -> CameraFeed {
     let feed = if camera.is_ir {
         CameraFeed::new_guidance_only()
     } else {
-        CameraFeed::new(&camera.device)?
+        CameraFeed::new(&camera.device)
     };
     feed.start();
-    Ok(feed)
+    feed
 }
 
 pub fn show_capture_dialog(
@@ -131,7 +130,6 @@ pub fn show_capture_dialog(
     let existing_face_names = Rc::new(RefCell::new(HashSet::<String>::new()));
     let enrollment_completed = Rc::new(Cell::new(false));
     let enrollment_task = Rc::new(RefCell::new(None::<futures::future::AbortHandle>));
-    let face_name_valid = Rc::new(RefCell::new(is_refine));
     let mut face_name_entry: Option<libadwaita::EntryRow> = None;
 
     let name_hint = gtk4::Label::new(Some(tr("A face with this name already exists")));
@@ -243,14 +241,12 @@ pub fn show_capture_dialog(
     if let Some(entry) = face_name_entry.as_ref() {
         let start_btn_for_validation = start_btn.clone();
         let existing_face_names = existing_face_names.clone();
-        let face_name_valid = face_name_valid.clone();
         let name_hint = name_hint.clone();
         entry.connect_changed(move |e| {
             let name = e.text().trim().to_string();
             let taken = existing_face_names.borrow().contains(&name);
             name_hint.set_visible(taken);
             let valid = !name.is_empty() && !taken;
-            *face_name_valid.borrow_mut() = valid;
             start_btn_for_validation.set_sensitive(valid);
         });
     }
@@ -338,8 +334,6 @@ pub fn show_capture_dialog(
             #[strong]
             existing_face_names,
             #[strong]
-            face_name_valid,
-            #[strong]
             face_name_entry,
             #[strong]
             name_hint,
@@ -365,7 +359,6 @@ pub fn show_capture_dialog(
                 let taken = existing_face_names.borrow().contains(&current_name);
                 name_hint.set_visible(taken);
                 let valid = !current_name.is_empty() && !taken;
-                *face_name_valid.borrow_mut() = valid;
                 start_btn.set_sensitive(valid);
             }
         ));
@@ -470,7 +463,6 @@ pub fn show_capture_dialog(
                         Ok(s) => s,
                         Err(_) => {
                             start_failed(tr("Failed to connect to enrollment stream. Try again."));
-                            let _ = proxy.release().await;
                             return;
                         }
                     };
@@ -479,7 +471,6 @@ pub fn show_capture_dialog(
                         Ok(s) => s,
                         Err(_) => {
                             start_failed(tr("Failed to connect to capture stream. Try again."));
-                            let _ = proxy.release().await;
                             return;
                         }
                     };
@@ -488,7 +479,7 @@ pub fn show_capture_dialog(
 
                     // Claim only when capture starts, not while the name-entry dialog is idle.
                     if let Err(err) = proxy.claim(&username).await {
-                        start_failed(&trf("Could not claim camera: {error}. Try again.", &[("error", &err.to_string())]));
+                        start_failed(&trf("Could not claim camera: {error}. Try again.", &[("error", &gaze_core::dbus::dbus_error_message(&err))]));
                         return;
                     }
                     let started = if camera_system == 0 {
@@ -508,7 +499,7 @@ pub fn show_capture_dialog(
                     let mut retryable = false;
                     let preview_grace = glib::timeout_future(PREVIEW_GRACE);
                     let mut preview_grace_elapsed = false;
-                    let deadline = glib::timeout_future(ENROLLMENT_DEADLINE);
+                    let deadline = glib::timeout_future(gaze_core::dbus::ENROLLMENT_CLIENT_DEADLINE);
                     let owner_lost = wait_for_daemon_loss(&proxy);
                     futures::pin_mut!(deadline, owner_lost, preview_grace);
                     loop {

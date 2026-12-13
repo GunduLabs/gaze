@@ -43,7 +43,10 @@ pub fn enroll(username: &str, config: &Config, backend: Backend) -> anyhow::Resu
     let password = Zeroizing::new(
         dialoguer::Password::new()
             .with_prompt(format!("{} password", backend.name()))
-            .with_confirmation("Confirm keyring password", "Passwords did not match")
+            .with_confirmation(
+                format!("Confirm {} password", backend.name()),
+                "Passwords did not match",
+            )
             .interact()?,
     );
     gaze_security::keyring::enroll_for(backend, username, password.as_bytes())?;

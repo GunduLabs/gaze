@@ -23,6 +23,7 @@ gaze-core.workspace = true
 gaze-vision.workspace = true
 gtk4 = { workspace = true, features = ["gnome_46"] }
 libadwaita = { workspace = true, features = ["v1_4"] }
+nix = { workspace = true, features = ["user"] }
 pangocairo.workspace = true
 polib.workspace = true
 zbus.workspace = true

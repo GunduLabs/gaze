@@ -86,6 +86,9 @@ impl LivenessDetector {
         if data.len() != 3 {
             anyhow::bail!("liveness model produced {} scores, expected 3", data.len());
         }
+        if data.iter().any(|logit| !logit.is_finite()) {
+            anyhow::bail!("liveness model produced a non-finite score");
+        }
         let max = data.iter().copied().fold(f32::NEG_INFINITY, f32::max);
         let first_attack = (data[0] - max).exp();
         let live = (data[1] - max).exp();
@@ -256,6 +259,9 @@ pub fn crop_face(
     img: &impl GenericImageView<Pixel = Rgb<u8>>,
     bbox: [f32; 4],
 ) -> anyhow::Result<RgbImage> {
+    if bbox.iter().any(|value| !value.is_finite()) {
+        anyhow::bail!("invalid face crop bounds");
+    }
     let [x1, y1, x2, y2] = bbox;
     let width = x2 - x1;
     let height = y2 - y1;
