@@ -198,7 +198,7 @@ void GazeKcm::callFaceMethod(const QString &method, const QVariantList &args)
 {
     call(method, args, [this](const QDBusMessage &reply) {
         const bool failed = reply.type() == QDBusMessage::ErrorMessage;
-        setError(failed ? reply.errorMessage() : QString());
+        setError(failed ? GazeBus::errorText(reply) : QString());
         refresh(failed);
     });
 }
@@ -241,12 +241,12 @@ void GazeKcm::claimAnd(const QString &method, const QVariantList &args, std::fun
 {
     call(QStringLiteral("Claim"), {m_user}, [this, method, args, failed, started](const QDBusMessage &claim) {
         if (claim.type() == QDBusMessage::ErrorMessage) {
-            failed(claim.errorMessage());
+            failed(GazeBus::errorText(claim));
             return;
         }
         call(method, args, [failed, started](const QDBusMessage &start) {
             if (start.type() == QDBusMessage::ErrorMessage) {
-                failed(start.errorMessage());
+                failed(GazeBus::errorText(start));
             } else if (started) {
                 started();
             }
