@@ -45,6 +45,12 @@ fn set_custom_config_rows_visible(
     hybrid_row.set_visible(is_custom);
 }
 
+fn edited_spin_value(row: &libadwaita::SpinRow, stored: f64) -> Option<f64> {
+    let adjustment = row.adjustment();
+    let shown = stored.clamp(adjustment.lower(), adjustment.upper());
+    (row.value() != shown).then(|| row.value())
+}
+
 fn start_delay_scope_visible(start_delay_value: f64) -> bool {
     start_delay_value > 0.0
 }
@@ -196,7 +202,7 @@ fn drain_config_apply_queue(queue: &ApplyQueue) {
                     let report_error = queue.borrow().report_error.clone();
                     report_error(trf(
                         "Failed to apply config: {error}",
-                        &[("error", &e.to_string())],
+                        &[("error", &format!("{e:#}"))],
                     ));
                 }
             }
@@ -1267,7 +1273,11 @@ fn build_config_dialog(
             cfg.cameras.parallel_capture =
                 CameraConfig::parallel_capture_from_index(parallel_capture_row.selected() as usize);
             cfg.cameras.dark_luma_threshold = dark_luma_threshold_row.value() as u8;
-            cfg.enrollment.max_templates = templates_row.value() as u32;
+            if let Some(value) =
+                edited_spin_value(&templates_row, cfg.enrollment.max_templates as f64)
+            {
+                cfg.enrollment.max_templates = value as u32;
+            }
             cfg.enrollment.min_face_size_ratio = min_face_size_ratio_row.value();
             cfg.liveness.enabled = liveness_enabled_switch.is_active();
             cfg.liveness.threshold = liveness_threshold_row.value();
@@ -1278,8 +1288,15 @@ fn build_config_dialog(
             cfg.auth.abort_if_ssh = abort_ssh_switch.is_active();
             cfg.auth.abort_if_lid_closed = abort_lid_switch.is_active();
             cfg.auth.abort_before_first_resume = abort_first_resume_switch.is_active();
-            cfg.auth.resume_grace_ms = resume_grace_row.value() as u64;
-            cfg.auth.start_delay_ms = start_delay_row.value() as u64;
+            if let Some(value) =
+                edited_spin_value(&resume_grace_row, cfg.auth.resume_grace_ms as f64)
+            {
+                cfg.auth.resume_grace_ms = value as u64;
+            }
+            if let Some(value) = edited_spin_value(&start_delay_row, cfg.auth.start_delay_ms as f64)
+            {
+                cfg.auth.start_delay_ms = value as u64;
+            }
             cfg.auth.start_delay_scope =
                 AuthConfig::start_delay_scope_from_index(start_delay_scope_row.selected() as usize);
             cfg.storage.encrypt_templates = encrypt_templates_switch.is_active();
@@ -1594,7 +1611,7 @@ fn build_config_dialog(
                             *proxy_cell.borrow_mut() = None;
                             overlay.add_toast(libadwaita::Toast::new(&trf(
                                 "Failed to load configuration: {error}",
-                                &[("error", &e.to_string())],
+                                &[("error", &format!("{e:#}"))],
                             )));
                         }
                     }

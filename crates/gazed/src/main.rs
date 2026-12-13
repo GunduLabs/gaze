@@ -204,7 +204,9 @@ async fn run(mut config: Config, mut config_file: Option<Vec<u8>>) -> anyhow::Re
         match daemon::load_eye_state(&config.inference) {
             Ok(classifier) => Some(classifier),
             Err(e) => {
-                warn!("Duress detection is enabled but the eye-state model failed to load: {e}");
+                warn!(
+                    "Duress detection or the attention check needs the eye-state model, but it failed to load: {e}"
+                );
                 None
             }
         }
@@ -219,7 +221,7 @@ async fn run(mut config: Config, mut config_file: Option<Vec<u8>>) -> anyhow::Re
     if config.storage.encrypt_templates
         && upgraded_store
         && !tpm::available()
-        && !UserDatabase::new(USERS_DIR, config.enrollment.max_templates as usize)?
+        && !UserDatabase::new_unloaded(USERS_DIR, config.enrollment.max_templates as usize, None)?
             .has_encrypted_templates()?
     {
         warn!(
@@ -439,7 +441,7 @@ mod tests {
                 ir_misconfig_diagnostic(
                     "/dev/video2",
                     emitter,
-                    &mut |ir| Some(format!("/dev/{ir}")).map(|_| "/dev/video2".to_string()),
+                    &mut |_| Some("/dev/video2".to_string()),
                     &mut |_| false,
                 ),
                 Some(("/dev/video2".to_string(), Some("/dev/video2".to_string())))

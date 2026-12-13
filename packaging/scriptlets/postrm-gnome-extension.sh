@@ -5,7 +5,7 @@
 set -e
 
 case "${1:-}" in
-    1|2|upgrade|failed-upgrade) ;;
+    1|2|upgrade|failed-upgrade|abort-install|abort-upgrade) ;;
     *) rm -f /etc/dconf/db/gdm.d/99-gaze* 2>/dev/null || true ;;
 esac
 
