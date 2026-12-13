@@ -274,8 +274,8 @@ async function environment(version, options = {}) {
     PolkitAgent.Component.prototype._onInitiate = function () {
         this._currentDialog = this.testDialog;
     };
-    const injectionSource = (await source('extensions/extension.js'))
-        .slice((await source('extensions/extension.js')).indexOf('export class InjectionManager'));
+    const extensionsSource = await source('extensions/extension.js');
+    const injectionSource = extensionsSource.slice(extensionsSource.indexOf('export class InjectionManager'));
     const {InjectionManager: UpstreamInjectionManager} = load(injectionSource, {}, 'InjectionManager', {...globals, Gi});
     const overrides = [];
     class InjectionManager extends UpstreamInjectionManager {

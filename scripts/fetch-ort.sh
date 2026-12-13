@@ -36,7 +36,7 @@ mkdir -p "$(dirname "$dest")"
 work=$(mktemp -d)
 archive=$(mktemp "$dest.XXXXXX")
 trap 'rm -rf "$work" "$archive"' EXIT
-curl --fail --location --retry 3 \
+curl --proto '=https' --tlsv1.2 --fail --location --retry 3 \
     "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/$version/microsoft.ml.onnxruntime.$version.nupkg" \
     -o "$work/ort.nupkg"
 if ! echo "$nupkg_sha256  $work/ort.nupkg" | sha256sum --check --status; then

@@ -579,7 +579,6 @@ jobs:
           files: |
             dist/packages/**/*.deb
             dist/packages/**/*.rpm
-            dist/packages/**/*.src.rpm
             dist/packages/**/*.pkg.tar.*
             dist/packages/**/*.flatpak
             dist/packages/**/*.flatpakref
