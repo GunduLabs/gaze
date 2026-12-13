@@ -81,14 +81,16 @@ fn expected_model_sha256(model_name: &str) -> Option<&'static str> {
     }
 }
 
-fn ensure_private_dir(path: &Path) -> anyhow::Result<()> {
+pub(crate) fn ensure_private_dir(path: &Path) -> std::io::Result<()> {
     fs::create_dir_all(path)?;
     let meta = fs::symlink_metadata(path)?;
     if meta.file_type().is_symlink() || !meta.is_dir() {
-        anyhow::bail!("{} is not a private directory", path.display());
+        return Err(std::io::Error::other(format!(
+            "{} is not a private directory",
+            path.display()
+        )));
     }
-    fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
-    Ok(())
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700))
 }
 
 fn validate_model_name(name: &str) -> anyhow::Result<()> {
@@ -272,37 +274,47 @@ fn ensure_models_with(
     ))
 }
 
-pub fn ensure_liveness_model(models_dir: &str) -> anyhow::Result<ModelFile> {
+fn ensure_single_model(
+    models_dir: &str,
+    name: &str,
+    url: &str,
+    sha256: &str,
+) -> anyhow::Result<ModelFile> {
     let dir = Path::new(models_dir);
     ensure_private_dir(dir)?;
 
-    let path = dir.join(LIVENESS_MODEL_NAME);
-    if let Some(model) = cached_model(&path, LIVENESS_MODEL_NAME)? {
+    let path = dir.join(name);
+    if let Some(model) = cached_model(&path, name)? {
         return Ok(model);
     }
-    download_file(LIVENESS_MODEL_URL, &path, LIVENESS_MODEL_SHA256)
+    download_file(url, &path, sha256)
+}
+
+pub fn ensure_liveness_model(models_dir: &str) -> anyhow::Result<ModelFile> {
+    ensure_single_model(
+        models_dir,
+        LIVENESS_MODEL_NAME,
+        LIVENESS_MODEL_URL,
+        LIVENESS_MODEL_SHA256,
+    )
 }
 
 pub fn ensure_ir_liveness_model(models_dir: &str) -> anyhow::Result<ModelFile> {
-    let dir = Path::new(models_dir);
-    ensure_private_dir(dir)?;
-
-    let path = dir.join(IR_LIVENESS_MODEL_NAME);
-    if let Some(model) = cached_model(&path, IR_LIVENESS_MODEL_NAME)? {
-        return Ok(model);
-    }
-    download_file(IR_LIVENESS_MODEL_URL, &path, IR_LIVENESS_MODEL_SHA256)
+    ensure_single_model(
+        models_dir,
+        IR_LIVENESS_MODEL_NAME,
+        IR_LIVENESS_MODEL_URL,
+        IR_LIVENESS_MODEL_SHA256,
+    )
 }
 
 pub fn ensure_eye_state_model(models_dir: &str) -> anyhow::Result<ModelFile> {
-    let dir = Path::new(models_dir);
-    ensure_private_dir(dir)?;
-
-    let path = dir.join(EYE_STATE_MODEL_NAME);
-    if let Some(model) = cached_model(&path, EYE_STATE_MODEL_NAME)? {
-        return Ok(model);
-    }
-    download_file(EYE_STATE_MODEL_URL, &path, EYE_STATE_MODEL_SHA256)
+    ensure_single_model(
+        models_dir,
+        EYE_STATE_MODEL_NAME,
+        EYE_STATE_MODEL_URL,
+        EYE_STATE_MODEL_SHA256,
+    )
 }
 
 #[cfg(test)]

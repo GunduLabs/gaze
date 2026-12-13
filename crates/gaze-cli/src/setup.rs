@@ -19,7 +19,7 @@ pub async fn check_cameras(config: &Config) -> anyhow::Result<()> {
     );
     let stop = Arc::new(AtomicBool::new(false));
     let worker_stop = stop.clone();
-    let worker = tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
+    let mut worker = tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
         use gaze_vision::camera::Camera;
         if !cameras.rgb.is_empty() {
             let mut camera = Camera::open_rgb(&cameras.rgb)?;
@@ -37,7 +37,6 @@ pub async fn check_cameras(config: &Config) -> anyhow::Result<()> {
         }
         Ok(())
     });
-    let mut worker = worker;
     let result = tokio::time::timeout(Duration::from_secs(10), &mut worker).await;
     stop.store(true, Ordering::Relaxed);
     match result {
@@ -119,8 +118,16 @@ pub async fn run(proxy: &GazeProxy<'_>) -> anyhow::Result<()> {
             _ => return Ok(()),
         }
     }
-    let faces = proxy.list_faces(&user).await.unwrap_or_default();
-    if !proxy.has_enrolled_faces(&user).await?
+    let faces = match proxy.list_faces(&user).await {
+        Ok(faces) => faces,
+        Err(err) if gaze_core::dbus::dbus_is_file_not_found(&err) => Vec::new(),
+        Err(err) => anyhow::bail!(
+            "Could not list enrolled faces: {}",
+            gaze_core::dbus::dbus_error_message(&err)
+        ),
+    };
+    let has_faces = faces.iter().any(|(_, templates, _, _)| *templates > 0);
+    if !has_faces
         || Confirm::with_theme(&theme)
             .with_prompt("Enroll another profile")
             .default(false)
@@ -145,9 +152,9 @@ pub async fn run(proxy: &GazeProxy<'_>) -> anyhow::Result<()> {
                 }
             })
             .interact_text()?;
-        crate::handle_enroll(proxy, &user, name.trim(), 0, false).await?;
+        crate::handle_enroll(proxy, &user, name.trim(), 0, false, false).await?;
     }
-    crate::handle_test(proxy, &user, false, false).await?;
+    crate::handle_test(proxy, &user, false, false, false).await?;
     println!("Checking desktop integration…");
     let healthy = crate::doctor::run(&user, false, crate::doctor::Output::Human).await?;
     if healthy {

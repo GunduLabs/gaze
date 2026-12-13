@@ -243,11 +243,7 @@ pub(super) fn find_misplaced_retry_entry(contents: &str) -> bool {
 /// Returns competing auth modules (password, fingerprint) that appear earlier
 /// in the `auth` stack than Gaze, which stalls face auth behind their prompts.
 pub(super) fn find_pam_ordering_conflicts(contents: &str) -> Vec<&'static str> {
-    let auth_lines: Vec<&str> = contents
-        .lines()
-        .map(|line| line.split('#').next().unwrap_or_default().trim())
-        .filter(|line| line.split_ascii_whitespace().next() == Some("auth"))
-        .collect();
+    let auth_lines = pam_auth_lines(contents);
 
     let Some(gaze_idx) = auth_lines
         .iter()
@@ -336,15 +332,7 @@ pub(super) fn check_pam(report: &mut Report) {
 
         let deprecated_refs: Vec<_> = pam_files()
             .into_iter()
-            .filter(|(_, contents)| {
-                contents.lines().any(|line| {
-                    let line = line.split('#').next().unwrap_or_default().trim();
-                    line.split_ascii_whitespace().any(|token| {
-                        token == "pam_gaze_grosshack.so"
-                            || token.ends_with("/pam_gaze_grosshack.so")
-                    })
-                })
-            })
+            .filter(|(_, contents)| contents.lines().any(pam_line_references_grosshack))
             .map(|(path, _)| path)
             .collect();
 
@@ -611,6 +599,12 @@ pub(super) fn check_polkit_pam(report: &mut Report) {
     }
 }
 
+fn pam_line_references_grosshack(line: &str) -> bool {
+    let line = line.split('#').next().unwrap_or_default().trim();
+    line.split_ascii_whitespace()
+        .any(|token| token == "pam_gaze_grosshack.so" || token.ends_with("/pam_gaze_grosshack.so"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -838,6 +832,13 @@ mod tests {
         assert!(find_pam_ordering_conflicts(stacked_first).is_empty());
 
         assert!(find_pam_ordering_conflicts("auth include system-auth\n").is_empty());
+
+        let optional_gaze = "auth sufficient pam_unix.so\n\
+             -auth sufficient pam_gaze.so\n";
+        assert_eq!(
+            find_pam_ordering_conflicts(optional_gaze),
+            vec!["pam_unix.so"]
+        );
     }
 
     #[test]
@@ -904,13 +905,7 @@ mod tests {
 
     #[test]
     fn deprecated_pam_line_detects_grosshack() {
-        let has_grosshack = |line: &str| {
-            let line = line.split('#').next().unwrap_or_default().trim();
-            line.split_ascii_whitespace().any(|token| {
-                token == "pam_gaze_grosshack.so" || token.ends_with("/pam_gaze_grosshack.so")
-            })
-        };
-
+        let has_grosshack = pam_line_references_grosshack;
         assert!(has_grosshack("auth sufficient pam_gaze_grosshack.so"));
         assert!(has_grosshack(
             "auth sufficient /lib/security/pam_gaze_grosshack.so"

@@ -4,8 +4,10 @@
 use crate::selinux::{self, ModuleState};
 use console::{Term, style};
 use gaze_core::config::{
-    CONFIG_PATH, Config, MAX_LIVENESS_MAX_SECONDS, MAX_LIVENESS_THRESHOLD,
-    MIN_LIVENESS_MAX_SECONDS, MIN_LIVENESS_THRESHOLD, SecurityField, unknown_config_keys,
+    CONFIG_PATH, Config, DEFAULT_IR_LIVENESS_THRESHOLD, DEFAULT_LIVENESS_MAX_SECONDS,
+    MAX_ENROLLMENT_FACE_SIZE_RATIO, MAX_LIVENESS_MAX_SECONDS, MAX_LIVENESS_THRESHOLD,
+    MIN_ENROLLMENT_FACE_SIZE_RATIO, MIN_LIVENESS_MAX_SECONDS, MIN_LIVENESS_THRESHOLD,
+    SecurityField, unknown_config_keys,
 };
 use gaze_core::dbus::{
     GazeProxy, dbus_error_message, dbus_is_access_denied, dbus_is_file_not_found,
@@ -99,7 +101,6 @@ fn read_pam_service(path: &str) -> Option<String> {
 }
 const GDM_ENABLED_EXTENSIONS_KEY: &str = "/org/gnome/shell/enabled-extensions";
 const GDM_DISABLE_EXTENSIONS_KEY: &str = "/org/gnome/shell/disable-user-extensions";
-/// Returns the display-manager account name: `gdm3` on Debian and Ubuntu, `gdm` elsewhere.
 const GDM_COMPILED_DB_PATH: &str = "/etc/dconf/db/gdm";
 const GDM_GREETER_DCONF_PROFILES: [&str; 2] = [GDM_DCONF_PROFILE, "Debian-gdm"];
 const DCONF_PROFILE_DIR: &str = "/etc/dconf/profile";
@@ -235,8 +236,6 @@ impl Report {
 
         let passed = self.count(Level::Pass);
         let off = self.count(Level::Off);
-        let warnings = self.count(Level::Warning);
-        let errors = self.count(Level::Error);
         out.push_str(&format!(
             "\n{} {passed} passed, {off} off, {warnings} warning{}, {errors} error{}\n",
             style("Summary:").bold(),
@@ -282,7 +281,8 @@ pub async fn run(username: &str, benchmark: bool, output: Output) -> anyhow::Res
     let mut report = Report::default();
     if matches!(output, Output::Human | Output::Full | Output::Report) {
         eprintln!(
-            "Checking Gaze, cameras, and desktop integration… (daemon readiness may take 25 seconds)"
+            "Checking Gaze, cameras, and desktop integration… (daemon readiness may take {} seconds)",
+            DAEMON_READY_TIMEOUT.as_secs()
         );
     }
 

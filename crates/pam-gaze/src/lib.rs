@@ -18,12 +18,23 @@ pub const DEPRECATION_NOTICE: &str = "\x1b[1;33m[Gaze Notice]\x1b[0m pam_gaze_gr
     Please update your PAM configuration to use: pam_gaze.so simultaneous\n\
     Run 'gaze doctor' to check your configuration.\n";
 
-fn emit_deprecation_notice() {
-    if let Ok(mut tty) = OpenOptions::new().write(true).open("/dev/tty") {
+const DEPRECATION_LOG: &std::ffi::CStr = c"pam_gaze: pam_gaze_grosshack.so is deprecated; use pam_gaze.so simultaneous and run 'gaze doctor'";
+
+fn emit_deprecation_notice(service: Option<&str>, flags: c_int) {
+    if !caller_wants_silence(flags)
+        && service_reads_the_tty(service)
+        && let Ok(mut tty) = OpenOptions::new().write(true).open("/dev/tty")
+    {
         let _ = tty.write_all(DEPRECATION_NOTICE.as_bytes());
-    } else {
-        eprint!("{DEPRECATION_NOTICE}");
+        return;
     }
+    unsafe {
+        libc::syslog(
+            libc::LOG_AUTHPRIV | libc::LOG_WARNING,
+            c"%s".as_ptr(),
+            DEPRECATION_LOG.as_ptr(),
+        )
+    };
 }
 
 fn is_grosshack_path(path: &[u8]) -> bool {
@@ -49,7 +60,7 @@ pub unsafe extern "C" fn pam_sm_authenticate(
     guard_pam_entry(|| {
         let mut options = unsafe { parse_raw_pam_options(argc, argv) };
         if loaded_as_grosshack() {
-            emit_deprecation_notice();
+            emit_deprecation_notice(unsafe { get_pam_service(pamh) }.as_deref(), flags);
             options.mode = PamMode::Simultaneous;
         }
         unsafe { do_authenticate(pamh, flags, options) }

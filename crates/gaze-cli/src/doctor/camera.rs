@@ -271,8 +271,8 @@ fn check_ir_node(
         report.warning(
             ir_name,
             format!("{node} is virtual and its bridge provenance cannot be verified"),
-            "The configuration file could not be read; run `sudo gaze doctor` to check \
-             cameras.ir_source_marker.",
+            "The configuration file was not checked (see the Configuration check above), so \
+             cameras.ir_source_marker could not be verified.",
         );
         return;
     }

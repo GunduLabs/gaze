@@ -920,16 +920,10 @@ pub unsafe fn username_and_runtime(
     Ok((username, rt))
 }
 
-pub fn is_retryable(err: &zbus::Error) -> bool {
-    err.to_string().contains("RETRYABLE:")
-}
-
 use gaze_core::dbus::GazeProxy;
 
-pub async fn setup_auth_env() -> Result<(Config, GazeProxy<'static>), c_int> {
-    let proxy = gaze_core::dbus::connect_gaze()
-        .await
-        .map_err(|_| PAM_SERVICE_ERR)?;
+pub async fn setup_auth_env() -> Option<(Config, GazeProxy<'static>)> {
+    let proxy = gaze_core::dbus::connect_gaze().await.ok()?;
     let config = match gaze_core::dbus::try_load_config_from_daemon(&proxy).await {
         Ok(Some(mut config)) => {
             // The legacy Config property omits this flag.
@@ -947,9 +941,9 @@ pub async fn setup_auth_env() -> Result<(Config, GazeProxy<'static>), c_int> {
             config.storage.unlock_kwallet = false;
             config
         }
-        Err(_) => return Err(PAM_SERVICE_ERR),
+        Err(_) => return None,
     };
-    Ok((config, proxy))
+    Some((config, proxy))
 }
 
 pub async fn has_enrolled_faces_on(proxy: &GazeProxy<'_>, username: &str) -> anyhow::Result<bool> {
@@ -959,13 +953,6 @@ pub async fn has_enrolled_faces_on(proxy: &GazeProxy<'_>, username: &str) -> any
         Err(ref err) if gaze_core::dbus::dbus_is_file_not_found(err) => Ok(false),
         Err(err) => Err(err.into()),
     }
-}
-
-pub async fn has_enrolled_faces(username: &str) -> anyhow::Result<bool> {
-    let (_config, proxy) = setup_auth_env()
-        .await
-        .map_err(|e| anyhow::anyhow!("PAM error: {e}"))?;
-    has_enrolled_faces_on(&proxy, username).await
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1334,18 +1321,6 @@ mod tests {
             camera_auth_timeout(&auth, &cameras, Some("hyprlock-gaze")),
             base + std::time::Duration::from_millis(5000)
         );
-    }
-
-    #[test]
-    fn retryable_errors_are_detected_from_error_text() {
-        let err = zbus::Error::Failure("RETRYABLE: camera is busy".to_string());
-        assert!(is_retryable(&err));
-    }
-
-    #[test]
-    fn ordinary_errors_are_not_retryable() {
-        let err = zbus::Error::Failure("camera is unavailable".to_string());
-        assert!(!is_retryable(&err));
     }
 
     #[test]

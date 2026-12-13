@@ -631,10 +631,7 @@ pub fn benchmark_from_reply(
 pub async fn try_load_config_from_daemon(proxy: &GazeProxy<'_>) -> anyhow::Result<Option<Config>> {
     let raw = match raw_property(proxy, "Config").await {
         Ok(raw) => raw,
-        Err(e) => {
-            let message = format!("Failed to read config property: {e}");
-            return Err(anyhow::Error::new(e).context(message));
-        }
+        Err(e) => return Err(anyhow::Error::new(e).context("Failed to read config property")),
     };
     config_from_property(raw)
 }
@@ -713,11 +710,10 @@ pub async fn load_config_with_keyring_from_daemon(
         Ok(text) => config_from_toml(&text)?,
         Err(error) if dbus_is_unknown_method(&error) => load_config_from_daemon(proxy).await?,
         Err(error) => {
-            let message = format!("Failed to read the configuration: {error}");
-            return Err(anyhow::Error::new(error).context(message));
+            return Err(anyhow::Error::new(error).context("Failed to read the configuration"));
         }
     };
-    let supported = match proxy.keyring_enabled().await {
+    let gnome = match proxy.keyring_enabled().await {
         Ok(enabled) => {
             config.storage.unlock_gnome_keyring = enabled;
             true
@@ -751,13 +747,7 @@ pub async fn load_config_with_keyring_from_daemon(
             return Err(anyhow::anyhow!("Failed to read the IR frame size: {error}"));
         }
     }
-    Ok((
-        config,
-        KeyringSupport {
-            gnome: supported,
-            kwallet,
-        },
-    ))
+    Ok((config, KeyringSupport { gnome, kwallet }))
 }
 
 async fn apply_ir_frame_size_to_daemon(
@@ -839,25 +829,11 @@ impl ActiveSession {
     }
 }
 
-pub async fn get_active_session_uid() -> anyhow::Result<u32> {
-    Ok(get_active_session_uid_and_class().await?.0)
-}
-
-pub async fn get_active_session_uid_and_class() -> anyhow::Result<(u32, String)> {
-    let session = get_active_session().await?;
-    Ok((session.uid, session.class))
-}
-
 pub async fn active_session_uid_and_class_on(
     connection: &zbus::Connection,
 ) -> anyhow::Result<(u32, String)> {
     let session = active_session_on(connection).await?;
     Ok((session.uid, session.class))
-}
-
-pub async fn get_active_session() -> anyhow::Result<ActiveSession> {
-    let connection = zbus::Connection::system().await?;
-    active_session_on(&connection).await
 }
 
 /// `Ok(None)` means logind answered and the seat has no active session. `Err` means the lookup
