@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use std::collections::HashSet;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-use std::path::{Path, PathBuf};
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -189,7 +189,7 @@ impl DuressLockout {
         let mut locked = self.memory();
         locked.insert(username.to_string());
         let marker = self.marker(username)?;
-        ensure_private_dir(&self.dir)?;
+        crate::models::ensure_private_dir(&self.dir)?;
         if let Some(parent) = self.dir.parent() {
             std::fs::File::open(parent)?.sync_all()?;
         }
@@ -230,20 +230,11 @@ impl DuressLockout {
     }
 }
 
-fn ensure_private_dir(path: &Path) -> anyhow::Result<()> {
-    std::fs::create_dir_all(path)?;
-    let meta = std::fs::symlink_metadata(path)?;
-    if meta.file_type().is_symlink() || !meta.is_dir() {
-        anyhow::bail!("{} is not a private directory", path.display());
-    }
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))?;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use image::Rgb;
+    use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn pre_process_outputs_nchw_bgr_scaled_around_127() {

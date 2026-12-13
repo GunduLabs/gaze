@@ -411,12 +411,8 @@ impl SecurityLevel {
             "low" => "or",
             "medium" | "high" => "fallback_on_dark",
             "maximum" => "and",
-            "custom" => {
-                if self.hybrid_policy.is_empty() {
-                    "fallback_on_dark"
-                } else {
-                    &self.hybrid_policy
-                }
+            "custom" if HYBRID_POLICY_OPTIONS.contains(&self.hybrid_policy.as_str()) => {
+                &self.hybrid_policy
             }
             _ => "fallback_on_dark",
         }
@@ -688,8 +684,10 @@ mod tests {
         assert_eq!(config.security.hybrid_policy(), "fallback_on_dark");
 
         config.security.level = "custom".to_string();
+        config.security.hybrid_policy = "and".to_string();
+        assert_eq!(config.security.hybrid_policy(), "and");
         config.security.hybrid_policy = "custom_policy".to_string();
-        assert_eq!(config.security.hybrid_policy(), "custom_policy");
+        assert_eq!(config.security.hybrid_policy(), "fallback_on_dark");
     }
 
     #[test]

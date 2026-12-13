@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Root-only: no IPC or biometric verdicts live here, and the PAM caller must finish
-//! authentication before calling `load`.
+//! authentication before calling `load_for`.
 
 use aes_gcm::aead::{AeadInOut, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
@@ -301,10 +301,6 @@ pub fn credential_present(backend: Backend, username: &str) -> anyhow::Result<bo
     Ok(record_path(Path::new(backend.store_dir()), uid).try_exists()?)
 }
 
-pub fn enroll(username: &str, password: &[u8]) -> anyhow::Result<()> {
-    enroll_for(Backend::Gnome, username, password)
-}
-
 pub fn enroll_for(backend: Backend, username: &str, password: &[u8]) -> anyhow::Result<()> {
     let account = backend.account(username)?;
     validate_password(password)?;
@@ -347,10 +343,6 @@ pub fn forget_for(backend: Backend, username: &str) -> anyhow::Result<()> {
 
 /// Call only from trusted PAM code after face, liveness, and confirmation succeed.
 /// A missing record is an unenrolled user; other failures request password fallback.
-pub fn load(username: &str) -> anyhow::Result<Option<Secret>> {
-    load_for(Backend::Gnome, username)
-}
-
 pub fn load_for(backend: Backend, username: &str) -> anyhow::Result<Option<Secret>> {
     ensure!(
         unsafe { libc::geteuid() } == 0,

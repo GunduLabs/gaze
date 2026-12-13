@@ -243,11 +243,7 @@ pub(super) fn find_misplaced_retry_entry(contents: &str) -> bool {
 /// Returns competing auth modules (password, fingerprint) that appear earlier
 /// in the `auth` stack than Gaze, which stalls face auth behind their prompts.
 pub(super) fn find_pam_ordering_conflicts(contents: &str) -> Vec<&'static str> {
-    let auth_lines: Vec<&str> = contents
-        .lines()
-        .map(|line| line.split('#').next().unwrap_or_default().trim())
-        .filter(|line| line.split_ascii_whitespace().next() == Some("auth"))
-        .collect();
+    let auth_lines = pam_auth_lines(contents);
 
     let Some(gaze_idx) = auth_lines
         .iter()
@@ -836,6 +832,13 @@ mod tests {
         assert!(find_pam_ordering_conflicts(stacked_first).is_empty());
 
         assert!(find_pam_ordering_conflicts("auth include system-auth\n").is_empty());
+
+        let optional_gaze = "auth sufficient pam_unix.so\n\
+             -auth sufficient pam_gaze.so\n";
+        assert_eq!(
+            find_pam_ordering_conflicts(optional_gaze),
+            vec!["pam_unix.so"]
+        );
     }
 
     #[test]

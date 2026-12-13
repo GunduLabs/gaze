@@ -772,16 +772,27 @@ const ELEVATION_SERVICES: [&str; 9] = [
     "pkexec",
 ];
 
-const LOGIN_SERVICES: [&str; 6] = [
+const LOGIN_SERVICES: [&str; 11] = [
     "login",
     "sddm",
     "lightdm",
     "greetd",
     "gdm-password",
     "gdm-launch-environment",
+    "plasmalogin",
+    "cosmic-greeter",
+    "ly",
+    "lemurs",
+    "lxdm",
 ];
 
 pub fn classify_pam_service(service: Option<&str>) -> AuthSurface {
+    let service = service.map(|service| {
+        Path::new(service.trim())
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or(service.trim())
+    });
     match service {
         None | Some("") => AuthSurface::Direct,
         Some(name) if ELEVATION_SERVICES.contains(&name) => AuthSurface::Elevation,
@@ -1058,6 +1069,16 @@ const OPTIONAL_CONFIG_KEYS: [(&str, &str); 5] = [
     ("cameras", "fallback"),
 ];
 
+const CAMERA_SYSTEM_KEYS: [&str; 7] = [
+    "rgb",
+    "ir",
+    "ir_frame_width",
+    "ir_frame_height",
+    "emitter_enabled",
+    "ir_source_marker",
+    "ir_source_driver",
+];
+
 const FILE_ONLY_CONFIG_KEYS: [&str; 10] = [
     "auth.require_attention",
     "auth.prewarm_ir_on_resume",
@@ -1143,9 +1164,36 @@ pub fn unknown_config_keys(contents: &str) -> Vec<String> {
                 unknown.push(path);
             }
         }
+        if table_name == "cameras" {
+            unknown.extend(unknown_fallback_keys(actual_table.get("fallback")));
+        }
     }
     unknown.sort();
     unknown
+}
+
+fn unknown_fallback_keys(fallback: Option<&toml_edit::Item>) -> Vec<String> {
+    let keys: Vec<Vec<String>> = match fallback {
+        Some(toml_edit::Item::ArrayOfTables(entries)) => entries
+            .iter()
+            .map(|entry| entry.iter().map(|(key, _)| key.to_string()).collect())
+            .collect(),
+        Some(toml_edit::Item::Value(toml_edit::Value::Array(entries))) => entries
+            .iter()
+            .filter_map(toml_edit::Value::as_inline_table)
+            .map(|entry| entry.iter().map(|(key, _)| key.to_string()).collect())
+            .collect(),
+        _ => Vec::new(),
+    };
+    keys.into_iter()
+        .enumerate()
+        .flat_map(|(index, entry)| {
+            entry
+                .into_iter()
+                .filter(|key| !CAMERA_SYSTEM_KEYS.contains(&key.as_str()))
+                .map(move |key| format!("cameras.fallback[{index}].{key}"))
+        })
+        .collect()
 }
 
 fn create_temp_config_file(
@@ -1173,6 +1221,11 @@ impl std::fmt::Display for ConfigCommitUncertain {
 impl std::error::Error for ConfigCommitUncertain {}
 
 fn replace_file_atomically(path: &Path, contents: &str) -> std::io::Result<()> {
+    let parent = persist_file_atomically(path, contents)?;
+    std::fs::File::open(parent)?.sync_all()
+}
+
+fn persist_file_atomically<'a>(path: &'a Path, contents: &str) -> std::io::Result<&'a Path> {
     let parent = path
         .parent()
         .map(|parent| {
@@ -1198,7 +1251,7 @@ fn replace_file_atomically(path: &Path, contents: &str) -> std::io::Result<()> {
         .set_permissions(std::fs::Permissions::from_mode(mode))?;
     file.as_file().sync_all()?;
     file.persist(path).map_err(|error| error.error)?;
-    std::fs::File::open(parent)?.sync_all()
+    Ok(parent)
 }
 
 impl Config {
@@ -1352,48 +1405,13 @@ impl Config {
     pub fn save_to(&self, path: &str) -> anyhow::Result<()> {
         let path = Path::new(path);
         let existing = std::fs::read_to_string(path).ok();
-        let existing_mode = std::fs::metadata(path)
-            .ok()
-            .map(|meta| meta.permissions().mode() & 0o777);
-
-        let encoded = self
-            .rewrite_preserving_comments(existing.as_deref())
-            .unwrap_or_else(|| {
-                toml_edit::ser::to_string_pretty(self)
-                    .unwrap_or_else(|_| String::from("# unwritable\n"))
-            });
-        let parent = path
-            .parent()
-            .map(|parent| {
-                if parent.as_os_str().is_empty() {
-                    Path::new(".")
-                } else {
-                    parent
-                }
-            })
-            .context("config path must have a parent directory")?;
-        let file_name = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .context("config path must have a valid file name")?;
-        let mut file = create_temp_config_file(parent, file_name).with_context(|| {
-            format!(
-                "failed to create temporary config file for {}",
-                path.display()
-            )
-        })?;
-        file.write_all(encoded.as_bytes())
-            .and_then(|_| file.flush())
-            .with_context(|| format!("failed to write config file: {}", path.display()))?;
-        let target_mode = existing_mode.unwrap_or(DEFAULT_CONFIG_MODE);
-        file.as_file()
-            .set_permissions(std::fs::Permissions::from_mode(target_mode))
-            .with_context(|| format!("failed to set mode {target_mode:o} on {}", path.display()))?;
-        file.as_file()
-            .sync_all()
-            .with_context(|| format!("failed to sync config file: {}", path.display()))?;
-        file.persist(path)
-            .map_err(|error| error.error)
+        let encoded = match self.rewrite_preserving_comments(existing.as_deref()) {
+            Some(encoded) => encoded,
+            None => {
+                toml_edit::ser::to_string_pretty(self).context("failed to encode the config")?
+            }
+        };
+        let parent = persist_file_atomically(path, &encoded)
             .with_context(|| format!("failed to replace config file: {}", path.display()))?;
         std::fs::File::open(parent)
             .and_then(|dir| dir.sync_all())
@@ -2214,6 +2232,34 @@ mod tests {
     fn correctly_spelled_and_legacy_keys_are_not_reported() {
         let contents = "[storage]\nencrypt_templates = true\n\n[auth]\nrequire_confirmation = true\nrequire_confirmation_elevation = true\n\n[security]\nthreshold = 0.5\n";
         assert!(unknown_config_keys(contents).is_empty());
+    }
+
+    #[test]
+    fn unknown_keys_inside_fallback_cameras_are_reported() {
+        let contents = format!("{SURFACE_CAMERAS}emiter_enabled = true\n");
+        assert_eq!(
+            unknown_config_keys(&contents),
+            vec!["cameras.fallback[0].emiter_enabled".to_string()]
+        );
+    }
+
+    #[test]
+    fn every_camera_system_field_is_a_known_fallback_key() {
+        let system = CameraSystem {
+            rgb: "primary".into(),
+            ir: "/dev/video2".to_string(),
+            ir_frame_width: Some(340),
+            ir_frame_height: Some(340),
+            emitter_enabled: true,
+            ir_source_marker: Some("marker".to_string()),
+            ir_source_driver: Some("driver".to_string()),
+        };
+        let doc = toml_edit::ser::to_document(&system).unwrap();
+        let mut keys: Vec<&str> = doc.as_table().iter().map(|(key, _)| key).collect();
+        let mut known = CAMERA_SYSTEM_KEYS.to_vec();
+        keys.sort();
+        known.sort();
+        assert_eq!(keys, known);
     }
 
     #[test]
