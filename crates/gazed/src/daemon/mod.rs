@@ -67,6 +67,7 @@ const ATTENTION_MODEL_MISSING_DIAGNOSTIC: &str = "The attention check is on, but
 const ATTENTION_HELD_DIAGNOSTIC: &str =
     "Face matched. Look at the camera with your eyes open to continue.";
 const ATTENTION_GATE_DIAGNOSTIC: &str = "Face matched, but you were not facing the camera with your eyes open. Look at the screen and try again, or turn off auth.require_attention.";
+const OTHER_CAMERA_NO_MATCH_DIAGNOSTIC: &str = "Face matched on one camera, but the other camera did not recognize you. Try again, or check both cameras with `gaze doctor`.";
 const LIVENESS_GATE_DIAGNOSTIC: &str = "Face matched, but the liveness check did not pass. Move slightly and try again, or lower liveness.threshold.";
 const VERIFY_NO_FACE_TIMEOUT: Duration = Duration::from_secs(5);
 /// Bounds a face that stays badly framed: it refreshes the no-face deadline without ever
