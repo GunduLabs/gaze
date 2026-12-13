@@ -959,9 +959,7 @@ pub fn build_window(app: &libadwaita::Application, username: &str) {
                             Ok(connection) => gazed_unit_state_on(&connection).await.ok(),
                             Err(_) => None,
                         };
-                        let (title, description, retry) = daemon_state_text(state);
-                        status_page.set_title(title);
-                        status_page.set_description(Some(description));
+                        let retry = show_daemon_state(&status_page, state);
                         glib::timeout_future(retry).await;
                     }
                 }
