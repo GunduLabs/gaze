@@ -1568,13 +1568,21 @@ impl AuthDaemon {
                                             let matched = final_scores
                                                 .iter()
                                                 .any(|face| face.3 || face.6);
-                                            info!(matched, "VerifyStart: frame budget spent");
-                                            if matched {
-                                                let diagnostic = if rgb_attention_blocked || ir_attention_blocked {
-                                                    ATTENTION_GATE_DIAGNOSTIC
-                                                } else {
-                                                    LIVENESS_GATE_DIAGNOSTIC
-                                                };
+                                            let gated = final_scores.iter().any(|face| {
+                                                (face.3 && rgb_success_embed.is_none())
+                                                    || (face.6 && ir_success_embed.is_none())
+                                            });
+                                            info!(matched, gated, "VerifyStart: frame budget spent");
+                                            let diagnostic = if gated && (rgb_attention_blocked || ir_attention_blocked) {
+                                                Some(ATTENTION_GATE_DIAGNOSTIC)
+                                            } else if gated {
+                                                Some(LIVENESS_GATE_DIAGNOSTIC)
+                                            } else if matched {
+                                                Some(OTHER_CAMERA_NO_MATCH_DIAGNOSTIC)
+                                            } else {
+                                                None
+                                            };
+                                            if let Some(diagnostic) = diagnostic {
                                                 let _ = Self::verify_diagnostic(&ctxt, diagnostic).await;
                                             }
                                             let _ = Self::verify_status(&ctxt, VerifyResult::VerifyNoMatch, final_scores, rgb_status, ir_status).await;
