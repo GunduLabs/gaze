@@ -282,6 +282,7 @@ jobs:
             gettext \
             gcc \
             gcc-c++
+          dnf upgrade -y zstd
 
       - name: Install openSUSE Tumbleweed dependencies
         if: ${{ matrix.distro == 'opensuse' }}
