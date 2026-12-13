@@ -92,10 +92,6 @@ impl AuthDaemon {
 
     pub(super) fn username_uid(username: &str) -> fdo::Result<u32> {
         UserDatabase::validate_username(username).map_err(Self::map_user_db_error)?;
-
-        if username.contains('\0') {
-            return Err(fdo::Error::InvalidArgs("username contains NUL byte".into()));
-        }
         match nix::unistd::User::from_name(username) {
             Ok(Some(user)) => Ok(user.uid.as_raw()),
             Ok(None) => Err(fdo::Error::AccessDenied(format!(
@@ -424,8 +420,6 @@ impl AuthDaemon {
         Ok((caller_uid, target_uid))
     }
 
-    // The GDM greeter asks which login users have faces and cannot answer an
-    // interactive polkit challenge. `active` is (uid, is_greeter) for the seat.
     pub(super) fn config_read_allowed(caller_uid: u32, active_uid: Option<u32>) -> bool {
         caller_uid == 0 || active_uid == Some(caller_uid)
     }
@@ -479,6 +473,8 @@ impl AuthDaemon {
         ))
     }
 
+    // The GDM greeter asks which login users have faces and cannot answer an
+    // interactive polkit challenge. `active` is (uid, is_greeter) for the seat.
     pub(super) fn user_query_allowed(
         caller_uid: u32,
         target_uid: u32,
@@ -596,6 +592,10 @@ impl AuthDaemon {
             Ok(conn) => gaze_core::dbus::seat0_session_uids_on(&conn).await,
             Err(e) => Err(anyhow::anyhow!(e)),
         };
+        Self::seat_unoccupied(uids, target_uid)
+    }
+
+    pub(super) fn seat_unoccupied(uids: anyhow::Result<Vec<u32>>, target_uid: u32) -> bool {
         match uids {
             Ok(uids) => uids.iter().all(|uid| *uid == target_uid),
             Err(_) => false,
@@ -653,7 +653,6 @@ mod tests {
     use super::*;
     use gaze_core::config::AuthSurface;
     use gaze_core::dbus::ActiveSession;
-    use std::sync::Arc;
 
     #[test]
     fn polkit_face_auth_is_barred_while_a_gaze_admin_prompt_is_open() {
@@ -825,7 +824,6 @@ mod tests {
 
         fn add(&self, pid: u32, ppid: u32, comm: &str, environ: &[u8]) {
             let dir = self.root.path().join(pid.to_string());
-            // Embed parens/spaces in comm to exercise the stat parser.
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(
                 dir.join("stat"),
@@ -1033,11 +1031,13 @@ mod tests {
 
     #[test]
     fn seat_occupancy_ignores_the_target_and_fails_closed() {
-        // Only sessions belonging to somebody else count as occupancy.
-        assert!([1001, 1001].iter().all(|uid| *uid == 1001));
-        assert!(![1001, 1000].iter().all(|uid| *uid == 1001));
-        // An empty seat is unoccupied for any target.
-        assert!(Vec::<u32>::new().iter().all(|uid| *uid == 1001));
+        assert!(AuthDaemon::seat_unoccupied(Ok(vec![1001, 1001]), 1001));
+        assert!(!AuthDaemon::seat_unoccupied(Ok(vec![1001, 1000]), 1001));
+        assert!(AuthDaemon::seat_unoccupied(Ok(Vec::new()), 1001));
+        assert!(!AuthDaemon::seat_unoccupied(
+            Err(anyhow::anyhow!("logind unreachable")),
+            1001
+        ));
     }
 
     #[test]
@@ -1106,48 +1106,30 @@ mod tests {
 
     #[test]
     fn pam_internal_set_add_remove_clear_logic() {
-        let set = Arc::new(std::sync::Mutex::new(std::collections::HashSet::new()));
-
-        {
-            let mut s = set.lock().unwrap();
-            let norm = AuthDaemon::normalize_pam_service("/etc/pam.d/polkit-1");
-            if !norm.is_empty() {
-                s.insert(norm);
-            }
-            let norm2 = AuthDaemon::normalize_pam_service("gdm-face");
-            if !norm2.is_empty() {
-                s.insert(norm2);
-            }
+        let mut sets = HashMap::new();
+        for service in ["/etc/pam.d/polkit-1", "gdm-face"] {
+            add_pam_internal_service(
+                &mut sets,
+                1000,
+                ":1.42".to_string(),
+                AuthDaemon::normalize_pam_service(service),
+            );
         }
+        let services = |sets: &HashMap<u32, HashMap<String, std::collections::HashSet<String>>>| {
+            sets.get(&1000)
+                .and_then(|senders| senders.get(":1.42"))
+                .cloned()
+                .unwrap_or_default()
+        };
+        assert_eq!(
+            services(&sets),
+            ["polkit-1".to_string(), "gdm-face".to_string()].into()
+        );
 
-        {
-            let s = set.lock().unwrap();
-            assert!(s.contains("polkit-1"));
-            assert!(s.contains("gdm-face"));
-            assert_eq!(s.len(), 2);
-        }
+        remove_pam_internal_service(&mut sets, 1000, "polkit-1");
+        assert_eq!(services(&sets), ["gdm-face".to_string()].into());
 
-        {
-            let mut s = set.lock().unwrap();
-            let norm = AuthDaemon::normalize_pam_service("polkit-1");
-            s.remove(&norm);
-        }
-
-        {
-            let s = set.lock().unwrap();
-            assert!(!s.contains("polkit-1"));
-            assert!(s.contains("gdm-face"));
-            assert_eq!(s.len(), 1);
-        }
-
-        {
-            let mut s = set.lock().unwrap();
-            s.clear();
-        }
-
-        {
-            let s = set.lock().unwrap();
-            assert!(s.is_empty());
-        }
+        remove_pam_internal_service(&mut sets, 1000, "gdm-face");
+        assert!(sets.get(&1000).is_some_and(HashMap::is_empty));
     }
 }

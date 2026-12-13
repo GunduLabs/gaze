@@ -212,6 +212,32 @@ fn forget_pam_internal_sender(
     removed
 }
 
+fn add_pam_internal_service(
+    sets: &mut HashMap<u32, HashMap<String, std::collections::HashSet<String>>>,
+    owner: u32,
+    sender: String,
+    service: String,
+) {
+    sets.entry(owner)
+        .or_default()
+        .entry(sender)
+        .or_default()
+        .insert(service);
+}
+
+fn remove_pam_internal_service(
+    sets: &mut HashMap<u32, HashMap<String, std::collections::HashSet<String>>>,
+    owner: u32,
+    service: &str,
+) {
+    if let Some(senders) = sets.get_mut(&owner) {
+        for set in senders.values_mut() {
+            set.remove(service);
+        }
+        senders.retain(|_, set| !set.is_empty());
+    }
+}
+
 static CLAIM_EPOCH: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -942,7 +968,6 @@ mod tests {
         on_disk.storage.encrypt_templates = false;
         on_disk.liveness.enabled = true;
         let settings = ConfigState::new(on_disk);
-        assert!(!settings.read().await.storage.unlock_gnome_keyring);
         assert!(!settings.read().await.storage.unlock_gnome_keyring);
 
         let mut valid = Config::default();
