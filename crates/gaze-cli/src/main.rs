@@ -47,6 +47,14 @@ fn get_current_user() -> String {
     resolve_current_user(sudo_user, std::env::var("USER").ok())
 }
 
+fn user_flag(user: &str) -> String {
+    if user == get_current_user() {
+        String::new()
+    } else {
+        format!("--user {user} ")
+    }
+}
+
 fn face_completer(current: &std::ffi::OsStr) -> Vec<CompletionCandidate> {
     let Some(current) = current.to_str() else {
         return Vec::new();
@@ -146,12 +154,27 @@ fn command_may_be_challenged_as(command: &Commands, root: bool, current_user: &s
 const ESCALATION_MARKER: &str = "GAZE_ESCALATED";
 const ESCALATION_PRESERVED_ENV: [&str; 1] = ["XDG_RUNTIME_DIR"];
 
-fn reexec_as_root(name: &str) -> anyhow::Result<()> {
-    if std::env::var_os(ESCALATION_MARKER).is_some() {
-        anyhow::bail!("gaze {name} re-ran itself but did not gain root privileges");
+fn escalation_error(name: &str, already_escalated: bool, sudo_found: bool) -> Option<String> {
+    if already_escalated {
+        return Some(format!(
+            "gaze {name} re-ran itself but did not gain root privileges"
+        ));
     }
-    if !which("sudo") {
-        anyhow::bail!("gaze {name} needs root privileges, but sudo was not found");
+    if !sudo_found {
+        return Some(format!(
+            "gaze {name} needs root privileges, but sudo was not found"
+        ));
+    }
+    None
+}
+
+fn reexec_as_root(name: &str) -> anyhow::Result<()> {
+    if let Some(error) = escalation_error(
+        name,
+        std::env::var_os(ESCALATION_MARKER).is_some(),
+        which("sudo"),
+    ) {
+        anyhow::bail!(error);
     }
 
     let mut cmd = std::process::Command::new("sudo");
@@ -368,7 +391,7 @@ enum Commands {
         #[arg(short, long)]
         user: Option<String>,
     },
-    /// Configure daemon and GDM settings interactively, or read and change one setting
+    /// Configure Gaze settings interactively, or read and change one setting
     #[command(args_conflicts_with_subcommands = true)]
     Config {
         #[arg(long, help = "Print every setting as TOML and exit")]
@@ -435,6 +458,7 @@ async fn handle_enroll(
     face: &str,
     camera_system: u32,
     is_refine: bool,
+    next_steps: bool,
 ) -> anyhow::Result<()> {
     let term = Term::stdout();
 
@@ -592,7 +616,9 @@ async fn handle_enroll(
             style(user).green(),
             style(face).green()
         ))?;
-        term.write_line("Next: run gaze test, then gaze doctor to check desktop integration.")?;
+        if next_steps {
+            term.write_line("Next: run gaze test, then gaze doctor to check desktop integration.")?;
+        }
     } else if is_failed {
         Term::stderr().write_line(&format!(
             "{} Enrollment failed: {}",
@@ -609,6 +635,7 @@ async fn handle_test(
     user: &str,
     silent: bool,
     verbose: bool,
+    next_steps: bool,
 ) -> anyhow::Result<()> {
     let term = Term::stdout();
 
@@ -626,7 +653,7 @@ async fn handle_test(
                 "{} No faces enrolled for {}. Run {} to enroll a face.",
                 style("i").cyan().bold(),
                 style(user).bold(),
-                style("gaze add-face default").bold()
+                style(format!("gaze add-face {}default", user_flag(user))).bold()
             ))?;
         }
         std::process::exit(1);
@@ -841,17 +868,8 @@ async fn handle_test(
                 let matched = faces
                     .iter()
                     .find(|(_, _, _, rgb_p, _, _, ir_p)| *rgb_p || *ir_p)
-                    .map(|(n, _, rgb_pct, rgb_p, _, ir_pct, ir_p)| {
-                        let pct = if *rgb_p && *ir_p {
-                            rgb_pct.max(*ir_pct)
-                        } else if *rgb_p {
-                            *rgb_pct
-                        } else {
-                            *ir_pct
-                        };
-                        (n.clone(), pct)
-                    });
-                if let Some((face, _pct)) = matched {
+                    .map(|(n, ..)| n.clone());
+                if let Some(face) = matched {
                     term.write_line(&format!(
                         "{} Face recognized: {} ({}ms)",
                         style("✓").green().bold(),
@@ -870,7 +888,7 @@ async fn handle_test(
         }
     }
 
-    if authenticated && !silent && !verbose {
+    if authenticated && !silent && !verbose && next_steps {
         println!(
             "Recognition passed. Run gaze doctor to check lock screen and login integration; use --verbose for metrics."
         );
@@ -1032,6 +1050,7 @@ async fn run() -> anyhow::Result<()> {
                 &user.unwrap_or_else(get_current_user),
                 silent,
                 verbose,
+                true,
             )
             .await;
             if silent && result.is_err() {
@@ -1046,6 +1065,7 @@ async fn run() -> anyhow::Result<()> {
                 &face,
                 camera,
                 false,
+                true,
             )
             .await?;
         }
@@ -1055,6 +1075,7 @@ async fn run() -> anyhow::Result<()> {
                 &user.unwrap_or_else(get_current_user),
                 &face,
                 camera,
+                true,
                 true,
             )
             .await?;
@@ -1378,6 +1399,10 @@ mod tests {
             "alice"
         );
         assert_eq!(resolve_current_user(None, None), "root");
+        assert_eq!(
+            resolve_current_user(Some(String::new()), Some(String::new())),
+            "root"
+        );
     }
 
     #[test]
@@ -1414,21 +1439,6 @@ mod tests {
                 "{status:?} is a recoverable framing problem"
             );
         }
-    }
-
-    #[test]
-    fn resolve_current_user_ignores_empty_environment_values() {
-        assert_eq!(
-            resolve_current_user(Some(String::new()), Some("alice".into())),
-            "alice",
-            "an empty SUDO_USER must not win over USER"
-        );
-        assert_eq!(
-            resolve_current_user(Some(String::new()), Some(String::new())),
-            "root"
-        );
-        assert_eq!(resolve_current_user(None, None), "root");
-        assert_eq!(resolve_current_user(None, Some("bob".into())), "bob");
     }
 
     #[test]
@@ -1521,10 +1531,10 @@ mod tests {
 
     #[test]
     fn re_execution_refuses_to_loop_when_it_is_already_escalated() {
-        if std::env::var_os(ESCALATION_MARKER).is_none() {
-            return;
-        }
-        let err = reexec_as_root("add-face").expect_err("a second escalation would loop forever");
-        assert!(err.to_string().contains("did not gain root privileges"));
+        let looped = escalation_error("add-face", true, true).expect("a second escalation loops");
+        assert!(looped.contains("did not gain root privileges"));
+        let no_sudo = escalation_error("add-face", false, false).expect("sudo is required");
+        assert!(no_sudo.contains("sudo was not found"));
+        assert_eq!(escalation_error("add-face", false, true), None);
     }
 }

@@ -138,11 +138,7 @@ pub async fn handle_list_faces(
                 }
                 term.write_line("")?;
                 let stale = proxy.stale_faces(user).await.unwrap_or_default();
-                let user_flag = if user == crate::get_current_user() {
-                    String::new()
-                } else {
-                    format!("--user {user} ")
-                };
+                let user_flag = crate::user_flag(user);
                 for face in &stale {
                     term.write_line(&format!(
                         "{} '{}' was enrolled with a different face model and no longer matches. Run `gaze refine-face {}{}` to capture it again.",
@@ -170,7 +166,8 @@ pub async fn handle_list_faces(
 
 fn exit_face_not_found(face: &str, user: &str) -> ! {
     exit_with_error(&format!(
-        "Face '{face}' not found for '{user}'. Run `gaze list-faces` to see the enrolled faces."
+        "Face '{face}' not found for '{user}'. Run `{}` to see the enrolled faces.",
+        format!("gaze list-faces {}", crate::user_flag(user)).trim_end()
     ))
 }
 
@@ -280,9 +277,10 @@ pub async fn handle_duress(proxy: &GazeProxy<'_>, user: &str, clear: bool) -> an
     if locked {
         term.write_line(&format!(
             "Face authentication for {} is {} after a duress signal. Log in with your password, \
-             or run `gaze duress --clear`.",
+             or run `{}`.",
             style(user).bold(),
-            style("locked").red().bold()
+            style("locked").red().bold(),
+            format!("gaze duress --clear {}", crate::user_flag(user)).trim_end()
         ))?;
     } else {
         term.write_line(&format!(

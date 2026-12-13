@@ -48,7 +48,6 @@ fn user_config_home() -> Option<PathBuf> {
 }
 
 /// Returns colon-delimited desktop names for `contains` checks.
-/// The CLI does not link pam-gaze.
 pub(super) fn desktop_from_processes(uid: u32) -> String {
     use std::os::unix::fs::MetadataExt;
 
