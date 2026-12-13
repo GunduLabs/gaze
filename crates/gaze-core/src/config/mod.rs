@@ -891,7 +891,7 @@ impl AuthConfig {
     pub fn trusts_ssh_host(&self, host: &str) -> bool {
         self.ssh_trusted_hosts
             .iter()
-            .any(|entry| entry == "*" || entry == host)
+            .any(|entry| !entry.is_empty() && (entry == "*" || entry == host))
     }
 
     pub fn requires_confirmation(&self, surface: AuthSurface) -> bool {
@@ -2275,6 +2275,8 @@ mod tests {
         assert!(!auth.trusts_ssh_host("192.0.2.100"));
         let auth: AuthConfig = toml_edit::de::from_str("ssh_trusted_hosts = [\"*\"]\n").unwrap();
         assert!(auth.trusts_ssh_host("198.51.100.7"));
+        let auth: AuthConfig = toml_edit::de::from_str("ssh_trusted_hosts = [\"\"]\n").unwrap();
+        assert!(!auth.trusts_ssh_host(""));
     }
 
     #[test]
