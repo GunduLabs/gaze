@@ -400,10 +400,19 @@ fn process_step(step: Step, path: &Path) -> ProcessedStep {
             )
         });
 
+    let query = step.query.to_lowercase();
+    if !matches!(query.as_str(), "set_cur" | "get_cur") {
+        panic!(
+            "{}: step query must be set_cur or get_cur, not {:?}",
+            path.display(),
+            step.query
+        );
+    }
+
     ProcessedStep {
         unit: step.unit,
         selector: step.selector,
-        query: step.query.to_lowercase(),
+        query,
         bytes,
     }
 }
@@ -457,7 +466,7 @@ fn render_steps(out: &mut String, ident: &str, kind: &str, steps: &[ProcessedSte
     writeln!(out, "const {ident}_{kind}: &[IrControl] = &[").unwrap();
     for (idx, step) in steps.iter().enumerate() {
         let query = match step.query.as_str() {
-            "get_cur" | "get" => "IrQuery::GetCur",
+            "get_cur" => "IrQuery::GetCur",
             _ => "IrQuery::SetCur",
         };
         writeln!(
