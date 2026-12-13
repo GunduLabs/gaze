@@ -62,11 +62,12 @@ const VERIFY_TOO_DARK_TIMEOUT: Duration = Duration::from_secs(1);
 const VERIFY_RGB_FACELESS_GRACE: Duration = Duration::from_millis(500);
 const DURESS_LOCKED_DIAGNOSTIC: &str = "Face authentication is locked after a duress signal. Log in with your password, or run `gaze duress --clear`.";
 const LID_CLOSED_DIAGNOSTIC: &str = "The laptop lid is closed, so face authentication was skipped.";
-const DURESS_MODEL_MISSING_DIAGNOSTIC: &str = "Duress detection is on, but its eye model could not load, so closed eyes will not lock face authentication. Check `journalctl -u gazed`.";
+const DURESS_MODEL_MISSING_DIAGNOSTIC: &str = "Duress detection is on, but its eye model could not load, so face authentication is off until it does. Check `journalctl -u gazed`.";
 const ATTENTION_MODEL_MISSING_DIAGNOSTIC: &str = "The attention check is on, but its eye model could not load, so face authentication is off until it does. Check `journalctl -u gazed`.";
 const ATTENTION_HELD_DIAGNOSTIC: &str =
     "Face matched. Look at the camera with your eyes open to continue.";
 const ATTENTION_GATE_DIAGNOSTIC: &str = "Face matched, but you were not facing the camera with your eyes open. Look at the screen and try again, or turn off auth.require_attention.";
+const OTHER_CAMERA_NO_MATCH_DIAGNOSTIC: &str = "Face matched on one camera, but the other camera did not recognize you. Try again, or check both cameras with `gaze doctor`.";
 const LIVENESS_GATE_DIAGNOSTIC: &str = "Face matched, but the liveness check did not pass. Move slightly and try again, or lower liveness.threshold.";
 const VERIFY_NO_FACE_TIMEOUT: Duration = Duration::from_secs(5);
 /// Bounds a face that stays badly framed: it refreshes the no-face deadline without ever
@@ -209,6 +210,32 @@ fn forget_pam_internal_sender(
         !senders.is_empty()
     });
     removed
+}
+
+fn add_pam_internal_service(
+    sets: &mut HashMap<u32, HashMap<String, std::collections::HashSet<String>>>,
+    owner: u32,
+    sender: String,
+    service: String,
+) {
+    sets.entry(owner)
+        .or_default()
+        .entry(sender)
+        .or_default()
+        .insert(service);
+}
+
+fn remove_pam_internal_service(
+    sets: &mut HashMap<u32, HashMap<String, std::collections::HashSet<String>>>,
+    owner: u32,
+    service: &str,
+) {
+    if let Some(senders) = sets.get_mut(&owner) {
+        for set in senders.values_mut() {
+            set.remove(service);
+        }
+        senders.retain(|_, set| !set.is_empty());
+    }
 }
 
 static CLAIM_EPOCH: AtomicU64 = AtomicU64::new(0);
@@ -941,7 +968,6 @@ mod tests {
         on_disk.storage.encrypt_templates = false;
         on_disk.liveness.enabled = true;
         let settings = ConfigState::new(on_disk);
-        assert!(!settings.read().await.storage.unlock_gnome_keyring);
         assert!(!settings.read().await.storage.unlock_gnome_keyring);
 
         let mut valid = Config::default();

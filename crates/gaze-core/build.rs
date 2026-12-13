@@ -8,12 +8,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ProfileFile {
     device: Device,
     emitter: Emitter,
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Device {
     vendor_id: u16,
     product_id: u16,
@@ -24,6 +26,7 @@ struct Device {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Emitter {
     // Simple format.
     unit: Option<u8>,
@@ -36,6 +39,7 @@ struct Emitter {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Step {
     unit: u8,
     selector: u8,
@@ -323,6 +327,17 @@ fn parse_profile(path: &Path) -> ProcessedProfile {
         );
     }
 
+    let simple = p.emitter.unit.is_some()
+        || p.emitter.selector.is_some()
+        || p.emitter.control_bytes.is_some()
+        || p.emitter.off_control_bytes.is_some();
+    if simple && (p.emitter.on.is_some() || p.emitter.off.is_some()) {
+        panic!(
+            "{} mixes the simple emitter fields with emitter.on/emitter.off steps",
+            path.display()
+        );
+    }
+
     let (on, off) = if let Some(on_steps) = p.emitter.on {
         let on = on_steps
             .into_iter()
@@ -389,6 +404,17 @@ fn parse_profile(path: &Path) -> ProcessedProfile {
 }
 
 fn process_step(step: Step, path: &Path) -> ProcessedStep {
+    let sources = [
+        step.control_bytes.is_some(),
+        step.payload.is_some(),
+        step.size.is_some(),
+    ];
+    if sources.into_iter().filter(|set| *set).count() > 1 {
+        panic!(
+            "{}: a step takes only one of control_bytes, payload, or size",
+            path.display()
+        );
+    }
     let bytes = step
         .control_bytes
         .or(step.payload)
@@ -400,10 +426,19 @@ fn process_step(step: Step, path: &Path) -> ProcessedStep {
             )
         });
 
+    let query = step.query.to_lowercase();
+    if !matches!(query.as_str(), "set_cur" | "get_cur") {
+        panic!(
+            "{}: step query must be set_cur or get_cur, not {:?}",
+            path.display(),
+            step.query
+        );
+    }
+
     ProcessedStep {
         unit: step.unit,
         selector: step.selector,
-        query: step.query.to_lowercase(),
+        query,
         bytes,
     }
 }
@@ -457,7 +492,7 @@ fn render_steps(out: &mut String, ident: &str, kind: &str, steps: &[ProcessedSte
     writeln!(out, "const {ident}_{kind}: &[IrControl] = &[").unwrap();
     for (idx, step) in steps.iter().enumerate() {
         let query = match step.query.as_str() {
-            "get_cur" | "get" => "IrQuery::GetCur",
+            "get_cur" => "IrQuery::GetCur",
             _ => "IrQuery::SetCur",
         };
         writeln!(

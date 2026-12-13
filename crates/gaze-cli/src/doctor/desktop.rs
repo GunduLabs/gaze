@@ -31,8 +31,23 @@ pub(super) fn owning_uid() -> u32 {
         .unwrap_or_else(|| unsafe { libc::getuid() })
 }
 
+fn under_sudo() -> bool {
+    running_as_root() && owning_uid() != 0
+}
+
+fn user_config_home() -> Option<PathBuf> {
+    if under_sudo() {
+        return nix::unistd::User::from_uid(nix::unistd::Uid::from_raw(owning_uid()))
+            .ok()
+            .flatten()
+            .map(|user| user.dir.join(".config"));
+    }
+    std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
+}
+
 /// Returns colon-delimited desktop names for `contains` checks.
-/// The CLI does not link pam-gaze.
 pub(super) fn desktop_from_processes(uid: u32) -> String {
     use std::os::unix::fs::MetadataExt;
 
@@ -83,61 +98,69 @@ pub(super) fn gnome_extension_enable_steps() -> String {
 pub(super) fn check_desktop_integration(report: &mut Report) {
     let desktop = desktop_name();
     if desktop.contains("gnome") {
-        match command_output("gnome-extensions", &["list", "--enabled"]) {
-            Ok((true, output)) if output.lines().any(|line| line.trim() == GNOME_EXTENSION_ID) => {
-                report.pass("GNOME extension", "enabled for the current user");
-            }
-            Ok((true, _)) if extension_installed() => report.warning(
+        if under_sudo() {
+            report.off(
                 "GNOME extension",
-                "installed, but not enabled for the current user",
-                gnome_extension_enable_steps(),
-            ),
-            Ok((true, _)) => report.warning(
-                "GNOME extension",
-                "not installed for the current user",
-                format!(
-                    "Install the Gaze GNOME extension package (`gaze-gnome-extension`), reboot, then run `gnome-extensions enable {GNOME_EXTENSION_ID}`. See {GNOME_DOCS_URL}"
+                "not checked under sudo, which would read root's GNOME settings instead of yours",
+                "Run `gaze doctor` without sudo to check the GNOME extension and its lock-screen setting.",
+            );
+        } else {
+            match command_output("gnome-extensions", &["list", "--enabled"]) {
+                Ok((true, output)) if output.lines().any(|line| line.trim() == GNOME_EXTENSION_ID) => {
+                    report.pass("GNOME extension", "enabled for the current user");
+                }
+                Ok((true, _)) if extension_installed() => report.warning(
+                    "GNOME extension",
+                    "installed, but not enabled for the current user",
+                    gnome_extension_enable_steps(),
                 ),
-            ),
-            Ok((false, message)) => report.warning(
-                "GNOME extension",
-                format!("could not query extensions: {message}"),
-                "Verify GNOME Shell is running and reinstall the Gaze GNOME extension package.",
-            ),
-            Err(err) => report.warning(
-                "GNOME extension",
-                format!("could not query extensions: {err}"),
-                "Install the Gaze GNOME extension package for lock-screen authentication.",
-            ),
-        }
+                Ok((true, _)) => report.warning(
+                    "GNOME extension",
+                    "not installed for the current user",
+                    format!(
+                        "Install the Gaze GNOME extension package (`gaze-gnome-extension`), reboot, then run `gnome-extensions enable {GNOME_EXTENSION_ID}`. See {GNOME_DOCS_URL}"
+                    ),
+                ),
+                Ok((false, message)) => report.warning(
+                    "GNOME extension",
+                    format!("could not query extensions: {message}"),
+                    "Verify GNOME Shell is running and reinstall the Gaze GNOME extension package.",
+                ),
+                Err(err) => report.warning(
+                    "GNOME extension",
+                    format!("could not query extensions: {err}"),
+                    "Install the Gaze GNOME extension package for lock-screen authentication.",
+                ),
+            }
 
-        match extension_setting("enable-face-authentication") {
-            Ok((true, value)) if value == "true" => {
-                report.pass(
+            match extension_setting("enable-face-authentication") {
+                Ok((true, value)) if value == "true" => {
+                    report.pass(
+                        "GNOME lock-screen face authentication",
+                        "enabled for the current user",
+                    );
+                }
+                Ok((true, _)) => report.off(
                     "GNOME lock-screen face authentication",
-                    "enabled for the current user",
-                );
-            }
-            Ok((true, _)) => report.off(
-                "GNOME lock-screen face authentication",
-                "off for the current user, so the lock screen only takes your password",
-                format!(
-                    "Turn it on: {}.\n\
-                     From a terminal: `dconf write /org/gnome/shell/extensions/gaze/enable-face-authentication true`.\n\
-                     (`gsettings set {GNOME_EXTENSION_SCHEMA} ...` does the same, but cannot find the schema where it ships inside the extension directory, as on NixOS.)",
-                    gnome_prefs_path("Face authentication", "Enable face authentication (lock screen)")
+                    "off for the current user, so the lock screen only takes your password",
+                    format!(
+                        "Turn it on: {}.\n\
+                         From a terminal: `dconf write /org/gnome/shell/extensions/gaze/enable-face-authentication true`.\n\
+                         (`gsettings set {GNOME_EXTENSION_SCHEMA} ...` does the same, but cannot find the schema where it ships inside the extension directory, as on NixOS.)",
+                        gnome_prefs_path("Face authentication", "Enable face authentication (lock screen)")
+                    ),
                 ),
-            ),
-            Ok((false, message)) => report.warning(
-                "GNOME lock-screen face authentication",
-                format!("could not read the extension setting: {message}"),
-                "Reinstall the Gaze GNOME extension package.",
-            ),
-            Err(err) => report.warning(
-                "GNOME lock-screen face authentication",
-                format!("could not read the extension setting: {err}"),
-                "Reinstall the Gaze GNOME extension package.",
-            ),
+                Ok((false, message)) => report.warning(
+                    "GNOME lock-screen face authentication",
+                    format!("could not read the extension setting: {message}"),
+                    "Reinstall the Gaze GNOME extension package.",
+                ),
+                Err(err) => report.warning(
+                    "GNOME lock-screen face authentication",
+                    format!("could not read the extension setting: {err}"),
+                    "Reinstall the Gaze GNOME extension package.",
+                ),
+            }
         }
 
         let override_exists = Path::new(GDM_FACE_OVERRIDE_PATH).exists();
@@ -172,10 +195,7 @@ pub(super) fn check_desktop_integration(report: &mut Report) {
         }
     }
     if desktop.contains("hyprland") && !omarchy {
-        let config_home = std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")));
-        let config_path = config_home.map(|home| home.join("hypr/hyprlock.conf"));
+        let config_path = user_config_home().map(|home| home.join("hypr/hyprlock.conf"));
         let configured = config_path
             .as_ref()
             .and_then(|path| fs::read_to_string(path).ok())

@@ -60,7 +60,7 @@ if [ -d /run/systemd/system ]; then
     dconf update >/dev/null 2>&1 || true
     glib-compile-schemas /usr/share/glib-2.0/schemas >/dev/null 2>&1 || true
 
-    if command -v semodule >/dev/null 2>&1; then
+    if [ -f /usr/share/gaze/gaze-gdm-camera.pp ] && command -v semodule >/dev/null 2>&1; then
         if ! semodule -i /usr/share/gaze/gaze-gdm-camera.pp >/dev/null 2>&1; then
             echo "gaze: failed to load the gaze-gdm-camera SELinux policy;" >&2
             echo "gaze: face authentication at the GDM login screen will not work until you run" >&2

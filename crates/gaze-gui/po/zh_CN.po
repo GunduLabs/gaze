@@ -83,12 +83,6 @@ msgstr "无法开始录入：{error}"
 msgid "Could not start enrollment"
 msgstr "无法开始录入"
 
-msgid "Could not start camera"
-msgstr "无法启动摄像头"
-
-msgid "Close other camera apps, check the privacy shutter, or choose another camera in Settings."
-msgstr "请关闭其他使用摄像头的应用，检查隐私挡板，或在设置中选择其他摄像头。"
-
 msgid "ready"
 msgstr "就绪"
 

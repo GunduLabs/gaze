@@ -149,7 +149,7 @@ pub fn resolve_node_for(source: &str, want_color: bool) -> Option<String> {
         let end_digits = tail
             .find(|c: char| !c.is_ascii_digit())
             .unwrap_or(tail.len());
-        return Some(format!("/dev/video{}", &tail[..end_digits]));
+        return (end_digits > 0).then(|| format!("/dev/video{}", &tail[..end_digits]));
     }
 
     let target = source.strip_prefix("pipewiresrc target-object=")?.trim();
@@ -272,10 +272,7 @@ pub(super) fn classify_source(source: &str, want_color: bool) -> anyhow::Result<
         anyhow::bail!("invalid USB camera spec {source:?}; expected usb:VVVV:PPPP (hex VID:PID)");
     }
     if source.starts_with("/dev/video") {
-        let is_node = source
-            .strip_prefix("/dev/video")
-            .is_some_and(|index| !index.is_empty() && index.chars().all(|c| c.is_ascii_digit()));
-        if !is_node {
+        if !is_video_node(source) {
             anyhow::bail!("invalid V4L2 camera node {source:?}; expected /dev/video<number>");
         }
         return Ok(SourceElement::Element(format!("v4l2src device={source}")));
@@ -332,6 +329,12 @@ pub(super) fn select_usb_node(
                 .min_by_key(|n| video_node_index(&n.node).unwrap_or(u32::MAX))
                 .map(|n| n.node.clone())
         })
+}
+
+fn is_video_node(source: &str) -> bool {
+    source
+        .strip_prefix("/dev/video")
+        .is_some_and(|index| !index.is_empty() && index.chars().all(|c| c.is_ascii_digit()))
 }
 
 pub(super) fn video_node_index(node: &str) -> Option<u32> {
@@ -479,8 +482,12 @@ pub fn is_physical_node(node: &str) -> bool {
         return false;
     }
     let name = node.strip_prefix("/dev/").unwrap();
-    std::fs::canonicalize(format!("/sys/class/video4linux/{name}/device"))
-        .is_ok_and(|path| has_physical_bus_ancestor(&path))
+    std::fs::canonicalize(
+        std::path::Path::new(V4L2_CLASS_DIR)
+            .join(name)
+            .join("device"),
+    )
+    .is_ok_and(|path| has_physical_bus_ancestor(&path))
 }
 
 fn has_physical_bus_ancestor(path: &std::path::Path) -> bool {
@@ -670,10 +677,7 @@ pub fn resolve_privileged_node(
         return resolve_usb_video_node(vid, pid, want_color);
     }
     if source.starts_with("/dev/video") {
-        let is_node = source
-            .strip_prefix("/dev/video")
-            .is_some_and(|index| !index.is_empty() && index.chars().all(|c| c.is_ascii_digit()));
-        return is_node.then(|| source.to_string());
+        return is_video_node(source).then(|| source.to_string());
     }
     match v4l2_fallback_for(source) {
         V4l2Fallback::AnyDevice => pick_v4l2_node(want_color, allow_nonphysical),
@@ -731,6 +735,10 @@ pub(super) fn query_v4l2_device_caps(node: &str) -> Option<u32> {
         .custom_flags(libc::O_NONBLOCK)
         .open(node)
         .ok()?;
+    query_fd_device_caps(file.as_raw_fd()).ok()
+}
+
+pub(super) fn query_fd_device_caps(fd: std::os::fd::RawFd) -> nix::Result<u32> {
     let mut cap = V4l2Capability {
         _driver: [0; 16],
         _card: [0; 32],
@@ -740,8 +748,8 @@ pub(super) fn query_v4l2_device_caps(node: &str) -> Option<u32> {
         device_caps: 0,
         _reserved: [0; 3],
     };
-    unsafe { ioctl::querycap(file.as_raw_fd(), &mut cap) }.ok()?;
-    Some(effective_device_caps(cap.capabilities, cap.device_caps))
+    unsafe { ioctl::querycap(fd, &mut cap) }?;
+    Ok(effective_device_caps(cap.capabilities, cap.device_caps))
 }
 
 pub(super) fn node_supports_video_capture(node: &str) -> bool {

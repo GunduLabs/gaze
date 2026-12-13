@@ -223,7 +223,7 @@ unsafe fn do_authenticate_sequential(pamh: PamHandle, flags: c_int, options: Pam
     let is_polkit = matches!(service, Some(ref s) if s == "polkit-1");
 
     let matched = rt.block_on(async {
-        let (config, proxy) = setup_auth_env().await.map_err(|_| PAM_AUTHINFO_UNAVAIL)?;
+        let (config, proxy) = setup_auth_env().await.ok_or(PAM_AUTHINFO_UNAVAIL)?;
         if confirmation_requires_fallback(Some(&config.auth), service.as_deref()) {
             return Err(PAM_IGNORE);
         }
@@ -778,9 +778,8 @@ unsafe fn do_authenticate_simultaneous(
         Err(code) => return code,
     };
 
-    let (config, proxy) = match rt.block_on(setup_auth_env()) {
-        Ok(environment) => environment,
-        Err(_) => return PAM_AUTHINFO_UNAVAIL,
+    let Some((config, proxy)) = rt.block_on(setup_auth_env()) else {
+        return PAM_AUTHINFO_UNAVAIL;
     };
     if confirmation_requires_fallback(Some(&config.auth), service.as_deref()) {
         return PAM_IGNORE;

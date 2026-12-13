@@ -32,15 +32,20 @@ pub const TPM_RAW_DEVICE: &str = "/dev/tpm0";
 pub const TPM_DEVICES: [&str; 2] = [TPM_RM_DEVICE, TPM_RAW_DEVICE];
 
 fn local_device_context() -> anyhow::Result<Context> {
+    let mut last_error = None;
     for device in TPM_DEVICES {
         if Path::new(device).exists() {
             let config = DeviceConfig::from_str(device)?;
-            if let Ok(context) = Context::new(TctiNameConf::Device(config)) {
-                return Ok(context);
+            match Context::new(TctiNameConf::Device(config)) {
+                Ok(context) => return Ok(context),
+                Err(error) => last_error = Some(format!("{device}: {error}")),
             }
         }
     }
-    Err(anyhow!("no usable local TPM 2.0 device"))
+    match last_error {
+        Some(error) => Err(anyhow!("no usable local TPM 2.0 device ({error})")),
+        None => Err(anyhow!("no usable local TPM 2.0 device")),
+    }
 }
 
 // Nothing about this parent is stored on disk. CreatePrimary re-derives the identical key

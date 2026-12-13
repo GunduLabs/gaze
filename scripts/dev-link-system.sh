@@ -12,7 +12,7 @@ Point the locally installed Gaze runtime at this checkout's release artifacts.
 
 Run as root after building release artifacts as your normal user:
 
-    cargo build --workspace --release
+    just build-rust build-locales
     sudo scripts/dev-link-system.sh enable
 
 This links:
@@ -115,7 +115,7 @@ require_artifacts() {
         fi
     done
 
-    [ "$missing" -eq 0 ] || die "Build first: cargo build --workspace --release"
+    [ "$missing" -eq 0 ] || die "Build first: just build-rust"
 }
 
 require_installed_unit() {
