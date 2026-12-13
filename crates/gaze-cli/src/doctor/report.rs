@@ -51,7 +51,7 @@ pub(super) fn write(report: &Report, username: &str) -> anyhow::Result<PathBuf> 
         &fs::read_to_string(CONFIG_PATH).unwrap_or_else(|e| format!("unreadable: {e}")),
     );
 
-    let text = redact(&out, username, &hostname());
+    let text = redact(&out, &[username, &crate::get_current_user()], &hostname());
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -159,9 +159,12 @@ fn hostname() -> String {
         .unwrap_or_default()
 }
 
-fn redact(text: &str, username: &str, hostname: &str) -> String {
+fn redact(text: &str, usernames: &[&str], hostname: &str) -> String {
+    let mut secrets: Vec<(&str, &str)> = usernames.iter().map(|name| (*name, "<user>")).collect();
+    secrets.push((hostname, "<host>"));
+    secrets.sort_by_key(|(secret, _)| std::cmp::Reverse(secret.len()));
     let mut text = text.to_string();
-    for (secret, placeholder) in [(hostname, "<host>"), (username, "<user>")] {
+    for (secret, placeholder) in secrets {
         if secret.len() >= 3 && secret != "root" {
             text = text.replace(secret, placeholder);
         }
@@ -176,12 +179,20 @@ mod tests {
     #[test]
     fn the_report_hides_the_user_and_host_but_keeps_short_or_generic_names() {
         let text = "alice@laptop-7: /home/alice/.config ok; root and al stay";
-        let redacted = redact(text, "alice", "laptop-7");
+        let redacted = redact(text, &["alice"], "laptop-7");
         assert_eq!(
             redacted,
             "<user>@<host>: /home/<user>/.config ok; root and al stay"
         );
-        assert_eq!(redact("root login", "root", ""), "root login");
-        assert_eq!(redact("al ok", "al", ""), "al ok");
+        assert_eq!(redact("root login", &["root"], ""), "root login");
+        assert_eq!(redact("al ok", &["al"], ""), "al ok");
+        assert_eq!(
+            redact(
+                "bob ran it for bobby on bobs-pc",
+                &["bobby", "bob"],
+                "bobs-pc"
+            ),
+            "<user> ran it for <user> on <host>"
+        );
     }
 }

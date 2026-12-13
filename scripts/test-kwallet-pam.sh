@@ -31,7 +31,10 @@ for service in sddm plasmalogin plasmalogin-fingerprint; do
     test "$(grep -c 'session.*pam_kwallet5.so auto_start' "$test_dir/pam/$service")" = 1
     cp "$test_dir/pam/$service" "$test_dir/$service.managed"
 done
-! grep -q kwallet "$GAZE_KDE_PAM_FILE"
+if grep -q kwallet "$GAZE_KDE_PAM_FILE"; then
+    echo "FAIL: kwallet leaked into the lock screen slot" >&2
+    exit 1
+fi
 sh "$helper" status >/dev/null
 sh "$helper" enable-login >/dev/null
 for service in sddm plasmalogin plasmalogin-fingerprint; do
