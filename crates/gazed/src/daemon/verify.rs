@@ -618,12 +618,15 @@ impl AuthDaemon {
                 }
             };
 
-            if duress_cfg.enabled && eye_state_arc.lock().await.is_none() {
-                let _ = Self::verify_diagnostic(&ctxt, DURESS_MODEL_MISSING_DIAGNOSTIC).await;
-            }
-            if require_attention && eye_state_arc.lock().await.is_none() {
-                error!("The attention check is enabled but the eye-state model is unavailable");
-                let _ = Self::verify_diagnostic(&ctxt, ATTENTION_MODEL_MISSING_DIAGNOSTIC).await;
+            if (duress_cfg.enabled || require_attention) && eye_state_arc.lock().await.is_none() {
+                let diagnostic = if duress_cfg.enabled {
+                    error!("Duress detection is enabled but the eye-state model is unavailable");
+                    DURESS_MODEL_MISSING_DIAGNOSTIC
+                } else {
+                    error!("The attention check is enabled but the eye-state model is unavailable");
+                    ATTENTION_MODEL_MISSING_DIAGNOSTIC
+                };
+                let _ = Self::verify_diagnostic(&ctxt, diagnostic).await;
                 let _ = Self::verify_status(
                     &ctxt,
                     VerifyResult::VerifyNoMatch,
@@ -738,7 +741,7 @@ impl AuthDaemon {
                         biased;
                         _ = &mut rx => {
                             info!("VerifyStart: cancelled during start delay");
-                            let _ = Self::verify_status(&ctxt, VerifyResult::VerifyNoMatch, Vec::new(), CaptureStatus::NoFace, CaptureStatus::NoFace).await;
+                            let _ = Self::verify_status(&ctxt, VerifyResult::VerifyNoMatch, Vec::new(), CaptureStatus::Unused, CaptureStatus::Unused).await;
                             return;
                         }
                         changed = sleeping.changed() => {
@@ -1568,13 +1571,21 @@ impl AuthDaemon {
                                             let matched = final_scores
                                                 .iter()
                                                 .any(|face| face.3 || face.6);
-                                            info!(matched, "VerifyStart: frame budget spent");
-                                            if matched {
-                                                let diagnostic = if rgb_attention_blocked || ir_attention_blocked {
-                                                    ATTENTION_GATE_DIAGNOSTIC
-                                                } else {
-                                                    LIVENESS_GATE_DIAGNOSTIC
-                                                };
+                                            let gated = final_scores.iter().any(|face| {
+                                                (face.3 && rgb_success_embed.is_none())
+                                                    || (face.6 && ir_success_embed.is_none())
+                                            });
+                                            info!(matched, gated, "VerifyStart: frame budget spent");
+                                            let diagnostic = if gated && (rgb_attention_blocked || ir_attention_blocked) {
+                                                Some(ATTENTION_GATE_DIAGNOSTIC)
+                                            } else if gated {
+                                                Some(LIVENESS_GATE_DIAGNOSTIC)
+                                            } else if matched {
+                                                Some(OTHER_CAMERA_NO_MATCH_DIAGNOSTIC)
+                                            } else {
+                                                None
+                                            };
+                                            if let Some(diagnostic) = diagnostic {
                                                 let _ = Self::verify_diagnostic(&ctxt, diagnostic).await;
                                             }
                                             let _ = Self::verify_status(&ctxt, VerifyResult::VerifyNoMatch, final_scores, rgb_status, ir_status).await;
