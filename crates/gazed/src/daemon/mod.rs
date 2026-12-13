@@ -62,7 +62,7 @@ const VERIFY_TOO_DARK_TIMEOUT: Duration = Duration::from_secs(1);
 const VERIFY_RGB_FACELESS_GRACE: Duration = Duration::from_millis(500);
 const DURESS_LOCKED_DIAGNOSTIC: &str = "Face authentication is locked after a duress signal. Log in with your password, or run `gaze duress --clear`.";
 const LID_CLOSED_DIAGNOSTIC: &str = "The laptop lid is closed, so face authentication was skipped.";
-const DURESS_MODEL_MISSING_DIAGNOSTIC: &str = "Duress detection is on, but its eye model could not load, so closed eyes will not lock face authentication. Check `journalctl -u gazed`.";
+const DURESS_MODEL_MISSING_DIAGNOSTIC: &str = "Duress detection is on, but its eye model could not load, so face authentication is off until it does. Check `journalctl -u gazed`.";
 const ATTENTION_MODEL_MISSING_DIAGNOSTIC: &str = "The attention check is on, but its eye model could not load, so face authentication is off until it does. Check `journalctl -u gazed`.";
 const ATTENTION_HELD_DIAGNOSTIC: &str =
     "Face matched. Look at the camera with your eyes open to continue.";
