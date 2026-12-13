@@ -618,12 +618,15 @@ impl AuthDaemon {
                 }
             };
 
-            if duress_cfg.enabled && eye_state_arc.lock().await.is_none() {
-                let _ = Self::verify_diagnostic(&ctxt, DURESS_MODEL_MISSING_DIAGNOSTIC).await;
-            }
-            if require_attention && eye_state_arc.lock().await.is_none() {
-                error!("The attention check is enabled but the eye-state model is unavailable");
-                let _ = Self::verify_diagnostic(&ctxt, ATTENTION_MODEL_MISSING_DIAGNOSTIC).await;
+            if (duress_cfg.enabled || require_attention) && eye_state_arc.lock().await.is_none() {
+                let diagnostic = if duress_cfg.enabled {
+                    error!("Duress detection is enabled but the eye-state model is unavailable");
+                    DURESS_MODEL_MISSING_DIAGNOSTIC
+                } else {
+                    error!("The attention check is enabled but the eye-state model is unavailable");
+                    ATTENTION_MODEL_MISSING_DIAGNOSTIC
+                };
+                let _ = Self::verify_diagnostic(&ctxt, diagnostic).await;
                 let _ = Self::verify_status(
                     &ctxt,
                     VerifyResult::VerifyNoMatch,
@@ -738,7 +741,7 @@ impl AuthDaemon {
                         biased;
                         _ = &mut rx => {
                             info!("VerifyStart: cancelled during start delay");
-                            let _ = Self::verify_status(&ctxt, VerifyResult::VerifyNoMatch, Vec::new(), CaptureStatus::NoFace, CaptureStatus::NoFace).await;
+                            let _ = Self::verify_status(&ctxt, VerifyResult::VerifyNoMatch, Vec::new(), CaptureStatus::Unused, CaptureStatus::Unused).await;
                             return;
                         }
                         changed = sleeping.changed() => {
