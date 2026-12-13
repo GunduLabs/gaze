@@ -554,21 +554,21 @@ impl V4l2IrCamera {
 
         let mut fmt = V4l2Format::default();
         xioctl(|| unsafe { ioctl::g_fmt(fd, &mut fmt) })?;
-        let current_pix = unsafe { *fmt.fmt.pix };
-        let mut desired = current_pix;
+        let mut desired = unsafe { *fmt.fmt.pix };
         desired.pixelformat = V4L2_PIX_FMT_GREY;
         if let Some((w, h)) = requested_size.or_else(|| largest_grey_frame_size(fd)) {
             desired.width = w;
             desired.height = h;
         }
-        if desired.pixelformat != current_pix.pixelformat
-            || desired.width != current_pix.width
-            || desired.height != current_pix.height
-        {
-            fmt.type_ = V4L2_BUF_TYPE_VIDEO_CAPTURE;
-            fmt.fmt.pix = ManuallyDrop::new(desired);
-            xioctl(|| unsafe { ioctl::s_fmt(fd, &mut fmt) })?;
-        }
+        fmt.type_ = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+        fmt.fmt.pix = ManuallyDrop::new(desired);
+        xioctl(|| unsafe { ioctl::s_fmt(fd, &mut fmt) }).map_err(|err| {
+            if err.raw_os_error() == Some(libc::EBUSY) {
+                anyhow::anyhow!("Device '{node}' is busy (EBUSY)")
+            } else {
+                anyhow::anyhow!("VIDIOC_S_FMT failed on {node}: {err}")
+            }
+        })?;
 
         let pix = unsafe { *fmt.fmt.pix };
         anyhow::ensure!(
