@@ -149,8 +149,11 @@ maintain your own `gdm-face` file, use this auth order, and keep the session lin
 
 ```pam
 auth    required   pam_env.so
-auth    [success=1 default=ignore] pam_gaze.so
+auth    requisite  pam_faillock.so preauth
+auth    [success=2 auth_err=ignore default=1] pam_gaze.so
+auth    [default=die] pam_faillock.so authfail
 auth    requisite  pam_deny.so
+auth    required   pam_faillock.so authsucc
 auth    required   pam_permit.so
 -auth   optional   pam_gnome_keyring.so use_authtok
 -auth   optional   pam_oo7.so
@@ -159,7 +162,7 @@ auth    required   pam_permit.so
 -session optional  pam_oo7.so auto_start
 ```
 
-The auth hook saves the token; the `session` hook starts and unlocks the keyring.
+The `pam_faillock.so` lines keep lockout counting for face attempts, as in the packaged `gdm-face`. The auth hook saves the token; the `session` hook starts and unlocks the keyring.
 Fedora 45 and later replace GNOME Keyring with oo7, so the stack carries both
 modules. The leading `-` skips whichever one is not installed. This only works with `pam_gaze.so` in its default sequential mode; the
 `simultaneous` option does not supply the token.
