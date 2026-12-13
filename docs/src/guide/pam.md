@@ -14,8 +14,8 @@ If you specifically want GNOME lock screen or GDM login behavior, use the [GNOME
 
 - `pam_gaze.so` (supports sequential, simultaneous, and retry modes)
 
-`pam_gaze_grosshack.so` also still ships on openSUSE as a compatibility shim for
-old configurations. It is deprecated, prints a notice on every authentication,
+`pam_gaze_grosshack.so` also still ships in every package as a compatibility shim
+for old configurations. It is deprecated, prints a notice on every authentication,
 and will be removed; it does nothing that `pam_gaze.so simultaneous` does not.
 
 In sequential mode (the default), Gaze tries face authentication first and then

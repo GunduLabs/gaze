@@ -200,7 +200,7 @@ for example because a video call already holds it. In that case Gaze logs the
 camera error and keeps going with IR instead of falling back to your password.
 `and` still fails, since it always needs both spectra.
 
-RGB that finds no face at all for a second counts as too dark too. Some cameras,
+RGB that finds no face at all for half a second counts as too dark too. Some cameras,
 such as libcamera sources on Intel IPU6 laptops, raise their gain in a dark room
 until the noise is brighter than `dark_luma_threshold`, so the frame never
 measures as dark. If RGB sees a face that does not match, IR alone is still not

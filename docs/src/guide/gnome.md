@@ -65,11 +65,12 @@ gnome-extensions prefs gaze@gundulabs.com
 
 Or open the **Extensions** app (Extension Manager works too), find **Gaze**, and open its settings from the row.
 
-The window has a single **Behavior** page with two groups:
+The window has a single **Behavior** page with three groups:
 
 | Group | Contains |
 |---|---|
 | **Face authentication** | `Enable face authentication (lock screen)`, `Face retry mode`, `Maximum face tries`. Applies to this session's lock screen only. |
+| **Enrollment** | `Enrolled faces`, which says whether this account has a face enrolled, and an `Open Gaze` button that opens the Gaze app. |
 | **GDM login screen** | `Enable face authentication at GDM login`. Applies to the login screen and asks for admin authorization. |
 
 ## Retry behavior
@@ -105,7 +106,7 @@ To set these for the GDM login screen, write them into the same
 
 ## Enroll a face
 
-Enrollment does not live in the extension preferences. Use the Gaze settings app or the CLI:
+The extension preferences only show whether a face is enrolled. Enroll in the Gaze settings app or with the CLI:
 
 ```bash
 gaze-gui             # Faces list, press + to enroll
