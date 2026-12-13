@@ -294,48 +294,45 @@ pub(super) fn process_frame_sync(
     }
 }
 
+type UnpaddedFrame<'a> = (
+    image::ImageBuffer<image::Rgb<u8>, &'a [u8]>,
+    [u32; 4],
+    [f32; 4],
+);
+
 // Strip the square padding first, since its black bars read as a replay bezel
 // to the anti-spoof model.
-pub(super) fn crop_liveness_face(data: &FaceData) -> anyhow::Result<image::RgbImage> {
+fn unpadded_liveness_frame<'a>(
+    data: &'a FaceData,
+    spectrum: &str,
+) -> anyhow::Result<UnpaddedFrame<'a>> {
     let mat_rgb = data
         .liveness_frame
         .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("liveness frame was not retained"))?;
+        .ok_or_else(|| anyhow::anyhow!("{spectrum}liveness frame was not retained"))?;
     let rgb = mat_to_rgb(mat_rgb)?;
     let (frame_w, frame_h) = data.frame_size;
     let frame_w = frame_w.min(rgb.width()).max(1);
     let frame_h = frame_h.min(rgb.height()).max(1);
     let pad_x = (rgb.width() - frame_w) / 2;
     let pad_y = (rgb.height() - frame_h) / 2;
-    let content = image::imageops::crop_imm(&rgb, pad_x, pad_y, frame_w, frame_h);
     let bbox = [
         data.bbox[0] - pad_x as f32,
         data.bbox[1] - pad_y as f32,
         data.bbox[2] - pad_x as f32,
         data.bbox[3] - pad_y as f32,
     ];
-    crate::liveness::crop_face(&*content, bbox)
+    Ok((rgb, [pad_x, pad_y, frame_w, frame_h], bbox))
+}
+
+pub(super) fn crop_liveness_face(data: &FaceData) -> anyhow::Result<image::RgbImage> {
+    let (rgb, [x, y, w, h], bbox) = unpadded_liveness_frame(data, "")?;
+    crate::liveness::crop_face(&*image::imageops::crop_imm(&rgb, x, y, w, h), bbox)
 }
 
 pub(super) fn crop_ir_liveness_face(data: &FaceData) -> anyhow::Result<image::RgbImage> {
-    let mat_rgb = data
-        .liveness_frame
-        .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("IR liveness frame was not retained"))?;
-    let rgb = mat_to_rgb(mat_rgb)?;
-    let (frame_w, frame_h) = data.frame_size;
-    let frame_w = frame_w.min(rgb.width()).max(1);
-    let frame_h = frame_h.min(rgb.height()).max(1);
-    let pad_x = (rgb.width() - frame_w) / 2;
-    let pad_y = (rgb.height() - frame_h) / 2;
-    let content = image::imageops::crop_imm(&rgb, pad_x, pad_y, frame_w, frame_h);
-    let bbox = [
-        data.bbox[0] - pad_x as f32,
-        data.bbox[1] - pad_y as f32,
-        data.bbox[2] - pad_x as f32,
-        data.bbox[3] - pad_y as f32,
-    ];
-    crate::liveness::crop_ir_face(&*content, bbox)
+    let (rgb, [x, y, w, h], bbox) = unpadded_liveness_frame(data, "IR ")?;
+    crate::liveness::crop_ir_face(&*image::imageops::crop_imm(&rgb, x, y, w, h), bbox)
 }
 
 pub fn load_eye_state(
@@ -576,7 +573,9 @@ impl AuthDaemon {
             match loaded {
                 Ok(Ok(classifier)) => *self.eye_state.lock().await = Some(classifier),
                 Ok(Err(e)) => {
-                    warn!("Duress detection is enabled but the eye-state model failed to load: {e}")
+                    warn!(
+                        "Duress detection or the attention check needs the eye-state model, but it failed to load: {e}"
+                    )
                 }
                 Err(e) => warn!("Loading the eye-state model panicked: {e}"),
             }
