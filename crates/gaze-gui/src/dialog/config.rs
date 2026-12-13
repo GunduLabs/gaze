@@ -196,7 +196,7 @@ fn drain_config_apply_queue(queue: &ApplyQueue) {
                     let report_error = queue.borrow().report_error.clone();
                     report_error(trf(
                         "Failed to apply config: {error}",
-                        &[("error", &e.to_string())],
+                        &[("error", &format!("{e:#}"))],
                     ));
                 }
             }
@@ -1594,7 +1594,7 @@ fn build_config_dialog(
                             *proxy_cell.borrow_mut() = None;
                             overlay.add_toast(libadwaita::Toast::new(&trf(
                                 "Failed to load configuration: {error}",
-                                &[("error", &e.to_string())],
+                                &[("error", &format!("{e:#}"))],
                             )));
                         }
                     }
