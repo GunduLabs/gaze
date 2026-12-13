@@ -20,7 +20,6 @@ libc.workspace = true
 nix = { workspace = true, features = ["ioctl"] }
 zbus.workspace = true
 serde = { workspace = true, features = ["derive"] }
-serde_plain.workspace = true
 tracing.workspace = true
 toml_edit = { workspace = true, features = ["serde"] }
 strum.workspace = true
@@ -32,4 +31,5 @@ toml_edit = { workspace = true, features = ["serde"] }
 serde = { workspace = true, features = ["derive"] }
 
 [dev-dependencies]
+serde_plain.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "time"] }
