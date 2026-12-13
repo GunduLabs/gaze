@@ -970,7 +970,7 @@ pub async fn session_paths_on(connection: &zbus::Connection) -> anyhow::Result<V
 }
 
 /// The `RemoteHost` of the first live remote session of `uid` from a host `trusted` does not
-/// accept, or `None` when there is no such session. An empty host means logind has none.
+/// accept, or `None` when there is no such session. An empty host means it could not be read.
 pub async fn uid_remote_session_host_on(
     connection: &zbus::Connection,
     uid: u32,
