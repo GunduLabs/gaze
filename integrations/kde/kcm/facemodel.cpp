@@ -3,6 +3,8 @@
 
 #include "facemodel.h"
 
+#include <algorithm>
+
 int FaceModel::rowCount(const QModelIndex &parent) const
 {
     return parent.isValid() ? 0 : m_faces.size();

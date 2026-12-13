@@ -808,18 +808,24 @@ class GazeCinnamonExtension {
         return;
       }
       if (INTERNAL_ERROR_MAP.has(trimmed)) {
-        this._infoLabel.text = safeGettext(INTERNAL_ERROR_MAP.get(trimmed));
+        if (this._infoLabel) {
+          this._infoLabel.text = safeGettext(INTERNAL_ERROR_MAP.get(trimmed));
+        }
         return;
       }
       if (trimmed?.startsWith("GAZE_MSG_")) {
-        this._infoLabel.text =
-          safeGettext(
-            "Face authentication failed. Please enter your password.",
-          ) || "Face authentication failed. Please enter your password.";
+        if (this._infoLabel) {
+          this._infoLabel.text =
+            safeGettext(
+              "Face authentication failed. Please enter your password.",
+            ) || "Face authentication failed. Please enter your password.";
+        }
         return;
       }
       if (trimmed && FACE_STATUS_UPDATES.has(trimmed)) {
-        this._infoLabel.text = safeGettext(trimmed) || trimmed;
+        if (this._infoLabel) {
+          this._infoLabel.text = safeGettext(trimmed) || trimmed;
+        }
         return;
       }
       exitUnlockConfirmMode(this);
@@ -864,7 +870,6 @@ class GazeCinnamonExtension {
     proto._gazeOriginalOnAuthSuccess = proto._onAuthSuccess;
     proto._onAuthSuccess = function () {
       this._faceFailCounter = 0;
-      this._faceAuthFailed = false;
       if (
         this._infoLabel &&
         this._infoLabel.text === (safeGettext(FACE_HINT_TEXT) || FACE_HINT_TEXT)
@@ -892,15 +897,12 @@ class GazeCinnamonExtension {
         try {
           this.initializePam();
         } catch (e) {}
-      } else {
-        this._faceAuthFailed = true;
       }
     };
 
     proto._gazeOriginalOnAuthCancel = proto._onAuthCancel;
     proto._onAuthCancel = function () {
       this._faceFailCounter = 0;
-      this._faceAuthFailed = false;
       if (
         this._infoLabel &&
         this._infoLabel.text === (safeGettext(FACE_HINT_TEXT) || FACE_HINT_TEXT)
