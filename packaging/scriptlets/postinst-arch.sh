@@ -60,7 +60,11 @@ insert_pam_gaze() {
 	pam_auth_stack_supports_gaze_insert "$pam_file" || supports_insert=$?
 	if [ "$supports_insert" -eq 2 ]; then
 		printf '\n\033[1;33m[Gaze Notice]\033[0m %s has no supported auth line, so pam_gaze.so was not added.\n' "$pam_file" >&2
-		printf 'Add a "-auth requisite pam_faillock.so preauth" gate and "auth sufficient pam_gaze.so" to it by hand, then restart polkit.\n' >&2
+		restart_hint=
+		case "$pam_file" in
+		*/polkit-1) restart_hint=', then restart polkit' ;;
+		esac
+		printf 'Add a "-auth requisite pam_faillock.so preauth" gate and "auth sufficient pam_gaze.so" to it by hand%s.\n' "$restart_hint" >&2
 		printf 'See https://gaze.gundulabs.com/guide/pam for the full stack.\n\n' >&2
 		return 0
 	elif [ "$supports_insert" -ne 0 ]; then

@@ -4,6 +4,10 @@
 
 set -e
 
+case "${1:-}" in
+1 | 2 | upgrade | failed-upgrade | abort-upgrade | abort-install) exit 0 ;;
+esac
+
 cat <<'EOF'
 
 Gaze hyprlock PAM service removed.

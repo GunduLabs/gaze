@@ -66,8 +66,8 @@ ${OPENCV_CONTENTS}
     dst: "/usr/lib/systemd/system/gazed.service"
     file_info:
       mode: 0644
-  # Lets a greeter running as xdm_t open the camera; both the GNOME and KDE
-  # packages load it, so the base package is the one place that ships it.
+  # Lets a greeter running as xdm_t open the camera; both the base package and
+  # the GNOME extension load it, so the base package is the one place that ships it.
   - src: "dist/selinux/gaze-gdm-camera.pp"
     dst: "/usr/share/gaze/gaze-gdm-camera.pp"
     packager: rpm

@@ -10,6 +10,9 @@ AVAILABLE OPTIONAL FEATURES
 with-face-simultaneous::
     Attempts facial authentication simultaneously with the password prompt.
 
+with-face-retry::
+    Adds another facial authentication attempt after a rejected password.
+
 with-faillock::
     Enable account locking in case of too many consecutive
     authentication failures.
@@ -42,9 +45,6 @@ without-pam-u2f-nouserok::
 
 with-silent-lastlog::
     Do not produce pam_lastlog message during login.
-
-without-lastlog-showfailed::
-    Do not print number of failed login attempts during login.
 
 with-pamaccess::
     Check access.conf during account authorization.

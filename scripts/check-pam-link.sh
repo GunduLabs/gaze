@@ -60,9 +60,9 @@ if [ "$status" -ne 0 ]; then
     cat >&2 <<'EOF'
 
 A PAM module gained a shared-library dependency outside the allowlist.
-Gaze's PAM modules use D-Bus for face verification; both modules also
-use TPM libraries for local keyring credential unsealing. Neither module
-may link the camera, inference, or GUI stack. Check whether a new `use` pulled
+Gaze's PAM module uses D-Bus for face verification and TPM libraries for
+local keyring credential unsealing. It may not link the camera, inference,
+or GUI stack. Check whether a new `use` pulled
 gaze-vision in, or a crate that pam-gaze depends on grew a heavy dependency.
 EOF
     exit 1

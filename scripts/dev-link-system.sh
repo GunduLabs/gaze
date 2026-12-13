@@ -362,8 +362,6 @@ link_polkit_pam_config() {
         return 0
     fi
     if [ -f "$pam_file" ]; then
-        mkdir -p /etc/gaze
-        [ -f /etc/gaze/polkit-1.pam.dev.bak ] || cp -p "$pam_file" /etc/gaze/polkit-1.pam.dev.bak
         insert_pam_gaze "$pam_file"
         return 0
     fi
@@ -385,8 +383,6 @@ link_polkit_pam_config() {
 }
 
 restore_polkit_pam_config() {
-    rm -f /etc/gaze/polkit-1.pam.dev.bak
-
     flag=/etc/gaze/pam-arch.polkit-dev-configured
     [ -f "$flag" ] || return 0
 
@@ -512,7 +508,7 @@ sudo_user_home() {
 }
 
 # Best-effort desktop of the user invoking sudo, from their running processes.
-# Echoes: gnome | hyprland | kde | other. Used only to tailor closing hints.
+# Echoes: gnome | cinnamon | hyprland | kde | other. Used only to tailor closing hints.
 detect_session_desktop() {
     user=${SUDO_USER:-}
     [ -n "$user" ] && [ "$user" != root ] || { printf 'other'; return; }
@@ -680,7 +676,11 @@ show_status() {
 
     if tpm_present; then tpm=$([ -e /dev/tpmrm0 ] && echo /dev/tpmrm0 || echo /dev/tpm0); else tpm=none; fi
     printf 'tpm device: %s\n' "$tpm"
-    flag=$(awk '/^[[:space:]]*encrypt_templates[[:space:]]*=/ {print $3; f=1} END{if(!f) print "unset"}' "$CONFIG_FILE" 2>/dev/null || echo unknown)
+    flag=$(awk -F= '
+        /^[[:space:]]*\[/ { in_s = ($0 ~ /^[[:space:]]*\[storage\][[:space:]]*$/); next }
+        in_s && /^[[:space:]]*encrypt_templates[[:space:]]*=/ { v=$2; sub(/#.*/, "", v); gsub(/[[:space:]]/, "", v); print v; f=1; exit }
+        END { if (!f) print "unset" }
+    ' "$CONFIG_FILE" 2>/dev/null || echo unknown)
     printf 'encrypt_templates: %s\n' "$flag"
     printf 'sealed key: %s\n' "$( { [ -e "$TPM_STATE_DIR/dek.blob" ] || [ -e "$TPM_STATE_DIR/dek.priv" ]; } && echo present || echo absent)"
     printf 'encrypted templates on disk: %s\n' "$(encrypted_template_count)"

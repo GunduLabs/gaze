@@ -335,29 +335,13 @@ _nfpm config format:
         fi
     fi
 
-    is_suse() {
-        local os_rel=""
-        for os_rel in /etc/os-release /usr/lib/os-release; do
-            [ -r "$os_rel" ] || continue
-            (
-                # shellcheck disable=SC1091
-                . "$os_rel"
-                case "${ID:-} ${ID_LIKE:-}" in
-                *opensuse*|*suse*) exit 0 ;;
-                *) exit 1 ;;
-                esac
-            ) && return 0 || return 1
-        done
-        return 1
-    }
-
     # Keep unused dependency placeholders valid YAML after envsubst.
     export DEB_LIB_DEPENDS="      # unused for {{ format }}"
     export RPM_LIB_DEPENDS="      # unused for {{ format }}"
     export RPM_GSTREAMER_BASE="gstreamer1-plugins-base"
     export RPM_GSTREAMER_GOOD="gstreamer1-plugins-good"
     export RPM_GSTREAMER_PIPEWIRE="pipewire-gstreamer"
-    if [ "{{ format }}" = rpm ] && is_suse; then
+    if [ "{{ format }}" = rpm ] && scripts/is-suse.sh; then
         export RPM_GSTREAMER_BASE="gstreamer-plugins-base"
         export RPM_GSTREAMER_GOOD="gstreamer-plugins-good"
         export RPM_GSTREAMER_PIPEWIRE="gstreamer-plugin-pipewire"
@@ -543,24 +527,8 @@ _verify-package format:
         fi
     }
 
-    is_suse() {
-        local os_rel=""
-        for os_rel in /etc/os-release /usr/lib/os-release; do
-            [ -r "$os_rel" ] || continue
-            (
-                # shellcheck disable=SC1091
-                . "$os_rel"
-                case "${ID:-} ${ID_LIKE:-}" in
-                *opensuse*|*suse*) exit 0 ;;
-                *) exit 1 ;;
-                esac
-            ) && return 0 || return 1
-        done
-        return 1
-    }
-
     suse=""
-    if [ "{{ format }}" = rpm ] && is_suse; then
+    if [ "{{ format }}" = rpm ] && scripts/is-suse.sh; then
         suse=1
     fi
 
@@ -768,27 +736,11 @@ package-prebuilt format: _dist-packages prepare-ort build-locales
     #!/usr/bin/env bash
     set -euo pipefail
 
-    is_suse() {
-        local os_rel=""
-        for os_rel in /etc/os-release /usr/lib/os-release; do
-            [ -r "$os_rel" ] || continue
-            (
-                # shellcheck disable=SC1091
-                . "$os_rel"
-                case "${ID:-} ${ID_LIKE:-}" in
-                *opensuse*|*suse*) exit 0 ;;
-                *) exit 1 ;;
-                esac
-            ) && return 0 || return 1
-        done
-        return 1
-    }
-
     # Use SUSE manifests together so packages do not mix PAM stack formats.
     # Other RPM hosts keep the existing manifests.
 
     configs=(packaging/nfpm/gaze.yaml packaging/nfpm/gui.yaml packaging/nfpm/gnome-extension.yaml packaging/nfpm/cinnamon-extension.yaml packaging/nfpm/hyprlock.yaml packaging/nfpm/kde.yaml packaging/nfpm/omarchy.yaml)
-    if [ "{{ format }}" = rpm ] && is_suse; then
+    if [ "{{ format }}" = rpm ] && scripts/is-suse.sh; then
         configs=(packaging/nfpm/gaze-opensuse.yaml packaging/nfpm/gui.yaml packaging/nfpm/gnome-extension-opensuse.yaml packaging/nfpm/cinnamon-extension.yaml packaging/nfpm/hyprlock-opensuse.yaml packaging/nfpm/kde.yaml packaging/nfpm/omarchy.yaml)
     fi
 
@@ -972,7 +924,8 @@ kde-harness service="kde-fingerprint" rounds="1" confdir="":
     echo "built dist/kde-pam-harness"
     confdir='{{ confdir }}'
     if [ "$confdir" = self ]; then
-        cargo build --release -p pam-gaze
+        cargo build --locked --release -p pam-gaze
+        scripts/check-pam-link.sh target/release/libpam_gaze.so
         # A space-free directory, because a PAM config field cannot quote a path.
         confdir=$(mktemp -d /tmp/gaze-kde-harness.XXXXXX)
         trap 'rm -rf "$confdir"' EXIT

@@ -56,6 +56,10 @@ int main(int argc, char **argv) {
   // module without editing the one the real lock screen uses.
   const char *confdir = argc > 4 ? argv[4] : NULL;
 
+  if (rounds < 1) {
+    fprintf(stderr, "rounds must be a positive number\n");
+    return 2;
+  }
   if (user == NULL) {
     fprintf(stderr, "could not determine the current user; pass one\n");
     return 2;
