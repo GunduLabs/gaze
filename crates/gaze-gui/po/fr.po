@@ -618,9 +618,8 @@ msgstr "Changer de modèle"
 msgid "Model change cancelled. Current settings restored"
 msgstr "Changement de modèle annulé. Paramètres actuels rétablis"
 
-#, fuzzy
 msgid "Saved. gazed restarts by itself if the new provider needs a different runtime. Then run gaze doctor --benchmark to verify acceleration; CPU fallback may be active."
-msgstr "Enregistré. Redémarrez gazed, puis exécutez gaze doctor --benchmark pour vérifier l’accélération ; le CPU est peut-être utilisé en secours."
+msgstr "Enregistré. gazed redémarre de lui-même si le nouveau fournisseur nécessite un autre environnement d’exécution. Exécutez ensuite gaze doctor --benchmark pour vérifier l’accélération ; le CPU est peut-être utilisé en secours."
 
 msgid "Saved. Use Improve this face on each existing profile to re-enroll, then test recognition."
 msgstr "Enregistré. Utilisez « Améliorer ce visage » sur chaque profil existant pour le réenregistrer, puis testez la reconnaissance."
