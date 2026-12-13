@@ -83,7 +83,11 @@ fn requested_locales(var: impl Fn(&str) -> Option<String>) -> Vec<String> {
     let non_empty = |name: &str| var(name).filter(|value| !value.trim().is_empty());
 
     if let Some(own) = non_empty("GAZE_GUI_LANG") {
-        return own.split(':').map(str::to_string).collect();
+        return own
+            .split(':')
+            .filter(|l| !l.is_empty())
+            .map(str::to_string)
+            .collect();
     }
 
     let message_locale = non_empty("LC_ALL")

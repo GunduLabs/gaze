@@ -450,8 +450,6 @@ enum ConfigAction {
     Set { key: String, value: String },
 }
 
-const ENROLLMENT_DEADLINE: Duration = Duration::from_secs(240);
-
 async fn handle_enroll(
     proxy: &GazeProxy<'_>,
     user: &str,
@@ -503,7 +501,7 @@ async fn handle_enroll(
     let mut is_completed = false;
     let mut is_failed = false;
     let mut timed_out = false;
-    let deadline = tokio::time::Instant::now() + ENROLLMENT_DEADLINE;
+    let deadline = tokio::time::Instant::now() + gaze_core::dbus::ENROLLMENT_CLIENT_DEADLINE;
     let bus = zbus::fdo::DBusProxy::new(proxy.inner().connection())
         .await
         .ok();

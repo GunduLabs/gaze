@@ -244,7 +244,7 @@ fn flush_config_apply(queue: &ApplyQueue) {
 
 /// Holds the rows populated by the config dialog. GTK widgets are reference counted, so this
 /// stores handles instead of borrows and can be shared with the async reload without listing
-/// all 25 rows again.
+/// every row again.
 struct ConfigRows {
     inference_execution_provider: libadwaita::ComboRow,
     inference_device: libadwaita::ComboRow,
@@ -1583,8 +1583,7 @@ fn build_config_dialog(
                             unlock_gnome_keyring_row.set_visible(supported.gnome);
                             unlock_kwallet_row.set_visible(supported.kwallet);
                             if let Ok(proxy) = live_proxy(&proxy_cell).await {
-                                let user = std::env::var("USER").unwrap_or_default();
-                                let status = proxy.credential_status(&user).await.ok();
+                                let status = proxy.credential_status(crate::current_username()).await.ok();
                                 for (row, present, command) in [
                                     (&unlock_gnome_keyring_row, status.map(|s| s.0), "gaze keyring"),
                                     (&unlock_kwallet_row, status.map(|s| s.1), "gaze keyring --kwallet"),
@@ -1660,7 +1659,7 @@ fn build_config_dialog(
                     is_authorized.set(result.is_ok());
                     update_locked_state();
                     if let Err(e) = result {
-                        eprintln!("gaze-gui: settings authorization failed: {e}");
+                        tracing::warn!(error = %e, "settings authorization failed");
                         overlay.add_toast(libadwaita::Toast::new(&trf(
                             "Settings stay locked: {error}",
                             &[("error", &gaze_core::dbus::dbus_error_message(&e))],

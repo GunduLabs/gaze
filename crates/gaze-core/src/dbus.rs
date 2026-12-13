@@ -564,6 +564,7 @@ pub async fn gazed_unit_state_on(connection: &zbus::Connection) -> anyhow::Resul
 /// Verification client deadline; the daemon expires first.
 /// Reaching this deadline means it stopped answering, not that it rejected a face.
 pub const VERIFY_CLIENT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+pub const ENROLLMENT_CLIENT_DEADLINE: std::time::Duration = std::time::Duration::from_secs(240);
 
 pub fn verify_client_timeout(cameras: &CameraConfig) -> std::time::Duration {
     VERIFY_CLIENT_TIMEOUT + cameras.fallback_budget()
