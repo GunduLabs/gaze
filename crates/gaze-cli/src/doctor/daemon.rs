@@ -361,7 +361,7 @@ pub(super) async fn check_daemon(
         Ok(Ok(faces)) if faces.is_empty() => report.warning(
             "Enrollment",
             format!("no faces are enrolled for {username}"),
-            "Run `gaze add-face default`.",
+            format!("Run `gaze add-face {}default`.", crate::user_flag(username)),
         ),
         Ok(Ok(faces)) => {
             report.pass(
@@ -383,7 +383,10 @@ pub(super) async fn check_daemon(
                     report.warning(
                         "Enrollment coverage",
                         format!("one or more profiles have no {spectra} captures"),
-                        "Run `gaze refine-face <name>` for profiles missing configured camera spectra.",
+                        format!(
+                            "Run `gaze refine-face {}<name>` for profiles missing configured camera spectra.",
+                            crate::user_flag(username)
+                        ),
                     );
                 } else {
                     report.pass(
@@ -396,7 +399,7 @@ pub(super) async fn check_daemon(
         Ok(Err(err)) if dbus_is_file_not_found(&err) => report.warning(
             "Enrollment",
             format!("no faces are enrolled for {username}"),
-            "Run `gaze add-face default`.",
+            format!("Run `gaze add-face {}default`.", crate::user_flag(username)),
         ),
         Ok(Err(err)) => report.error(
             "Enrollment",
@@ -404,7 +407,10 @@ pub(super) async fn check_daemon(
                 "could not list faces for {username}: {}",
                 dbus_error_message(&err)
             ),
-            "Run `gaze list-faces` and inspect the daemon journal.",
+            format!(
+                "Run `{}` and inspect the daemon journal.",
+                format!("gaze list-faces {}", crate::user_flag(username)).trim_end()
+            ),
         ),
         Err(_) => report.error(
             "Enrollment",
@@ -464,7 +470,7 @@ pub(super) async fn check_benchmark(report: &mut Report, proxy: &GazeProxy<'_>) 
         Ok(Ok(None)) => report.warning(
             "Benchmark",
             "the running daemon reports a benchmark layout this build cannot read",
-            "Restart it with `systemctl restart gazed`.",
+            "Restart it with `sudo systemctl restart gazed`.",
         ),
         Ok(Err(err)) => report.warning(
             "Benchmark",

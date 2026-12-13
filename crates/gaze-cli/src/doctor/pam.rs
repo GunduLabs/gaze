@@ -336,15 +336,7 @@ pub(super) fn check_pam(report: &mut Report) {
 
         let deprecated_refs: Vec<_> = pam_files()
             .into_iter()
-            .filter(|(_, contents)| {
-                contents.lines().any(|line| {
-                    let line = line.split('#').next().unwrap_or_default().trim();
-                    line.split_ascii_whitespace().any(|token| {
-                        token == "pam_gaze_grosshack.so"
-                            || token.ends_with("/pam_gaze_grosshack.so")
-                    })
-                })
-            })
+            .filter(|(_, contents)| contents.lines().any(pam_line_references_grosshack))
             .map(|(path, _)| path)
             .collect();
 
@@ -609,6 +601,12 @@ pub(super) fn check_polkit_pam(report: &mut Report) {
             ),
         );
     }
+}
+
+fn pam_line_references_grosshack(line: &str) -> bool {
+    let line = line.split('#').next().unwrap_or_default().trim();
+    line.split_ascii_whitespace()
+        .any(|token| token == "pam_gaze_grosshack.so" || token.ends_with("/pam_gaze_grosshack.so"))
 }
 
 #[cfg(test)]
@@ -904,13 +902,7 @@ mod tests {
 
     #[test]
     fn deprecated_pam_line_detects_grosshack() {
-        let has_grosshack = |line: &str| {
-            let line = line.split('#').next().unwrap_or_default().trim();
-            line.split_ascii_whitespace().any(|token| {
-                token == "pam_gaze_grosshack.so" || token.ends_with("/pam_gaze_grosshack.so")
-            })
-        };
-
+        let has_grosshack = pam_line_references_grosshack;
         assert!(has_grosshack("auth sufficient pam_gaze_grosshack.so"));
         assert!(has_grosshack(
             "auth sufficient /lib/security/pam_gaze_grosshack.so"
