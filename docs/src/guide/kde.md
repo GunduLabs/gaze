@@ -449,7 +449,8 @@ yay -R gaze-kde-bin
   `sudo gaze-kde-pam enable`.
 - **`gaze doctor` warns that `kde-fingerprint` runs `pam_gaze.so` in simultaneous mode.**
   That mode waits for a password prompt the greeter can never answer. Use the
-  plain `pam_gaze.so` line there instead; reinstalling `gaze-kde` fixes it.
+  plain `pam_gaze.so` line there instead: edit the line, or delete it and run
+  `sudo gaze-kde-pam enable`. Reinstalling `gaze-kde` leaves a line you added alone.
 - **Nothing on the lock screen shows Gaze is looking.** That is expected; the lock
   screen discards the start message. On Plasma 6.8.0 to 6.8.3 failures are hidden
   too. See [Status messages](#status-messages).

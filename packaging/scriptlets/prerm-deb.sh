@@ -8,5 +8,6 @@ case "${1:-}" in
 	remove|purge)
 		pam-auth-update --package --remove gaze >/dev/null 2>&1 || true
 		pam-auth-update --package --remove gaze-simultaneous >/dev/null 2>&1 || true
+		pam-auth-update --package --remove gaze-retry >/dev/null 2>&1 || true
 		;;
 esac

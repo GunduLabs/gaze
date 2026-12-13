@@ -9,7 +9,7 @@ use std::process::{Child, Command, Stdio};
 use console::style;
 
 // pkttyagent signals that it has registered with polkit by closing this fd, so the parent waits
-// for EOF rather than for any data. dup2 in pre_exec strips O_CLOEXEC so the child inherits it.
+// for EOF rather than for any data. pre_exec clears O_CLOEXEC on fd 3 so the child inherits it.
 const NOTIFY_FD: RawFd = 3;
 
 const REGISTER_TIMEOUT_MS: libc::c_int = 5_000;
@@ -53,7 +53,12 @@ impl PolkitAgent {
 
         unsafe {
             cmd.pre_exec(move || {
-                if libc::dup2(write_raw, NOTIFY_FD) == -1 {
+                let result = if write_raw == NOTIFY_FD {
+                    libc::fcntl(NOTIFY_FD, libc::F_SETFD, 0)
+                } else {
+                    libc::dup2(write_raw, NOTIFY_FD)
+                };
+                if result == -1 {
                     return Err(std::io::Error::last_os_error());
                 }
                 Ok(())

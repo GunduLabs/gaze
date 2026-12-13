@@ -81,12 +81,6 @@ msgstr "Registraci se nepodařilo zahájit: {error}"
 msgid "Could not start enrollment"
 msgstr "Registraci se nepodařilo zahájit"
 
-msgid "Could not start camera"
-msgstr "Kameru se nepodařilo spustit"
-
-msgid "Close other camera apps, check the privacy shutter, or choose another camera in Settings."
-msgstr "Zavřete ostatní aplikace používající kameru, zkontrolujte krytku kamery nebo vyberte jinou kameru v Nastavení."
-
 msgid "ready"
 msgstr "připraveno"
 

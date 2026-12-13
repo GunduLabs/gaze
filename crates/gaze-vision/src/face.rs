@@ -686,12 +686,13 @@ mod tests {
     }
 
     #[test]
-    fn mean_luminance_threshold_is_an_exclusive_lower_bound() {
+    fn a_frame_at_the_darkness_threshold_is_not_too_dark() {
         let frame =
             Mat::new_rows_cols_with_default(8, 8, core::CV_8UC3, Scalar::all(50.0)).unwrap();
 
-        assert!(frame_mean_luma(&frame).unwrap() < 51);
-        assert!(frame_mean_luma(&frame).unwrap() >= 50);
+        assert_eq!(frame_mean_luma(&frame).unwrap(), 50);
+        assert!(!frame_is_too_dark(&frame, 50));
+        assert!(frame_is_too_dark(&frame, 51));
     }
 
     #[test]

@@ -60,6 +60,8 @@ The window has a single **Behavior** page with one group:
 |---|---|
 | **Face authentication** | `Enable face authentication (lock screen)`, `Face retry mode`, `Maximum face tries`. Applies to the Cinnamon session. |
 
+`Enable face authentication (lock screen)` only controls retries. The first face attempt comes from `pam_gaze.so` in the screensaver's PAM stack, so it runs either way; with the switch off, a failed attempt is not retried and you finish with your password. To stop face authentication at the lock screen altogether, remove Gaze from that PAM stack.
+
 ## Retry behavior
 
 The extension decides how many times face authentication is retried within one

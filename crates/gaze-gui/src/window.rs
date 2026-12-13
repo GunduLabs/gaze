@@ -79,12 +79,10 @@ pub(crate) fn show_error(window: &libadwaita::ApplicationWindow, title: &str, de
     let dialog = libadwaita::MessageDialog::builder()
         .transient_for(window)
         .heading(title)
-        .body(detail)
         .build();
     let copy = gtk4::Label::new(Some(detail));
     copy.set_selectable(true);
     copy.set_wrap(true);
-    dialog.set_body("");
     dialog.set_extra_child(Some(&copy));
     dialog.add_response("close", tr("Close"));
     dialog.set_close_response("close");
@@ -189,7 +187,7 @@ fn set_test_outcome(icon: &gtk4::Image, outcome: TestOutcome) {
     }
 }
 
-fn add_dbus_error_toast(window: &libadwaita::ApplicationWindow, prefix: &str, err: &zbus::Error) {
+fn show_dbus_error(window: &libadwaita::ApplicationWindow, prefix: &str, err: &zbus::Error) {
     show_error(
         window,
         prefix,
@@ -325,10 +323,6 @@ fn show_daemon_state(status_page: &StatusView, state: Option<DaemonState>) -> Du
     retry
 }
 
-fn set_status_action_visible(status_page: &StatusView, visible: bool) {
-    status_page.set_action_visible(visible);
-}
-
 fn daemon_state_text(state: Option<DaemonState>) -> (&'static str, &'static str, Duration) {
     match state {
         Some(DaemonState::Failed) => (
@@ -368,7 +362,7 @@ fn show_daemon_pending_toast(window: &libadwaita::ApplicationWindow) {
 }
 
 fn enrollment_auth_error_text(err: &zbus::Error) -> String {
-    if err.to_string().contains("AccessDenied") {
+    if gaze_core::dbus::dbus_is_access_denied(err) {
         tr("Enrollment was not authorized").to_string()
     } else {
         trf(
@@ -436,22 +430,7 @@ async fn begin_face_capture(
         Ok(cfg) => capture::CameraSetup::from_config(&cfg.cameras),
         Err(_) => capture::CameraSetup::fallback(),
     };
-    let feed = match capture::prepare_camera_feed(&camera) {
-        Ok(feed) => feed,
-        Err(err) => {
-            show_error(
-                window,
-                tr("Could not start camera"),
-                &format!(
-                    "{err}\n{}",
-                    tr(
-                        "Close other camera apps, check the privacy shutter, or choose another camera in Settings."
-                    )
-                ),
-            );
-            return;
-        }
-    };
+    let feed = capture::prepare_camera_feed(&camera);
 
     if !authorization_done && let Err(err) = authorization.await {
         feed.stop();
@@ -712,6 +691,7 @@ pub fn build_window(app: &libadwaita::Application, username: &str) {
     let refresh: Rc<RefCell<Option<RefreshCb>>> = Rc::new(RefCell::new(None));
     let last_toast: Rc<RefCell<Option<libadwaita::Toast>>> = Rc::new(RefCell::new(None));
 
+    let test_number = step_test.number;
     test_btn.connect_clicked(glib::clone!(
         #[weak]
         test_row,
@@ -773,7 +753,7 @@ pub fn build_window(app: &libadwaita::Application, username: &str) {
                         test_row.set_subtitle(text);
                         set_test_outcome(&test_icon, outcome);
                         if outcome == TestOutcome::Matched {
-                            set_step_marker(&test_marker, 3, true);
+                            set_step_marker(&test_marker, test_number, true);
                         }
                         if let Some(prev) = last_toast.borrow_mut().take() {
                             prev.dismiss();
@@ -959,9 +939,7 @@ pub fn build_window(app: &libadwaita::Application, username: &str) {
                             Ok(connection) => gazed_unit_state_on(&connection).await.ok(),
                             Err(_) => None,
                         };
-                        let (title, description, retry) = daemon_state_text(state);
-                        status_page.set_title(title);
-                        status_page.set_description(Some(description));
+                        let retry = show_daemon_state(&status_page, state);
                         glib::timeout_future(retry).await;
                     }
                 }
@@ -1024,7 +1002,7 @@ pub fn build_window(app: &libadwaita::Application, username: &str) {
                                         status_page.set_description(Some(
                                             gaze_core::cpu::UNSUPPORTED_CPU_MESSAGE,
                                         ));
-                                        set_status_action_visible(&status_page, false);
+                                        status_page.set_action_visible(false);
                                         status_page.set_visible(true);
                                         face_list.set_visible(false);
                                         return;
@@ -1061,7 +1039,7 @@ pub fn build_window(app: &libadwaita::Application, username: &str) {
                                             glib::markup_escape_text(&dbus_error_message(&err))
                                                 .as_str(),
                                         ));
-                                        set_status_action_visible(&status_page, false);
+                                        status_page.set_action_visible(false);
                                         status_page.set_visible(true);
                                         face_list.set_visible(false);
                                         return;
@@ -1104,7 +1082,7 @@ pub fn build_window(app: &libadwaita::Application, username: &str) {
                                 status_page.set_title(tr("No Faces Enrolled"));
                                 status_page.set_description(Some(tr("Choose your camera in Settings, then enroll a face. The capture window lets you check the camera before starting.")));
                                 status_page.set_child(Some(&enroll_action));
-                                set_status_action_visible(&status_page, true);
+                                status_page.set_action_visible(true);
                                 status_page.set_visible(true);
                                 face_list.set_visible(false);
                             } else {
@@ -1316,7 +1294,7 @@ pub fn build_window(app: &libadwaita::Application, username: &str) {
                                                                     )
                                                                     .await
                                                                 {
-                                                                    add_dbus_error_toast(
+                                                                    show_dbus_error(
                                                                         &window,
                                                                         tr("Failed to rename face"),
                                                                         &err,
@@ -1423,7 +1401,7 @@ pub fn build_window(app: &libadwaita::Application, username: &str) {
                                                         .delete_face(&username, &face_name)
                                                         .await
                                                     {
-                                                        add_dbus_error_toast(
+                                                        show_dbus_error(
                                                             &window,
                                                             tr("Failed to remove face"),
                                                             &err,
@@ -1455,6 +1433,27 @@ pub fn build_window(app: &libadwaita::Application, username: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_failure_text_prefers_the_most_specific_reason() {
+        use CaptureStatus::*;
+        for (rgb, ir, expected) in [
+            (Unused, Unused, "Face authentication could not run"),
+            (Ready, TooDark, "Face not recognized"),
+            (NoFace, Usable, "Face not recognized"),
+            (TooDark, NoFace, "Too dark for face authentication"),
+            (Unused, TooDark, "Too dark for face authentication"),
+            (NoFace, Unused, "No face detected"),
+            (NoFace, NoFace, "No face detected"),
+            (
+                Clipped,
+                NoFace,
+                "Move your face into the frame and try again",
+            ),
+        ] {
+            assert_eq!(test_failure_text(rgb, ir), tr(expected), "{rgb:?}/{ir:?}");
+        }
+    }
 
     #[test]
     fn spectrum_badges_distinguish_enrolled_configured_and_absent() {

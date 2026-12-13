@@ -20,7 +20,6 @@ struct FrameData {
     rgb_bytes: Vec<u8>,
     width: i32,
     height: i32,
-    mat: opencv::core::Mat,
 }
 
 fn aspect_ratio(width: i32, height: i32) -> Option<f64> {
@@ -95,7 +94,6 @@ pub struct CameraFeed {
     pub picture: gtk4::Picture,
     guide: gtk4::DrawingArea,
     rx: Rc<RefCell<Option<mpsc::Receiver<FrameData>>>>,
-    latest_frame: Rc<RefCell<Option<opencv::core::Mat>>>,
     thread_handle: RefCell<Option<thread::JoinHandle<()>>>,
     stop_flag: Arc<AtomicBool>,
     face_status: Rc<RefCell<CaptureStatus>>,
@@ -108,7 +106,7 @@ pub struct CameraFeed {
 }
 
 impl CameraFeed {
-    pub fn new(device: &gaze_core::config::CameraSources) -> anyhow::Result<Self> {
+    pub fn new(device: &gaze_core::config::CameraSources) -> Self {
         let (tx, rx) = mpsc::sync_channel::<FrameData>(1);
         let (error_tx, error_rx) = mpsc::channel::<String>();
         let device = device.clone();
@@ -143,7 +141,6 @@ impl CameraFeed {
                     rgb_bytes: rgb,
                     width: size.width,
                     height: size.height,
-                    mat: frame,
                 };
                 if matches!(tx.try_send(frame_data), Err(TrySendError::Disconnected(_))) {
                     break;
@@ -151,12 +148,7 @@ impl CameraFeed {
             }
         });
 
-        Ok(Self::assemble(
-            Some(rx),
-            Some(error_rx),
-            Some(thread_handle),
-            stop_flag,
-        ))
+        Self::assemble(Some(rx), Some(error_rx), Some(thread_handle), stop_flag)
     }
     pub fn new_guidance_only() -> Self {
         Self::assemble(None, None, None, Arc::new(AtomicBool::new(false)))
@@ -269,7 +261,6 @@ impl CameraFeed {
             picture,
             guide,
             rx: Rc::new(RefCell::new(rx)),
-            latest_frame: Rc::new(RefCell::new(None)),
             thread_handle: RefCell::new(thread_handle),
             stop_flag,
             face_status,
@@ -330,8 +321,6 @@ impl CameraFeed {
             glib::clone!(
                 #[strong(rename_to = picture)]
                 self.picture,
-                #[strong(rename_to = latest_frame)]
-                self.latest_frame,
                 #[strong(rename_to = frame_aspect)]
                 self.frame_aspect,
                 #[strong(rename_to = aspect_frame)]
@@ -366,13 +355,12 @@ impl CameraFeed {
                         );
                         update_aspect(&frame_aspect, &aspect_frame, frame.width, frame.height);
                         picture.set_paintable(Some(&texture));
-                        *latest_frame.borrow_mut() = Some(frame.mat);
                     }
                     if ended {
                         if let Some(Ok(message)) = open_error.as_ref().map(|rx| rx.try_recv()) {
                             error_label.set_text(&trf(
                                 "The camera could not be opened: {error}",
-                                &[("error", &message.to_string())],
+                                &[("error", &message)],
                             ));
                             error_label.set_visible(true);
                             guide.set_visible(false);
