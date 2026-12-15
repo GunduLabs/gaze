@@ -4,7 +4,7 @@
   "workspaces": {
     "": {
       "devDependencies": {
-        "@viteplus/versions": "3.1.1",
+        "@viteplus/versions": "3.2.0",
         "esbuild": "0.28.2",
         "typescript": "7.0.2",
         "vitepress": "2.0.0-alpha.21",
@@ -86,9 +86,11 @@
 
     "@oxc-project/types": ["@oxc-project/types@0.161.0", "", {}, "sha512-9vJdwWhmlmA/bqykS4fdREI7aDvCjoYucXAB8ARsIZWFLx/1NeNXhTPgQab6ZuDp99exJXBlY1mY/oJf7rXYqg=="],
 
-    "@remotex-labs/xansi": ["@remotex-labs/xansi@1.3.7", "", {}, "sha512-U7pzj4bWxQF16MPGnwf9uWnxV/pyFmjppzsbCsEEEtCrBS/gAJMURkYHsLz5rW0+mT9RCA55l2BjTp9SPLYQoQ=="],
+    "@remotex-labs/xansi": ["@remotex-labs/xansi@2.0.0", "", { "dependencies": { "@remotex-labs/xobservable": "^1.1.0" } }, "sha512-esa+7m7+kLRIuIjuhc2VYUWbxKBNZ+VyOF66LdjzuDKGgvkmeWLIN50D0rA6PWKmqoIHdXLa/up8nAYOaGdfDQ=="],
 
     "@remotex-labs/xinject": ["@remotex-labs/xinject@1.0.0", "", {}, "sha512-GomxD8PobHh2ajXJNo2KhzTnv1gAyxA2bEyrCnBjjsTakyb9DSQfpbRpDEJrE+uLuyR88aZVlquaFSRCKcMujw=="],
+
+    "@remotex-labs/xobservable": ["@remotex-labs/xobservable@1.1.0", "", {}, "sha512-3ZZfl0OBngngFQTKYbHJRGz2HvnE2a3CsSh/S0gFffl+R8bqGqQaQHXlzH0PSPMakMOo3xzY8/UFgXLL5UD5vg=="],
 
     "@rolldown/binding-android-arm-eabi": ["@rolldown/binding-android-arm-eabi@1.4.0", "", { "os": "android", "cpu": "arm" }, "sha512-XvouOmCwiV6erLhn4u3gtzT3RE/tXmtG+0HS4r7t1sbUmSLzK4ZUsi8/dexfb/jGEgmjdh+9vWjsOz6pjpHw0Q=="],
 
@@ -200,7 +202,7 @@
 
     "@vitejs/plugin-vue": ["@vitejs/plugin-vue@6.1.1", "", { "dependencies": { "@rolldown/pluginutils": "^1.1.1" }, "peerDependencies": { "vite": "^5.0.0 || ^6.0.0 || ^7.0.0 || ^8.0.0", "vue": "^3.2.25 || ^3.6.0-rc.15" } }, "sha512-ESHe2nVa454xILK3YHLF0NCbtk6CMib3VdxAcGuyis1P6amD5WtTxkPXrQc6s6NtGzqz/Nf9aNA22wJJA8rK7g=="],
 
-    "@viteplus/versions": ["@viteplus/versions@3.1.1", "", { "dependencies": { "@remotex-labs/xansi": "^1.3.7", "@remotex-labs/xinject": "^1.0.0" }, "peerDependencies": { "vitepress": "^1.6.4 || ^2.0.0-0" }, "optionalPeers": ["vitepress"] }, "sha512-xKwsYDLUcjfR17k2sLS8rL/WGPw6DfpDqQIbws1Ej9IkjNB/8mmL6vlD+Oy4PcfIlUn4wZRChPJ+YdO1FFTK+g=="],
+    "@viteplus/versions": ["@viteplus/versions@3.2.0", "", { "dependencies": { "@remotex-labs/xansi": "^2.0.0", "@remotex-labs/xinject": "^1.0.0" }, "peerDependencies": { "vitepress": "^1.6.4 || ^2.0.0-0", "vue": ">=3.3.0" }, "optionalPeers": ["vitepress", "vue"] }, "sha512-FnDFwTN2DmcZj7rh7/rWPnFMYYkgBUr3XLlMvnaKjBZwy04tdI0JEw0y/B0FMrwC+yiFYEm0bRP6FMSaoejUhA=="],
 
     "@vue/compiler-core": ["@vue/compiler-core@3.5.47", "", { "dependencies": { "@babel/parser": "^7.29.12", "@vue/shared": "3.5.47", "entities": "^7.0.1", "estree-walker": "^2.0.2", "source-map-js": "^1.3.0" } }, "sha512-xbUKXtPx9xM48gdpGatozxMydqwwCxwa3N3HRH2bsDwlwgwVPPAY5Of7Zjn9tRuf1bQi9IrNEUvfriA7xYALhA=="],
 
