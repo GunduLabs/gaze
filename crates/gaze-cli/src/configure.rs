@@ -5,10 +5,10 @@ use console::{Term, style};
 use dialoguer::{Confirm, Input, Select, theme::ColorfulTheme};
 use gaze_core::config::{
     AuthConfig, CameraSources, Config, DEFAULT_SECURITY_THRESHOLD, HYBRID_POLICY_OPTIONS,
-    INFERENCE_DEVICE_OPTIONS, MAX_ENROLLMENT_FACE_SIZE_RATIO, MAX_LIVENESS_MAX_SECONDS,
-    MAX_LIVENESS_THRESHOLD, MAX_SECURITY_THRESHOLD, MIN_ENROLLMENT_FACE_SIZE_RATIO,
-    MIN_LIVENESS_MAX_SECONDS, MIN_LIVENESS_THRESHOLD, MIN_SECURITY_THRESHOLD,
-    MODEL_QUALITY_OPTIONS, START_DELAY_SCOPE_LABELS, SecurityLevel,
+    INFERENCE_DEVICE_OPTIONS, MAX_AUTH_DELAY_MS, MAX_ENROLLMENT_FACE_SIZE_RATIO,
+    MAX_LIVENESS_MAX_SECONDS, MAX_LIVENESS_THRESHOLD, MAX_SECURITY_THRESHOLD,
+    MIN_ENROLLMENT_FACE_SIZE_RATIO, MIN_LIVENESS_MAX_SECONDS, MIN_LIVENESS_THRESHOLD,
+    MIN_SECURITY_THRESHOLD, MODEL_QUALITY_OPTIONS, START_DELAY_SCOPE_LABELS, SecurityLevel,
 };
 use gaze_core::dbus::{GazeProxy, apply_config_to_daemon, apply_config_with_keyring_to_daemon};
 use gaze_vision::camera::CameraChoice;
@@ -534,8 +534,17 @@ fn edit_authentication(
         .pick()?;
 
     config.auth.start_delay_ms = Input::with_theme(theme)
-        .with_prompt("Start delay in milliseconds (0 disables)")
-        .default(config.auth.start_delay_ms)
+        .with_prompt(format!(
+            "Start delay in milliseconds (0 disables, at most {MAX_AUTH_DELAY_MS})"
+        ))
+        .default(config.auth.start_delay_ms.min(MAX_AUTH_DELAY_MS))
+        .validate_with(|value: &u64| {
+            if *value <= MAX_AUTH_DELAY_MS {
+                Ok(())
+            } else {
+                Err(format!("Use at most {MAX_AUTH_DELAY_MS} ms"))
+            }
+        })
         .interact_text()?;
 
     if config.auth.start_delay_ms > 0 {
@@ -570,8 +579,15 @@ fn edit_authentication_tuning(theme: &ColorfulTheme, config: &mut Config) -> any
         .pick()?;
 
     config.auth.resume_grace_ms = Input::with_theme(theme)
-        .with_prompt("Resume grace period in milliseconds (delay auth after suspend)")
-        .default(config.auth.resume_grace_ms)
+        .with_prompt(format!("Resume grace period in milliseconds (delay auth after suspend, at most {MAX_AUTH_DELAY_MS})"))
+        .default(config.auth.resume_grace_ms.min(MAX_AUTH_DELAY_MS))
+        .validate_with(|value: &u64| {
+            if *value <= MAX_AUTH_DELAY_MS {
+                Ok(())
+            } else {
+                Err(format!("Use at most {MAX_AUTH_DELAY_MS} ms"))
+            }
+        })
         .interact_text()?;
 
     Ok(())

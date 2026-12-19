@@ -5,9 +5,10 @@ use crate::i18n::{tr, tr_all, trf};
 use gaze_core::config::{
     AuthConfig, CameraConfig, CameraSources, Config, DEFAULT_RGB_CAMERA, HYBRID_POLICY_LABELS,
     INFERENCE_DEVICE_LABELS, INFERENCE_EXECUTION_PROVIDER_LABELS, InferenceConfig,
-    MAX_ENROLLMENT_FACE_SIZE_RATIO, MAX_IR_FRAME_DIMENSION, MAX_LIVENESS_MAX_SECONDS,
-    MIN_ENROLLMENT_FACE_SIZE_RATIO, MIN_LIVENESS_MAX_SECONDS, MODEL_QUALITY_LABELS,
-    PARALLEL_CAPTURE_LABELS, SECURITY_LEVEL_LABELS, START_DELAY_SCOPE_LABELS, SecurityLevel,
+    MAX_AUTH_DELAY_MS, MAX_ENROLLMENT_FACE_SIZE_RATIO, MAX_IR_FRAME_DIMENSION,
+    MAX_LIVENESS_MAX_SECONDS, MIN_ENROLLMENT_FACE_SIZE_RATIO, MIN_LIVENESS_MAX_SECONDS,
+    MODEL_QUALITY_LABELS, PARALLEL_CAPTURE_LABELS, SECURITY_LEVEL_LABELS, START_DELAY_SCOPE_LABELS,
+    SecurityLevel,
 };
 use gaze_core::dbus::{
     GazeProxy, apply_config_to_daemon, apply_config_with_keyring_to_daemon, connect_gaze,
@@ -803,13 +804,13 @@ fn build_config_dialog(
     require_confirm_elevation_row.add_suffix(&require_confirm_elevation_switch);
     auth_group.add(&require_confirm_elevation_row);
 
-    let resume_grace_row = libadwaita::SpinRow::with_range(0.0, 10000.0, 100.0);
+    let resume_grace_row = libadwaita::SpinRow::with_range(0.0, MAX_AUTH_DELAY_MS as f64, 100.0);
     resume_grace_row.set_digits(0);
     resume_grace_row.set_title(tr("Resume grace period (ms)"));
     resume_grace_row.set_subtitle(tr("Delay face authentication on wake from suspend"));
     auth_group.add(&resume_grace_row);
 
-    let start_delay_row = libadwaita::SpinRow::with_range(0.0, 10000.0, 500.0);
+    let start_delay_row = libadwaita::SpinRow::with_range(0.0, MAX_AUTH_DELAY_MS as f64, 500.0);
     start_delay_row.set_digits(0);
     start_delay_row.set_title(tr("Start delay (ms)"));
     start_delay_row.set_subtitle(tr(

@@ -58,6 +58,7 @@ pub const MIN_DURESS_CLOSED_THRESHOLD: f64 = 0.5;
 pub const MAX_DURESS_CLOSED_THRESHOLD: f64 = 0.99;
 pub const DEFAULT_DURESS_HOLD_MS: u64 = 600;
 pub const MAX_DURESS_HOLD_MS: u64 = 5000;
+pub const MAX_AUTH_DELAY_MS: u64 = 10_000;
 pub const MAX_IR_FRAME_DIMENSION: u32 = 4096;
 pub const MAX_CAMERA_FALLBACKS: usize = 3;
 pub const CAMERA_FALLBACK_BUDGET: std::time::Duration = std::time::Duration::from_secs(10);
@@ -934,6 +935,18 @@ impl AuthConfig {
         }
     }
 
+    pub fn validate(&self) -> anyhow::Result<()> {
+        for (name, value) in [
+            ("start_delay_ms", self.start_delay_ms),
+            ("resume_grace_ms", self.resume_grace_ms),
+        ] {
+            if value > MAX_AUTH_DELAY_MS {
+                anyhow::bail!("auth.{name} must be at most {MAX_AUTH_DELAY_MS}, got {value}");
+            }
+        }
+        Ok(())
+    }
+
     pub fn effective_start_delay_ms(&self, resumed: bool, surface: AuthSurface) -> u64 {
         self.start_delay_after_lock_ms(resumed, surface, None)
     }
@@ -945,16 +958,17 @@ impl AuthConfig {
         surface: AuthSurface,
         lock_elapsed_ms: Option<u64>,
     ) -> u64 {
+        let start_delay_ms = self.start_delay_ms.min(MAX_AUTH_DELAY_MS);
         let start = if self.start_delay_applies_to(surface) {
             match lock_elapsed_ms {
-                Some(elapsed) => self.start_delay_ms.saturating_sub(elapsed),
-                None => self.start_delay_ms,
+                Some(elapsed) => start_delay_ms.saturating_sub(elapsed),
+                None => start_delay_ms,
             }
         } else {
             0
         };
         if resumed {
-            start.max(self.resume_grace_ms)
+            start.max(self.resume_grace_ms.min(MAX_AUTH_DELAY_MS))
         } else {
             start
         }
@@ -1344,6 +1358,7 @@ impl Config {
         config.liveness.validate()?;
         config.cameras.validate()?;
         config.duress.validate()?;
+        config.auth.validate()?;
         Ok(config)
     }
 
@@ -1386,6 +1401,9 @@ impl Config {
             }
             if let Err(e) = config.cameras.validate() {
                 tracing::warn!("{e}; using the default for the invalid camera setting");
+            }
+            if let Err(e) = config.auth.validate() {
+                tracing::warn!("{e}; using {MAX_AUTH_DELAY_MS} ms instead");
             }
             if let Err(e) = config.duress.validate() {
                 tracing::warn!(
@@ -1801,6 +1819,32 @@ mod tests {
                 .cameras
                 .fallback
                 .is_empty()
+        );
+    }
+
+    #[test]
+    fn auth_delays_are_capped_when_set_and_when_read_from_the_file() {
+        let config = Config::default();
+        assert!(config.with_key("auth.start_delay_ms", "10000").is_ok());
+        assert!(config.with_key("auth.start_delay_ms", "10001").is_err());
+        assert!(
+            config
+                .with_key("auth.resume_grace_ms", "99999999999")
+                .is_err()
+        );
+
+        let auth: AuthConfig = toml_edit::de::from_str(
+            "start_delay_ms = 99999999\nresume_grace_ms = 99999999\nstart_delay_scope = \"all\"\n",
+        )
+        .unwrap();
+        assert!(auth.validate().is_err());
+        assert_eq!(
+            auth.effective_start_delay_ms(false, AuthSurface::Elevation),
+            MAX_AUTH_DELAY_MS
+        );
+        assert_eq!(
+            auth.effective_start_delay_ms(true, AuthSurface::ScreenLock),
+            MAX_AUTH_DELAY_MS
         );
     }
 
