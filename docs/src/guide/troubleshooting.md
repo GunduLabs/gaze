@@ -694,6 +694,10 @@ This stops a face match from changing Gaze itself, for example by enrolling anot
 The first authentication may take a little longer while Gaze downloads the
 models. Later attempts should be faster.
 
+The eye-state model (`require_attention` and duress) and the IR anti-spoof model download in the
+background instead. Until they arrive, face authentication fails closed and falls through to the
+password; check `journalctl -u gazed` if it keeps failing to load.
+
 ## 7. Verify installed version and binaries
 
 ```bash

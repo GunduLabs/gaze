@@ -23,7 +23,7 @@ pub fn config_show_text(config: &Config) -> anyhow::Result<String> {
          # security: detector = {}, recognizer = {}, rgb_threshold = {:.2}, ir_threshold = {:.2}, hybrid_policy = {}\n\
          # cameras.parallel_capture = {}\n\
          # auth.start_delay_scope = {}\n",
-        config.to_toml()?.trim_end(),
+        config.resolved_view().to_toml()?.trim_end(),
         config.security.detector(),
         config.security.recognizer(),
         config.security.rgb_threshold(),
