@@ -9,7 +9,7 @@ set lazy
 # Host architecture from just; can be overridden: just arch=aarch64 package deb
 arch := env("ARCH", arch())
 # Package version; defaults to the git tag (strip leading v)
-version := if env("VERSION", "") != "" { env("VERSION") } else { trim_start_match(shell("git describe --tags --always"), "v") }
+version := if env("VERSION", "") != "" { env("VERSION") } else { replace_regex(trim_start_match(shell("git describe --tags --always"), "v"), '^(.+)-([0-9]+)-g([0-9a-f]+)$', '$1.r$2.g$3') }
 # Package release/revision; distro builds set this to keep artifacts distinct.
 package_release := env("PACKAGE_RELEASE", "1")
 # Required packaging tool; evaluated only by packaging recipes.

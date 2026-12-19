@@ -390,7 +390,7 @@ fn build_uninstall_plan(keep_data: bool) -> Vec<(&'static str, String)> {
     if which("pam-auth-update") {
         plan.push((
             "Remove Debian/Ubuntu PAM profile",
-            "sudo pam-auth-update --package --remove gaze 2>/dev/null || true".into(),
+            "sudo pam-auth-update --package --remove gaze gaze-simultaneous gaze-retry 2>/dev/null || true".into(),
         ));
     }
     if which("authselect") {
