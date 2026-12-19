@@ -349,6 +349,59 @@ pub fn load_ir_liveness(
     IrLivenessDetector::new_with_inference(&path, inference)
 }
 
+pub fn load_cached_eye_state(
+    inference: &gaze_core::config::InferenceConfig,
+) -> anyhow::Result<Option<EyeStateClassifier>> {
+    crate::models::cached_eye_state_model(gaze_core::config::MODELS_DIR)?
+        .map(|path| EyeStateClassifier::new_with_inference(&path, inference))
+        .transpose()
+}
+
+pub fn load_cached_ir_liveness(
+    inference: &gaze_core::config::InferenceConfig,
+) -> anyhow::Result<Option<IrLivenessDetector>> {
+    crate::models::cached_ir_liveness_model(gaze_core::config::MODELS_DIR)?
+        .map(|path| IrLivenessDetector::new_with_inference(&path, inference))
+        .transpose()
+}
+
+pub static EYE_STATE_FETCH: AtomicBool = AtomicBool::new(false);
+pub static IR_LIVENESS_FETCH: AtomicBool = AtomicBool::new(false);
+pub const EYE_STATE_LOAD_FAILED: &str =
+    "Duress detection or the attention check needs the eye-state model, but it failed to load";
+pub const IR_LIVENESS_LOAD_FAILED: &str = "The IR anti-spoof model is enabled but failed to load";
+const OPTIONAL_MODEL_WAIT: Duration = Duration::from_secs(3);
+
+pub fn start_optional_model_fetch<T: Send + 'static>(
+    rt_handle: &tokio::runtime::Handle,
+    running: &'static AtomicBool,
+    slot: Arc<Mutex<Option<T>>>,
+    failed: &'static str,
+    load: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
+) {
+    if running.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    rt_handle.spawn(async move {
+        match tokio::task::spawn_blocking(load).await {
+            Ok(Ok(model)) => *slot.lock().await = Some(model),
+            Ok(Err(e)) => warn!("{failed}: {e}"),
+            Err(e) => warn!("{failed}: the loader panicked: {e}"),
+        }
+        running.store(false, Ordering::Release);
+    });
+}
+
+async fn optional_model_ready<T>(slot: Arc<Mutex<Option<T>>>, running: &'static AtomicBool) {
+    let deadline = tokio::time::Instant::now() + OPTIONAL_MODEL_WAIT;
+    while slot.lock().await.is_none()
+        && running.load(Ordering::Acquire)
+        && tokio::time::Instant::now() < deadline
+    {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
 pub(super) const ATTENTION_CLOSED_THRESHOLD: f32 = 0.5;
 // One frame of eye state is too noisy to trust with glasses or distance; a run of
 // attentive frames keeps a single misread closed eye from unlocking.
@@ -562,22 +615,21 @@ impl AuthDaemon {
         // D-Bus handlers run on zbus's runtime, so model retries must use the stored Tokio handle.
         if (duress_cfg.enabled || require_attention) && self.eye_state.lock().await.is_none() {
             let inference = config.inference.clone();
-            let loading = self
-                .rt_handle
-                .spawn_blocking(move || load_eye_state(&inference));
-            let loaded = tokio::select! {
+            start_optional_model_fetch(
+                &self.rt_handle,
+                &EYE_STATE_FETCH,
+                self.eye_state.clone(),
+                EYE_STATE_LOAD_FAILED,
+                move || load_eye_state(&inference),
+            );
+            let ready = self.rt_handle.spawn(optional_model_ready(
+                self.eye_state.clone(),
+                &EYE_STATE_FETCH,
+            ));
+            tokio::select! {
                 biased;
                 _ = &mut rx => return Err(fdo::Error::Failed("capture cancelled".into())),
-                loaded = loading => loaded,
-            };
-            match loaded {
-                Ok(Ok(classifier)) => *self.eye_state.lock().await = Some(classifier),
-                Ok(Err(e)) => {
-                    warn!(
-                        "Duress detection or the attention check needs the eye-state model, but it failed to load: {e}"
-                    )
-                }
-                Err(e) => warn!("Loading the eye-state model panicked: {e}"),
+                _ = ready => {}
             }
         }
         if liveness_cfg.ir_model_enabled()
@@ -585,18 +637,21 @@ impl AuthDaemon {
             && self.ir_liveness.lock().await.is_none()
         {
             let inference = config.inference.clone();
-            let loading = self
-                .rt_handle
-                .spawn_blocking(move || load_ir_liveness(&inference));
-            let loaded = tokio::select! {
+            start_optional_model_fetch(
+                &self.rt_handle,
+                &IR_LIVENESS_FETCH,
+                self.ir_liveness.clone(),
+                IR_LIVENESS_LOAD_FAILED,
+                move || load_ir_liveness(&inference),
+            );
+            let ready = self.rt_handle.spawn(optional_model_ready(
+                self.ir_liveness.clone(),
+                &IR_LIVENESS_FETCH,
+            ));
+            tokio::select! {
                 biased;
                 _ = &mut rx => return Err(fdo::Error::Failed("capture cancelled".into())),
-                loaded = loading => loaded,
-            };
-            match loaded {
-                Ok(Ok(detector)) => *self.ir_liveness.lock().await = Some(detector),
-                Ok(Err(e)) => warn!("The IR anti-spoof model is enabled but failed to load: {e}"),
-                Err(e) => warn!("Loading the IR anti-spoof model panicked: {e}"),
+                _ = ready => {}
             }
         }
         let ir_liveness_arc = self.ir_liveness.clone();
@@ -1773,6 +1828,40 @@ impl AuthDaemon {
 mod tests {
     use super::*;
     use gaze_core::dbus::CaptureStatus;
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_optional_model_fetch_runs_once_and_a_failed_one_is_not_awaited() {
+        static RUNNING: AtomicBool = AtomicBool::new(false);
+        let slot: Arc<Mutex<Option<u32>>> = Arc::new(Mutex::new(None));
+        let rt = tokio::runtime::Handle::current();
+        let (release, gate) = std::sync::mpsc::channel::<()>();
+        let calls = Arc::new(AtomicU64::new(0));
+        let first_calls = calls.clone();
+        start_optional_model_fetch(&rt, &RUNNING, slot.clone(), "test", move || {
+            first_calls.fetch_add(1, Ordering::SeqCst);
+            gate.recv().ok();
+            Ok(7)
+        });
+        let second_calls = calls.clone();
+        start_optional_model_fetch(&rt, &RUNNING, slot.clone(), "test", move || {
+            second_calls.fetch_add(1, Ordering::SeqCst);
+            Ok(8)
+        });
+        release.send(()).unwrap();
+        optional_model_ready(slot.clone(), &RUNNING).await;
+        assert_eq!(*slot.lock().await, Some(7));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        static FAILING: AtomicBool = AtomicBool::new(false);
+        let empty: Arc<Mutex<Option<u32>>> = Arc::new(Mutex::new(None));
+        start_optional_model_fetch(&rt, &FAILING, empty.clone(), "test", || {
+            Err(anyhow::anyhow!("offline"))
+        });
+        let started = Instant::now();
+        optional_model_ready(empty.clone(), &FAILING).await;
+        assert!(started.elapsed() < OPTIONAL_MODEL_WAIT);
+        assert!(empty.lock().await.is_none());
+    }
 
     #[test]
     fn duress_hold_frames_do_not_spend_the_liveness_budget() {

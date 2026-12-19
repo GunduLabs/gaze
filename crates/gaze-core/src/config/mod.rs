@@ -1079,6 +1079,14 @@ const CAMERA_SYSTEM_KEYS: [&str; 7] = [
     "ir_source_driver",
 ];
 
+const PRESET_RESOLVED_KEYS: [&str; 5] = [
+    "security.detector",
+    "security.recognizer",
+    "security.rgb_threshold",
+    "security.ir_threshold",
+    "security.hybrid_policy",
+];
+
 const FILE_ONLY_CONFIG_KEYS: [&str; 10] = [
     "auth.require_attention",
     "auth.prewarm_ir_on_resume",
@@ -1268,7 +1276,28 @@ impl Config {
         toml_edit::ser::to_document(self).is_ok_and(|doc| doc.get(root).is_some())
     }
 
+    pub fn resolved_view(&self) -> Config {
+        let mut view = self.clone();
+        if view.security.level != "custom" {
+            let form = self.security.custom_form();
+            view.security.detector = form.detector;
+            view.security.recognizer = form.recognizer;
+            view.security.rgb_threshold = form.rgb_threshold;
+            view.security.ir_threshold = form.ir_threshold;
+            view.security.hybrid_policy = form.hybrid_policy;
+        }
+        view
+    }
+
+    pub fn preset_overrides(&self, key: &str) -> bool {
+        self.security.level != "custom" && PRESET_RESOLVED_KEYS.contains(&key)
+    }
+
     pub fn get_key(&self, key: &str) -> anyhow::Result<String> {
+        self.resolved_view().get_stored_key(key)
+    }
+
+    pub fn get_stored_key(&self, key: &str) -> anyhow::Result<String> {
         let doc = toml_edit::ser::to_document(self)?;
         let mut item = doc.as_item();
         for part in key.split('.') {
@@ -1336,8 +1365,11 @@ impl Config {
             _ => anyhow::bail!("`{key}` cannot be set from the command line; edit {CONFIG_PATH}"),
         };
         table.insert(leaf, value);
-        let config: Config = toml_edit::de::from_document(doc)
+        let mut config: Config = toml_edit::de::from_document(doc)
             .map_err(|e| anyhow::anyhow!("invalid value for `{key}`: {e}"))?;
+        if key == "security.level" && config.security.level == "custom" {
+            config.security.fill_custom_gaps_from(&self.security);
+        }
         config.security.validate()?;
         config.enrollment.validate()?;
         config.inference.validate()?;
@@ -1802,6 +1834,56 @@ mod tests {
                 .fallback
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn a_preset_level_reports_the_security_values_it_resolves_to() {
+        let config = Config::default();
+        assert_eq!(config.get_key("security.rgb_threshold").unwrap(), "0.4");
+        assert_eq!(config.get_key("security.ir_threshold").unwrap(), "0.4");
+        assert_eq!(config.get_key("security.detector").unwrap(), "standard");
+        assert_eq!(
+            config.get_key("security.hybrid_policy").unwrap(),
+            "fallback_on_dark"
+        );
+        assert_eq!(
+            config.get_stored_key("security.rgb_threshold").unwrap(),
+            "0.0"
+        );
+        assert!(config.preset_overrides("security.rgb_threshold"));
+        assert!(!config.preset_overrides("security.level"));
+
+        let custom = config
+            .with_key("security.level", "custom")
+            .unwrap()
+            .with_key("security.rgb_threshold", "0.45")
+            .unwrap();
+        assert_eq!(custom.get_key("security.rgb_threshold").unwrap(), "0.45");
+        assert!(!custom.preset_overrides("security.rgb_threshold"));
+        assert!(
+            custom
+                .resolved_view()
+                .to_toml()
+                .unwrap()
+                .contains("rgb_threshold = 0.45")
+        );
+    }
+
+    #[test]
+    fn switching_to_custom_keeps_stored_values_and_fills_the_rest_from_the_preset() {
+        let config = Config::default()
+            .with_key("security.level", "high")
+            .unwrap();
+        let custom = config.with_key("security.level", "custom").unwrap();
+        assert_eq!(custom.security.detector, "accurate");
+        assert_eq!(custom.security.rgb_threshold, 0.5);
+        assert_eq!(custom.security.hybrid_policy, "fallback_on_dark");
+
+        let mut leftover = Config::default();
+        leftover.security.rgb_threshold = 0.45;
+        let custom = leftover.with_key("security.level", "custom").unwrap();
+        assert_eq!(custom.security.rgb_threshold, 0.45);
+        assert_eq!(custom.security.ir_threshold, 0.4);
     }
 
     #[test]

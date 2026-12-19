@@ -1132,7 +1132,13 @@ async fn run() -> anyhow::Result<()> {
                     };
                     saved.map_err(|e| anyhow::anyhow!("Failed to save configuration: {e}"))?;
                     configure::print_apply_notes(&config, &updated);
-                    println!("{key} = {}", updated.get_key(&key)?);
+                    println!("{key} = {}", updated.get_stored_key(&key)?);
+                    if updated.preset_overrides(&key) {
+                        println!(
+                            "security.level is \"{}\", which picks this value itself; yours applies once security.level is \"custom\".",
+                            updated.security.level
+                        );
+                    }
                 }
                 None if show => print!("{}", config_show_text(&config)?),
                 None => {
