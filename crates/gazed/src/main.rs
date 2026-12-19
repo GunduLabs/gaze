@@ -188,31 +188,28 @@ async fn run(mut config: Config, mut config_file: Option<Vec<u8>>) -> anyhow::Re
         None
     };
 
-    let ir_liveness = if config.liveness.ir_model_enabled() {
-        match daemon::load_ir_liveness(&config.inference) {
-            Ok(detector) => Some(detector),
-            Err(e) => {
-                warn!("The IR anti-spoof model is enabled but failed to load: {e}");
-                None
-            }
-        }
+    let ir_liveness_needed = config.liveness.ir_model_enabled();
+    let ir_liveness = if ir_liveness_needed {
+        daemon::load_cached_ir_liveness(&config.inference).unwrap_or_else(|e| {
+            warn!("{}: {e}", daemon::IR_LIVENESS_LOAD_FAILED);
+            None
+        })
     } else {
         None
     };
 
-    let eye_state = if config.duress.enabled || config.auth.require_attention {
-        match daemon::load_eye_state(&config.inference) {
-            Ok(classifier) => Some(classifier),
-            Err(e) => {
-                warn!(
-                    "Duress detection or the attention check needs the eye-state model, but it failed to load: {e}"
-                );
-                None
-            }
-        }
+    let eye_state_needed = config.duress.enabled || config.auth.require_attention;
+    let eye_state = if eye_state_needed {
+        daemon::load_cached_eye_state(&config.inference).unwrap_or_else(|e| {
+            warn!("{}: {e}", daemon::EYE_STATE_LOAD_FAILED);
+            None
+        })
     } else {
         None
     };
+    let fetch_ir_liveness = ir_liveness_needed && ir_liveness.is_none();
+    let fetch_eye_state = eye_state_needed && eye_state.is_none();
+    let inference = config.inference.clone();
 
     let users_dir = std::path::Path::new(USERS_DIR);
     let recorded_format = UserDatabase::recorded_format(users_dir)?;
@@ -373,6 +370,26 @@ async fn run(mut config: Config, mut config_file: Option<Vec<u8>>) -> anyhow::Re
         benchmark_running: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         rt_handle: tokio::runtime::Handle::current(),
     };
+
+    if fetch_ir_liveness {
+        let inference = inference.clone();
+        daemon::start_optional_model_fetch(
+            &daemon.rt_handle,
+            &daemon::IR_LIVENESS_FETCH,
+            daemon.ir_liveness.clone(),
+            daemon::IR_LIVENESS_LOAD_FAILED,
+            move || daemon::load_ir_liveness(&inference),
+        );
+    }
+    if fetch_eye_state {
+        daemon::start_optional_model_fetch(
+            &daemon.rt_handle,
+            &daemon::EYE_STATE_FETCH,
+            daemon.eye_state.clone(),
+            daemon::EYE_STATE_LOAD_FAILED,
+            move || daemon::load_eye_state(&inference),
+        );
+    }
 
     info!(elapsed = ?t_load.elapsed(), "Models & user DB loaded");
 
