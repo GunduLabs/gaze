@@ -97,7 +97,7 @@ sudo dconf update
 ::: code-group
 
 ```bash [Debian/Ubuntu]
-sudo pam-auth-update --package --remove gaze
+sudo pam-auth-update --package --remove gaze gaze-simultaneous gaze-retry
 ```
 
 ```bash [Fedora and compatible]
