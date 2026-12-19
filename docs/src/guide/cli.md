@@ -256,7 +256,7 @@ Show-only mode:
 gaze config --show
 ```
 
-Prints every setting as TOML, in the same layout as `/etc/gaze/config.toml`, followed by comments with the values that presets resolve to (detector, recognizer, thresholds, hybrid policy, parallel capture, and start delay scope).
+Prints every setting as TOML, in the same layout as `/etc/gaze/config.toml`, followed by comments with resolved values (detector, recognizer, thresholds, hybrid policy, parallel capture, and start delay scope). Under a preset `security.level`, the detector, recognizer, threshold, and hybrid policy lines show what the preset uses, since the preset ignores the custom values in the file.
 
 The values come from the running `gazed`, so they include settings that can only be set in the file, such as `liveness.ir_model`. A `gazed` older than the CLI cannot send those and they show as their defaults until it is updated and restarted.
 
@@ -268,7 +268,7 @@ gaze config set liveness.enabled true
 gaze config set cameras.dark_luma_threshold 40
 ```
 
-`set` checks the value against the setting's type and the same validation the daemon uses, then applies it through `gazed`.
+`set` checks the value against the setting's type and the same validation the daemon uses, then applies it through `gazed`. `get` reports the same resolved security values as `--show`. Setting one of them while a preset is active stores it for later and says so; it takes effect once `security.level` is `custom`. Switching to `custom` keeps any custom values already in the file and fills the rest from the preset you were on.
 
 Settings that are only read from `/etc/gaze/config.toml`, such as `liveness.ir_model`, `auth.require_attention`, `cameras.auto_rotate`, and the `[duress]` section, cannot be changed with `set`; it refuses them and names the file to edit.
 
