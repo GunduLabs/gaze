@@ -11,6 +11,7 @@ use tracing::{debug, info, warn};
 
 const RELEASE_BASE: &str = "https://github.com/deepinsight/insightface/releases/download/v0.7";
 const MODEL_DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+const MODEL_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const BUFFALO_SC_SHA256: &str = "57d31b56b6ffa911c8a73cfc1707c73cab76efe7f13b675a05223bf42de47c72";
 const BUFFALO_L_SHA256: &str = "80ffe37d8a5940d59a7384c201a2a38d4741f2f3c51eef46ebb28218a7b0ca2f";
 const DET_500M_SHA256: &str = "5e4447f50245bbd7966bd6c0fa52938c61474a04ec7def48753668a9d8b4ea3a";
@@ -129,6 +130,8 @@ fn download_file(url: &str, dest: &Path, expected_sha256: &str) -> anyhow::Resul
     info!(url, timeout = ?MODEL_DOWNLOAD_TIMEOUT, "Downloading model file");
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(MODEL_DOWNLOAD_TIMEOUT))
+        .timeout_resolve(Some(MODEL_CONNECT_TIMEOUT))
+        .timeout_connect(Some(MODEL_CONNECT_TIMEOUT))
         .build()
         .into();
     let resp = agent.get(url).call()?;
@@ -288,6 +291,18 @@ fn ensure_single_model(
         return Ok(model);
     }
     download_file(url, &path, sha256)
+}
+
+fn cached_single_model(models_dir: &str, name: &str) -> anyhow::Result<Option<ModelFile>> {
+    cached_model(&Path::new(models_dir).join(name), name)
+}
+
+pub fn cached_ir_liveness_model(models_dir: &str) -> anyhow::Result<Option<ModelFile>> {
+    cached_single_model(models_dir, IR_LIVENESS_MODEL_NAME)
+}
+
+pub fn cached_eye_state_model(models_dir: &str) -> anyhow::Result<Option<ModelFile>> {
+    cached_single_model(models_dir, EYE_STATE_MODEL_NAME)
 }
 
 pub fn ensure_liveness_model(models_dir: &str) -> anyhow::Result<ModelFile> {
