@@ -8,6 +8,14 @@ use super::{
     MIN_SECURITY_THRESHOLD, MODEL_QUALITY_OPTIONS, SECURITY_LEVEL_OPTIONS, index_of, value_at,
 };
 
+const CUSTOM_FIELDS: [&str; 5] = [
+    "detector",
+    "recognizer",
+    "rgb_threshold",
+    "ir_threshold",
+    "hybrid_policy",
+];
+
 fn default_level() -> String {
     "medium".to_string()
 }
@@ -296,45 +304,62 @@ impl SecurityLevel {
         if self.level != "custom" {
             return errors;
         }
+        errors.extend(
+            CUSTOM_FIELDS
+                .iter()
+                .filter_map(|name| self.custom_field_error(name)),
+        );
+        errors
+    }
 
-        for (name, quality) in [
-            ("detector", self.detector.as_str()),
-            ("recognizer", self.recognizer.as_str()),
-        ] {
-            if !MODEL_QUALITY_OPTIONS.contains(&quality) {
-                errors.push(SecurityValidationError {
-                    field: SecurityField::ModelQuality,
-                    message: format!(
-                        "invalid {name} level {quality:?}: expected \"standard\" or \"accurate\""
-                    ),
-                });
+    fn custom_field_error(&self, name: &str) -> Option<SecurityValidationError> {
+        match name {
+            "detector" | "recognizer" => {
+                let quality = if name == "detector" {
+                    &self.detector
+                } else {
+                    &self.recognizer
+                };
+                (!MODEL_QUALITY_OPTIONS.contains(&quality.as_str())).then(|| {
+                    SecurityValidationError {
+                        field: SecurityField::ModelQuality,
+                        message: format!(
+                            "invalid {name} level {quality:?}: expected \"standard\" or \"accurate\""
+                        ),
+                    }
+                })
             }
-        }
-        for (name, threshold) in [
-            ("rgb_threshold", self.rgb_threshold),
-            ("ir_threshold", self.ir_threshold),
-        ] {
-            if !Self::threshold_in_range(threshold) {
-                errors.push(SecurityValidationError {
+            "rgb_threshold" | "ir_threshold" => {
+                let threshold = if name == "rgb_threshold" {
+                    self.rgb_threshold
+                } else {
+                    self.ir_threshold
+                };
+                (!Self::threshold_in_range(threshold)).then(|| SecurityValidationError {
                     field: SecurityField::Threshold,
                     message: format!(
                         "security.{name} must be between {MIN_SECURITY_THRESHOLD} and {MAX_SECURITY_THRESHOLD}, got {threshold}"
                     ),
-                });
+                })
             }
-        }
-        if !self.hybrid_policy.is_empty()
-            && !HYBRID_POLICY_OPTIONS.contains(&self.hybrid_policy.as_str())
-        {
-            errors.push(SecurityValidationError {
+            "hybrid_policy" => (!self.hybrid_policy.is_empty()
+                && !HYBRID_POLICY_OPTIONS.contains(&self.hybrid_policy.as_str()))
+            .then(|| SecurityValidationError {
                 field: SecurityField::HybridPolicy,
                 message: format!(
                     "invalid security.hybrid_policy {:?}: expected one of {:?}",
                     self.hybrid_policy, HYBRID_POLICY_OPTIONS
                 ),
-            });
+            }),
+            _ => None,
         }
-        errors
+    }
+
+    pub fn validate_custom_field(&self, name: &str) -> anyhow::Result<()> {
+        match self.custom_field_error(name) {
+            Some(err) => Err(anyhow::anyhow!(err.message)),
+            None => Ok(()),
+        }
     }
 
     pub fn validate(&self) -> anyhow::Result<()> {

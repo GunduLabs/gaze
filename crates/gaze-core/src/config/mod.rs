@@ -1339,6 +1339,9 @@ impl Config {
         let config: Config = toml_edit::de::from_document(doc)
             .map_err(|e| anyhow::anyhow!("invalid value for `{key}`: {e}"))?;
         config.security.validate()?;
+        if let Some(field) = key.strip_prefix("security.") {
+            config.security.validate_custom_field(field)?;
+        }
         config.enrollment.validate()?;
         config.inference.validate()?;
         config.liveness.validate()?;
@@ -1802,6 +1805,19 @@ mod tests {
                 .fallback
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn a_preset_level_still_checks_the_custom_value_being_set() {
+        let config = Config::default();
+        assert_eq!(config.security.level, "medium");
+        assert!(config.with_key("security.rgb_threshold", "-0.1").is_err());
+        assert!(config.with_key("security.ir_threshold", "1.5").is_err());
+        assert!(config.with_key("security.detector", "bogus").is_err());
+        assert!(config.with_key("security.hybrid_policy", "xor").is_err());
+        let set = config.with_key("security.rgb_threshold", "0.45").unwrap();
+        assert_eq!(set.security.rgb_threshold, 0.45);
+        assert!(config.with_key("security.detector", "accurate").is_ok());
     }
 
     #[test]
