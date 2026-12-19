@@ -73,7 +73,14 @@ fn create_private(path: &Path, text: &str) -> std::io::Result<()> {
         .create_new(true)
         .mode(0o600)
         .open(path)?;
-    file.write_all(text.as_bytes())
+    file.write_all(text.as_bytes())?;
+    if super::desktop::under_sudo()
+        && let Ok(Some(user)) =
+            nix::unistd::User::from_uid(nix::unistd::Uid::from_raw(super::desktop::owning_uid()))
+    {
+        let _ = std::os::unix::fs::fchown(&file, Some(user.uid.as_raw()), Some(user.gid.as_raw()));
+    }
+    Ok(())
 }
 
 fn section(out: &mut String, title: &str, body: &str) {

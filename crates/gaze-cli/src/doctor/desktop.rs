@@ -31,7 +31,7 @@ pub(super) fn owning_uid() -> u32 {
         .unwrap_or_else(|| unsafe { libc::getuid() })
 }
 
-fn under_sudo() -> bool {
+pub(super) fn under_sudo() -> bool {
     running_as_root() && owning_uid() != 0
 }
 

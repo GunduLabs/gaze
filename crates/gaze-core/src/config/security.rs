@@ -231,6 +231,25 @@ impl SecurityLevel {
         }
     }
 
+    pub fn fill_custom_gaps_from(&mut self, previous: &SecurityLevel) {
+        let form = previous.custom_form();
+        if !MODEL_QUALITY_OPTIONS.contains(&self.detector.as_str()) {
+            self.detector = form.detector;
+        }
+        if !MODEL_QUALITY_OPTIONS.contains(&self.recognizer.as_str()) {
+            self.recognizer = form.recognizer;
+        }
+        if !Self::threshold_in_range(self.rgb_threshold) {
+            self.rgb_threshold = form.rgb_threshold;
+        }
+        if !Self::threshold_in_range(self.ir_threshold) {
+            self.ir_threshold = form.ir_threshold;
+        }
+        if self.hybrid_policy.is_empty() {
+            self.hybrid_policy = form.hybrid_policy;
+        }
+    }
+
     // Accessors are total: an unknown level falls back to the medium models rather
     // than panicking the daemon. Bad input is rejected up front by `validate()`.
     pub fn detector(&self) -> &str {

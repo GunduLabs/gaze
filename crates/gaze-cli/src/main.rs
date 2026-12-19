@@ -447,7 +447,11 @@ enum ConfigAction {
     /// Print one setting, such as `security.level`
     Get { key: String },
     /// Change one setting, such as `liveness.enabled true`
-    Set { key: String, value: String },
+    Set {
+        key: String,
+        #[arg(allow_negative_numbers = true)]
+        value: String,
+    },
 }
 
 async fn handle_enroll(
@@ -1128,7 +1132,13 @@ async fn run() -> anyhow::Result<()> {
                     };
                     saved.map_err(|e| anyhow::anyhow!("Failed to save configuration: {e}"))?;
                     configure::print_apply_notes(&config, &updated);
-                    println!("{key} = {}", updated.get_key(&key)?);
+                    println!("{key} = {}", updated.get_stored_key(&key)?);
+                    if updated.preset_overrides(&key) {
+                        println!(
+                            "security.level is \"{}\", which picks this value itself; yours applies once security.level is \"custom\".",
+                            updated.security.level
+                        );
+                    }
                 }
                 None if show => print!("{}", config_show_text(&config)?),
                 None => {
@@ -1456,6 +1466,16 @@ mod tests {
             Cli::try_parse_from(["gaze", "config", "--show", "get", "security.level"]).is_err()
         );
         assert!(Cli::try_parse_from(["gaze", "doctor", "--json", "--report"]).is_err());
+        let negative =
+            Cli::try_parse_from(["gaze", "config", "set", "security.rgb_threshold", "-0.1"])
+                .unwrap();
+        assert!(matches!(
+            negative.command,
+            Commands::Config {
+                action: Some(ConfigAction::Set { ref value, .. }),
+                ..
+            } if value == "-0.1"
+        ));
     }
 
     #[test]
