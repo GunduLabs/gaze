@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use image::{GenericImageView, Rgb, RgbImage};
-use nalgebra::Matrix3;
+use nalgebra::{Matrix3, Vector3};
 use ndarray::Array4;
 use ort::{session::Session, value::TensorRef};
 
@@ -20,7 +20,13 @@ use crate::users::UserDatabase;
 pub const DURESS_DIR: &str = "/var/lib/gaze/duress";
 
 const INPUT_SIZE: u32 = 32;
-const EYE_CROP_IPD_RATIO: f32 = 0.5;
+// Intel's demo crops 1.8x the corner-to-corner eye width, which is about 0.8x the
+// distance between eye centres; a tighter crop clips the corners and the lids.
+const EYE_CROP_IPD_RATIO: f32 = 0.8;
+const MAX_SUPERSAMPLE: u32 = 8;
+const STRETCH_CLIP_PERCENT: u32 = 2;
+// Caps how far a flat crop is stretched, so sensor noise does not become eye detail.
+const MAX_STRETCH_GAIN: f32 = 8.0;
 const PIXEL_MEAN: f32 = 127.0;
 const PIXEL_SCALE: f32 = 255.0;
 const CLOSED_CLASS: usize = 0;
@@ -41,24 +47,123 @@ impl EyeStateClassifier {
         Ok(Self { session })
     }
 
-    fn eye_transform(eye: (f32, f32), ipd: f32) -> Option<Matrix3<f32>> {
+    fn eye_transform(eye: (f32, f32), axis: (f32, f32)) -> Option<Matrix3<f32>> {
+        let (dx, dy) = if axis.0 < 0.0 {
+            (-axis.0, -axis.1)
+        } else {
+            axis
+        };
+        let ipd = dx.hypot(dy);
         let side = ipd * EYE_CROP_IPD_RATIO;
         if !side.is_finite() || side <= f32::EPSILON || !eye.0.is_finite() || !eye.1.is_finite() {
             return None;
         }
         let scale = INPUT_SIZE as f32 / side;
+        let cos = dx / ipd * scale;
+        let sin = dy / ipd * scale;
         let half = INPUT_SIZE as f32 / 2.0;
         Some(Matrix3::new(
-            scale,
-            0.0,
-            half - eye.0 * scale,
-            0.0,
-            scale,
-            half - eye.1 * scale,
+            cos,
+            sin,
+            half - cos * eye.0 - sin * eye.1,
+            -sin,
+            cos,
+            half + sin * eye.0 - cos * eye.1,
             0.0,
             0.0,
             1.0,
         ))
+    }
+
+    fn bilinear(img: &impl GenericImageView<Pixel = Rgb<u8>>, x: f32, y: f32) -> [f32; 3] {
+        let (max_x, max_y) = (img.width() - 1, img.height() - 1);
+        let x = x.clamp(0.0, max_x as f32);
+        let y = y.clamp(0.0, max_y as f32);
+        let (x0, y0) = (x.floor(), y.floor());
+        let (fx, fy) = (x - x0, y - y0);
+        let (x0, y0) = (x0 as u32, y0 as u32);
+        let (x1, y1) = ((x0 + 1).min(max_x), (y0 + 1).min(max_y));
+        let pixel = |x, y| img.get_pixel(x, y).0.map(f32::from);
+        let (a, b, c, d) = (pixel(x0, y0), pixel(x1, y0), pixel(x0, y1), pixel(x1, y1));
+        std::array::from_fn(|k| {
+            let top = a[k] + (b[k] - a[k]) * fx;
+            let bottom = c[k] + (d[k] - c[k]) * fx;
+            top + (bottom - top) * fy
+        })
+    }
+
+    // Nearest-neighbour sampling drops the thin lid and lash edges the model keys on
+    // when a large eye is shrunk to 32px, so each output pixel averages its footprint.
+    fn sample_crop(
+        img: &impl GenericImageView<Pixel = Rgb<u8>>,
+        transform: &Matrix3<f32>,
+    ) -> Option<RgbImage> {
+        if img.width() == 0 || img.height() == 0 {
+            return None;
+        }
+        let inv = transform.try_inverse()?;
+        let footprint = inv[(0, 0)].hypot(inv[(1, 0)]);
+        let taps = (footprint.ceil() as u32).clamp(1, MAX_SUPERSAMPLE);
+        let weight = (taps * taps) as f32;
+        let mut crop = RgbImage::new(INPUT_SIZE, INPUT_SIZE);
+        for (x, y, out) in crop.enumerate_pixels_mut() {
+            let mut sum = [0.0f32; 3];
+            for j in 0..taps {
+                for i in 0..taps {
+                    let u = x as f32 + (i as f32 + 0.5) / taps as f32;
+                    let v = y as f32 + (j as f32 + 0.5) / taps as f32;
+                    let src = inv * Vector3::new(u, v, 1.0);
+                    let sample = Self::bilinear(img, src.x, src.y);
+                    for (total, value) in sum.iter_mut().zip(sample) {
+                        *total += value;
+                    }
+                }
+            }
+            *out = Rgb(sum.map(|total| (total / weight).round().clamp(0.0, 255.0) as u8));
+        }
+        Some(crop)
+    }
+
+    fn level_at(histogram: &[u32; 256], rank: u32) -> f32 {
+        let mut seen = 0;
+        for (level, &count) in histogram.iter().enumerate() {
+            seen += count;
+            if seen > rank {
+                return level as f32;
+            }
+        }
+        255.0
+    }
+
+    // An underexposed IR eye is a nearly flat patch after the fixed 127/255 scaling,
+    // and the model reads a patch with no bright sclera as closed.
+    fn stretch_contrast(crop: &mut RgbImage) {
+        let mut histogram = [0u32; 256];
+        for &value in crop.as_raw() {
+            histogram[value as usize] += 1;
+        }
+        let total = crop.as_raw().len() as u32;
+        let clip = total * STRETCH_CLIP_PERCENT / 100;
+        let low = Self::level_at(&histogram, clip);
+        let high = Self::level_at(&histogram, total - 1 - clip);
+        let gain = 255.0 / (high - low).max(255.0 / MAX_STRETCH_GAIN);
+        let mid = (low + high) / 2.0;
+        for value in crop.iter_mut() {
+            *value = ((*value as f32 - mid) * gain + 127.5)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+        }
+    }
+
+    fn eye_crop(
+        img: &impl GenericImageView<Pixel = Rgb<u8>>,
+        eye: (f32, f32),
+        axis: (f32, f32),
+    ) -> Option<RgbImage> {
+        let transform = Self::eye_transform(eye, axis)?;
+        let mut crop = Self::sample_crop(img, &transform)?;
+        Self::stretch_contrast(&mut crop);
+        Some(crop)
     }
 
     fn pre_process(crop: &RgbImage) -> Array4<f32> {
@@ -97,12 +202,11 @@ impl EyeStateClassifier {
         img: &impl GenericImageView<Pixel = Rgb<u8>>,
         eyes: [(f32, f32); 2],
     ) -> anyhow::Result<[f32; 2]> {
-        let ipd = (eyes[0].0 - eyes[1].0).hypot(eyes[0].1 - eyes[1].1);
+        let axis = (eyes[1].0 - eyes[0].0, eyes[1].1 - eyes[0].1);
         let mut probabilities = [0.0; 2];
         for (eye, probability) in eyes.into_iter().zip(probabilities.iter_mut()) {
-            let transform = Self::eye_transform(eye, ipd)
+            let crop = Self::eye_crop(img, eye, axis)
                 .ok_or_else(|| anyhow::anyhow!("degenerate eye landmarks"))?;
-            let crop = crate::align::warp_affine(img, &transform, INPUT_SIZE, INPUT_SIZE);
             let tensor = Self::pre_process(&crop);
             let inputs = ort::inputs![TensorRef::from_array_view(&tensor)?];
             let outputs = self.session.run(inputs)?;
@@ -246,20 +350,91 @@ mod tests {
         assert!((tensor[[0, 2, 0, 0]] - (128.0 / 255.0)).abs() < 1e-6);
     }
 
+    fn mapped(transform: &Matrix3<f32>, x: f32, y: f32) -> (f32, f32) {
+        let p = transform * Vector3::new(x, y, 1.0);
+        (p.x, p.y)
+    }
+
+    fn near(actual: (f32, f32), expected: (f32, f32)) -> bool {
+        (actual.0 - expected.0).abs() < 1e-3 && (actual.1 - expected.1).abs() < 1e-3
+    }
+
     #[test]
-    fn eye_transform_centres_a_half_ipd_square_on_the_eye() {
-        let transform = EyeStateClassifier::eye_transform((100.0, 50.0), 64.0).unwrap();
-        let centre = transform * nalgebra::Vector3::new(100.0, 50.0, 1.0);
-        assert!((centre.x - 16.0).abs() < 1e-4 && (centre.y - 16.0).abs() < 1e-4);
-        let corner = transform * nalgebra::Vector3::new(116.0, 66.0, 1.0);
-        assert!((corner.x - 32.0).abs() < 1e-4 && (corner.y - 32.0).abs() < 1e-4);
+    fn eye_transform_centres_a_square_of_eight_tenths_ipd_on_the_eye() {
+        let transform = EyeStateClassifier::eye_transform((100.0, 50.0), (64.0, 0.0)).unwrap();
+        assert!(near(mapped(&transform, 100.0, 50.0), (16.0, 16.0)));
+        assert!(near(mapped(&transform, 125.6, 75.6), (32.0, 32.0)));
+    }
+
+    #[test]
+    fn eye_transform_levels_a_rolled_eye_line() {
+        let transform = EyeStateClassifier::eye_transform((100.0, 50.0), (0.0, 64.0)).unwrap();
+        assert!(near(mapped(&transform, 100.0, 50.0), (16.0, 16.0)));
+        assert!(near(mapped(&transform, 100.0, 75.6), (32.0, 16.0)));
+        assert!(near(mapped(&transform, 125.6, 50.0), (16.0, 0.0)));
+    }
+
+    #[test]
+    fn eye_transform_ignores_the_landmark_order() {
+        let forward = EyeStateClassifier::eye_transform((100.0, 50.0), (60.0, 8.0)).unwrap();
+        let reversed = EyeStateClassifier::eye_transform((100.0, 50.0), (-60.0, -8.0)).unwrap();
+        assert!((forward - reversed).abs().max() < 1e-6);
     }
 
     #[test]
     fn eye_transform_rejects_degenerate_landmarks() {
-        assert!(EyeStateClassifier::eye_transform((10.0, 10.0), 0.0).is_none());
-        assert!(EyeStateClassifier::eye_transform((f32::NAN, 10.0), 40.0).is_none());
-        assert!(EyeStateClassifier::eye_transform((10.0, 10.0), f32::INFINITY).is_none());
+        assert!(EyeStateClassifier::eye_transform((10.0, 10.0), (0.0, 0.0)).is_none());
+        assert!(EyeStateClassifier::eye_transform((f32::NAN, 10.0), (40.0, 0.0)).is_none());
+        assert!(EyeStateClassifier::eye_transform((10.0, 10.0), (f32::INFINITY, 0.0)).is_none());
+        assert!(EyeStateClassifier::eye_transform((10.0, 10.0), (f32::NAN, 1.0)).is_none());
+    }
+
+    #[test]
+    fn sample_crop_averages_detail_finer_than_an_output_pixel() {
+        let img = RgbImage::from_fn(400, 200, |x, _| Rgb([if x % 2 == 0 { 0 } else { 255 }; 3]));
+        let transform = EyeStateClassifier::eye_transform((200.0, 100.0), (160.0, 0.0)).unwrap();
+        let crop = EyeStateClassifier::sample_crop(&img, &transform).unwrap();
+        assert_eq!(crop.dimensions(), (INPUT_SIZE, INPUT_SIZE));
+        assert!(crop.as_raw().iter().all(|v| (120..=135).contains(v)));
+    }
+
+    #[test]
+    fn sample_crop_clamps_at_the_frame_edge() {
+        let img = RgbImage::from_pixel(20, 20, Rgb([90, 90, 90]));
+        let transform = EyeStateClassifier::eye_transform((1.0, 1.0), (30.0, 0.0)).unwrap();
+        let crop = EyeStateClassifier::sample_crop(&img, &transform).unwrap();
+        assert!(crop.as_raw().iter().all(|&v| v == 90));
+        let empty = RgbImage::new(0, 0);
+        assert!(EyeStateClassifier::sample_crop(&empty, &transform).is_none());
+    }
+
+    #[test]
+    fn stretch_contrast_spreads_a_dark_crop_over_the_full_range() {
+        let mut crop = RgbImage::from_fn(INPUT_SIZE, INPUT_SIZE, |x, _| {
+            Rgb([(20 + x * 40 / (INPUT_SIZE - 1)) as u8; 3])
+        });
+        EyeStateClassifier::stretch_contrast(&mut crop);
+        assert_eq!(crop.as_raw().iter().min(), Some(&0));
+        assert_eq!(crop.as_raw().iter().max(), Some(&255));
+    }
+
+    #[test]
+    fn stretch_contrast_limits_the_gain_on_a_flat_crop() {
+        let mut flat = RgbImage::from_pixel(INPUT_SIZE, INPUT_SIZE, Rgb([80, 80, 80]));
+        EyeStateClassifier::stretch_contrast(&mut flat);
+        assert!(flat.as_raw().iter().all(|&v| v == 128));
+
+        let mut faint = RgbImage::from_fn(INPUT_SIZE, INPUT_SIZE, |x, _| {
+            Rgb([if x < INPUT_SIZE / 2 { 80 } else { 84 }; 3])
+        });
+        EyeStateClassifier::stretch_contrast(&mut faint);
+        let spread = crop_spread(&faint);
+        assert!(spread <= (4.0 * MAX_STRETCH_GAIN).ceil() as u8 + 1);
+    }
+
+    fn crop_spread(crop: &RgbImage) -> u8 {
+        let raw = crop.as_raw();
+        raw.iter().max().unwrap() - raw.iter().min().unwrap()
     }
 
     #[test]
