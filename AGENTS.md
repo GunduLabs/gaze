@@ -94,7 +94,7 @@ Commits follow [Conventional Commits v1.0.0](https://www.conventionalcommits.org
 - Description follows `: ` directly; imperative, lowercase first letter, no trailing period.
 - Breaking changes: `!` before the colon (`feat(pam)!: drop grosshack shim`) and/or a `BREAKING CHANGE: <description>` footer (uppercase; `BREAKING-CHANGE` is a synonym).
 - Footers are `Token: value` or `Token #value`, with `-` in place of spaces in the token (`Refs: #123`).
-- `chore(deps)`/`fix(deps)` commits come from Renovate. Version bumps use `chore: release vX.Y.Z` and touch `Cargo.toml`, `Cargo.lock`, `integrations/omarchy/manifest.json`, and `packaging/gui/com.gundulabs.Gaze.metainfo.xml`.
+- `chore(deps)`/`fix(deps)` commits come from Renovate. Version bumps use `chore: release vX.Y.Z` and touch `Cargo.toml`, `Cargo.lock`, `integrations/omarchy/manifest.json`, `packaging/gui/com.gundulabs.Gaze.metainfo.xml`, and the `github:GunduLabs/gaze/vX.Y.Z` flake pins in `README.md`, `docs/src/guide/installation.md`, and `docs/src/guide/nixos.md`, which point Nix users at the release the binary cache holds.
 
 Branches follow [Conventional Branch](https://conventionalbranch.org/): `<type>/<description>`.
 

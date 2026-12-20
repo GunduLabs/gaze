@@ -541,11 +541,50 @@ jobs:
             dist/packages/*.src.rpm
             dist/packages/copr-target.env
 
+  build-nix-cache:
+    name: Build Nix cache (${{ matrix.system }})
+    runs-on: ${{ matrix.runner }}
+    env:
+      DEPLOY_REF_NAME: ${{ inputs.tag || github.ref_name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: x86_64-linux
+            runner: ubuntu-latest
+          - system: aarch64-linux
+            runner: ubuntu-24.04-arm
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+
+      - name: Install just
+        uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
+        with:
+          just-version: ${{ env.JUST_VERSION }}
+
+      - name: Build Nix cache
+        run: VERSION="${DEPLOY_REF_NAME#v}" just build-nix-cache dist/nix-cache
+
+      - name: Upload Nix cache artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nix-cache-${{ matrix.system }}
+          path: dist/nix-cache
+          if-no-files-found: error
+
   dispatch-packages:
     name: Dispatch packages to self-hosted repo
     runs-on: ubuntu-latest
     permissions: {}
-    needs: [package-native, build-flatpak, build-srpm]
+    needs: [package-native, build-flatpak, build-srpm, build-nix-cache]
 
     steps:
       - name: Trigger GunduLabs/packages publish
