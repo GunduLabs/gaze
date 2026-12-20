@@ -381,6 +381,11 @@ widescreen (16:9) camera, re-enroll your faces once: older releases stretched
 widescreen frames to 4:3, so templates enrolled before the fix will not match
 undistorted frames as well as freshly enrolled ones.
 
+If `gaze test --verbose` shows a high RGB score but a low IR score for a face
+enrolled with both cameras, re-enroll that face once. Gaze 0.6.2 and earlier could
+save IR captures taken while the IR camera's exposure was still settling, and those
+templates match properly exposed frames poorly.
+
 ### `gaze test` shows a passing score but still fails
 
 A face that clears the similarity threshold is only half the decision: the
