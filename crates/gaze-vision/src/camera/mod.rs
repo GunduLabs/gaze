@@ -16,6 +16,7 @@ mod v4l2;
 
 pub use enumerate::*;
 pub use source::*;
+pub use v4l2::{MisroutedIrNode, misrouted_ir_node};
 
 const REALTEK_IR_YUY2_WIDTH: u32 = 640;
 const REALTEK_IR_YUY2_HEIGHT: u32 = 480;

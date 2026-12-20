@@ -223,14 +223,22 @@ fn check_camera_system(
         }
     } else if ir.starts_with("pipewiresrc target-object=") {
         match gaze_vision::camera::enumerate_ir_cameras() {
-            Ok(cameras) if cameras.iter().any(|(_, target)| target == ir) => {
-                report.pass(ir_name, "the configured PipeWire source is visible");
+            Ok(cameras) => {
+                let misrouted = gaze_vision::camera::resolve_node_for(ir, false).and_then(|node| {
+                    gaze_vision::camera::misrouted_ir_node(&node).map(|found| (node, found))
+                });
+                if let Some((node, found)) = misrouted {
+                    report_misrouted_ir(report, ir_name, &node, &found);
+                } else if cameras.iter().any(|(_, target)| target == ir) {
+                    report.pass(ir_name, "the configured PipeWire source is visible");
+                } else {
+                    report.error(
+                        ir_name,
+                        format!("configured source is not visible: {ir}"),
+                        detected_source_remedy(&cameras, "cameras.ir", None),
+                    );
+                }
             }
-            Ok(cameras) => report.error(
-                ir_name,
-                format!("configured source is not visible: {ir}"),
-                detected_source_remedy(&cameras, "cameras.ir", None),
-            ),
             Err(err) => report.error(
                 ir_name,
                 format!("GStreamer IR camera enumeration failed: {err}"),
@@ -254,6 +262,28 @@ fn check_camera_system(
     }
 }
 
+fn report_misrouted_ir(
+    report: &mut Report,
+    ir_name: &'static str,
+    node: &str,
+    found: &gaze_vision::camera::MisroutedIrNode,
+) {
+    let greyscale = &found.greyscale_node;
+    report.warning(
+        ir_name,
+        format!(
+            "{node} delivers {} but no greyscale format, while {greyscale} on the same camera \
+             does, so cameras.ir probably points at the color camera",
+            found.formats.join(", ")
+        ),
+        format!(
+            "Set cameras.ir to \"{greyscale}\" (or pick its PipeWire source in `gaze config`), \
+             restart gazed, then re-enroll, since IR templates captured through {node} came \
+             from the color camera."
+        ),
+    );
+}
+
 fn check_ir_node(
     report: &mut Report,
     ir_name: &'static str,
@@ -262,7 +292,10 @@ fn check_ir_node(
     config_from_file: bool,
 ) {
     if gaze_vision::camera::is_physical_node(node) {
-        report.pass(ir_name, format!("{node} is a character device"));
+        match gaze_vision::camera::misrouted_ir_node(node) {
+            Some(found) => report_misrouted_ir(report, ir_name, node, &found),
+            None => report.pass(ir_name, format!("{node} is a character device")),
+        }
         return;
     }
     if !config_from_file {
