@@ -432,6 +432,23 @@ ir = "/dev/video2"
 emitter_enabled = true
 ```
 
+### IR emitter never lights and auth gives up on dark frames
+
+If the emitter never flashes and `journalctl -u gazed -b` logs
+`uses pixel format MJPG, not GREY` followed by `giving up after 1000ms of dark
+frames`, `ir` points at the color camera instead of the IR camera. Webcams with
+both sensors usually expose them as separate nodes, and only the IR node offers
+the greyscale `GREY` format:
+
+```bash
+for node in /dev/video*; do echo "$node"; v4l2-ctl -d "$node" --list-formats; done
+```
+
+`gaze doctor` warns about this as `delivers MJPG, YUYV but no greyscale format`.
+Point `ir` at the node that lists `GREY` (or its PipeWire source, which
+`gaze config` offers), restart `gazed`, and re-enroll your faces, since IR
+templates captured through the wrong node came from the color camera.
+
 ### Auth fails on a 2-in-1 in tablet mode
 
 In portrait or upside-down tablet mode Gaze turns camera frames upright using
