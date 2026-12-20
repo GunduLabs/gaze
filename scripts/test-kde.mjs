@@ -28,6 +28,7 @@ const LOGIN = ['plasmalogin', 'sddm'];
 const ARCH = 'https://gitlab.archlinux.org/archlinux/packaging/packages';
 const FEDORA = 'https://src.fedoraproject.org/rpms';
 const DEBIAN = 'https://sources.debian.org';
+const MADISON = 'https://api.ftp-master.debian.org/madison';
 const UBUNTU = 'https://git.launchpad.net/ubuntu/+source';
 // openSUSE's own servers refuse GitHub's runners, so fall back to public mirrors.
 const SUSE_MIRRORS = ['https://download.opensuse.org/tumbleweed/repo/oss',
@@ -71,12 +72,19 @@ function field(source, pattern, url) {
     return match[1];
 }
 
+async function madisonVersion(pkg, suite) {
+    const url = `${MADISON}?package=${pkg}&s=${suite}&a=source&f=json`;
+    const [result] = JSON.parse(await download(url));
+    return Object.values(result?.[pkg] ?? {}).flatMap(Object.keys)[0];
+}
+
 async function debianSource(pkg, suite) {
     const url = `${DEBIAN}/api/src/${pkg}/`;
     const {versions} = JSON.parse(await download(url));
-    const found = versions.find(version => version.suites.includes(suite));
-    assert.ok(found, `${pkg} in ${suite}`);
-    return `${DEBIAN}/data/main/${pkg[0]}/${pkg}/${found.version}`;
+    const version = versions.find(entry => entry.suites.includes(suite))?.version
+        ?? await madisonVersion(pkg, suite);
+    assert.ok(version, `${pkg} in ${suite}`);
+    return `${DEBIAN}/data/main/${pkg[0]}/${pkg}/${version}`;
 }
 
 const arch = async () => {
