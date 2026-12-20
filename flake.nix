@@ -4,6 +4,13 @@
 {
   description = "Gaze: Linux facial authentication (daemon, CLI, GUI, PAM, and GNOME Shell extension)";
 
+  nixConfig = {
+    extra-substituters = [ "https://packages.gundulabs.com/nix" ];
+    extra-trusted-public-keys = [
+      "packages.gundulabs.com-1:uY5WonaqWCfZZgW0ICD5iCOKYykuy/8uwKko9g2z0AQ="
+    ];
+  };
+
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
   };

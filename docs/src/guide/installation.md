@@ -296,7 +296,7 @@ daemon, D-Bus/polkit policies, and PAM declaratively:
 
 ```nix
 # flake.nix inputs
-inputs.gaze.url = "github:GunduLabs/gaze";
+inputs.gaze.url = "github:GunduLabs/gaze/v0.6.2";
 ```
 
 ```nix
@@ -311,7 +311,7 @@ services.gaze = {
 On non-NixOS systems with Nix or home-manager you can install the CLI and GUI
 from the flake, but the daemon and PAM integration still need a system package
 (Path A or B). See the [Nix & NixOS guide](/guide/nixos) for module options,
-GNOME/hyprlock integration, and home-manager usage.
+the binary cache, GNOME/hyprlock integration, and home-manager usage.
 
 ## Restart after install
 

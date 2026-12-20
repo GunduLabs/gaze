@@ -145,7 +145,7 @@ The repo is a Nix flake with packages (`gaze`, `gaze-gui`, `gaze-gnome-extension
 
 ```nix
 # flake.nix inputs
-inputs.gaze.url = "github:GunduLabs/gaze";
+inputs.gaze.url = "github:GunduLabs/gaze/v0.6.2";
 
 # NixOS configuration
 imports = [ inputs.gaze.nixosModules.default ];
@@ -155,7 +155,7 @@ services.gaze = {
 };
 ```
 
-See the [Nix & NixOS guide](https://gaze.gundulabs.com/guide/nixos) for module options, GNOME lock screen setup, hyprlock, and home-manager usage.
+See the [Nix & NixOS guide](https://gaze.gundulabs.com/guide/nixos) for module options, the binary cache, GNOME lock screen setup, hyprlock, and home-manager usage.
 
 </details>
 

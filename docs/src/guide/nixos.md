@@ -39,14 +39,8 @@ Add the flake input and import the module:
 {
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    gaze = {
-      url = "github:GunduLabs/gaze";
-      # Optional, saves a second nixpkgs evaluation. Only do this if your
-      # nixpkgs is unstable: Gaze is edition 2024, and a stable channel's
-      # older rustc fails partway through the dependency tree (`kstring`,
-      # pulled in by the gstreamer crate, is usually the first to break).
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
+    # A release tag, so the build comes from the binary cache (see below).
+    gaze.url = "github:GunduLabs/gaze/v0.6.2";
   };
 
   outputs = { nixpkgs, gaze, ... }: {
@@ -57,6 +51,11 @@ Add the flake input and import the module:
           services.gaze = {
             enable = true;
             gui.enable = true;
+          };
+
+          nix.settings = {
+            substituters = [ "https://packages.gundulabs.com/nix" ];
+            trusted-public-keys = [ "packages.gundulabs.com-1:uY5WonaqWCfZZgW0ICD5iCOKYykuy/8uwKko9g2z0AQ=" ];
           };
 
           # `sudo` and `polkit-1` attempt face auth out of the box, with the
@@ -81,6 +80,30 @@ gaze test
 
 The recognition models are downloaded by the daemon into `/var/cache/gaze` on
 first use, exactly as on other distros.
+
+### Binary cache
+
+Every release is built for `x86_64-linux` and `aarch64-linux` and published,
+signed, to `https://packages.gundulabs.com/nix`, next to the deb, rpm, and
+Flatpak repositories. It only holds Gaze's own store paths; everything else
+still comes from `cache.nixos.org`. Nix uses it when your build matches the
+release exactly, which needs two things:
+
+- `url` names a release tag. A bare `github:GunduLabs/gaze` follows `main`,
+  and anything after the latest release is compiled locally, which takes a
+  while. Move the tag forward to update.
+- The `gaze` input keeps its own `nixpkgs`. `inputs.nixpkgs.follows` builds
+  Gaze against your nixpkgs instead, and those store paths are not in the
+  cache.
+
+`nix.settings` takes effect after the switch, so the first rebuild compiles
+unless you pass the cache on the command line once:
+
+```bash
+sudo nixos-rebuild switch \
+  --option extra-substituters https://packages.gundulabs.com/nix \
+  --option extra-trusted-public-keys packages.gundulabs.com-1:uY5WonaqWCfZZgW0ICD5iCOKYykuy/8uwKko9g2z0AQ=
+```
 
 ::: warning ONNX Runtime version
 `gazed` links the `onnxruntime` package from the nixpkgs revision the flake is
@@ -347,8 +370,13 @@ sudo rm -rf /var/lib/gaze /var/cache/gaze /etc/gaze
 The packages work with plain `nix profile` and with home-manager:
 
 ```bash
-nix profile install github:GunduLabs/gaze#gaze-gui
+nix profile install github:GunduLabs/gaze/v0.6.2#gaze-gui
 ```
+
+The flake names the [binary cache](#binary-cache) in its `nixConfig`, and Nix
+asks whether to use it. Nix only honours that for
+[trusted users](https://nix.dev/manual/nix/latest/command-ref/conf-file.html#conf-trusted-users);
+everyone else adds the substituter and key to `/etc/nix/nix.conf`.
 
 ```nix
 # home-manager

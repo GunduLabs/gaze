@@ -194,6 +194,11 @@ build-flatpak: prepare-flatpak-vendor
         done; \
     fi
 
+# Build the flake packages into a binary cache of the paths cache.nixos.org lacks
+[group("build")]
+build-nix-cache out="dist/nix-cache":
+    scripts/build-nix-cache.sh {{ quote(out) }}
+
 # ── package ───────────────────────────────────────────────────────────────────
 
 [arg("format", pattern="deb|rpm|archlinux")]
