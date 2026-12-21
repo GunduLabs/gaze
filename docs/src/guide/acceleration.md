@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 Gundu Labs -->
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 
-# Hardware acceleration
+# Hardware Acceleration
 
 Gaze can use Intel OpenVINO (NPU, GPU, or CPU) and AMD Ryzen AI/Vitis AI (NPU)
 with its standard daemon; there is no need to rebuild Gaze or replace the CLI or
