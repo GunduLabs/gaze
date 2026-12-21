@@ -18,15 +18,15 @@ repository.workspace = true
 crate-type = ["cdylib"]
 
 [dependencies]
-gaze-security.workspace = true
-gaze-core.workspace = true
-libc.workspace = true
-nix = { workspace = true, features = ["user"] }
-zbus.workspace = true
-tokio = { workspace = true, features = ["full"] }
-parking_lot.workspace = true
 anyhow.workspace = true
 futures.workspace = true
+gaze-core.workspace = true
+gaze-security.workspace = true
+libc.workspace = true
+nix = { workspace = true, features = ["user"] }
+parking_lot.workspace = true
+tokio = { workspace = true, features = ["full"] }
+zbus.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
