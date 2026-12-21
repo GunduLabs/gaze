@@ -135,6 +135,14 @@ sudo systemctl stop gazed
 sudo systemctl disable gazed
 ```
 
+On a system that boots with dinit, stop and disable it with dinit instead, and remove its log, which can contain user names:
+
+```bash
+sudo dinitctl stop gazed
+sudo dinitctl disable gazed
+sudo rm -f /var/log/gazed.log
+```
+
 ## Step 2: Remove packages
 
 ::: code-group
@@ -275,6 +283,8 @@ fi
 ```bash
 sudo systemctl daemon-reload
 ```
+
+dinit has nothing to reload, so skip this step there.
 
 ## Verify removal
 

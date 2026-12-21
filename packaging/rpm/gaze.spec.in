@@ -215,6 +215,8 @@ install -Dpm 0644 packaging/config/config.toml %{buildroot}%{_sysconfdir}/gaze/c
 install -Dpm 0644 packaging/config/com.gundulabs.Gaze.conf %{buildroot}%{_sysconfdir}/dbus-1/system.d/com.gundulabs.Gaze.conf
 install -Dpm 0644 packaging/config/com.gundulabs.gaze.policy %{buildroot}%{_datadir}/polkit-1/actions/com.gundulabs.gaze.policy
 install -Dpm 0644 packaging/config/gazed.service %{buildroot}%{_unitdir}/gazed.service
+install -Dpm 0644 packaging/dinit/gazed %{buildroot}%{_prefix}/lib/dinit.d/gazed
+install -Dpm 0755 packaging/dinit/gazed-dinit.sh %{buildroot}%{_prefix}/lib/gaze/gazed-dinit
 install -Dpm 0755 target/release/libpam_gaze.so %{buildroot}%{_libdir}/security/pam_gaze.so
 ln -s pam_gaze.so %{buildroot}%{_libdir}/security/pam_gaze_grosshack.so
 
@@ -330,6 +332,10 @@ ${SCRIPTLET_HYPRLOCK_POSTUN}
 %config(noreplace) %{_sysconfdir}/dbus-1/system.d/com.gundulabs.Gaze.conf
 %{_datadir}/polkit-1/actions/com.gundulabs.gaze.policy
 %{_unitdir}/gazed.service
+%dir %{_prefix}/lib/dinit.d
+%{_prefix}/lib/dinit.d/gazed
+%dir %{_prefix}/lib/gaze
+%{_prefix}/lib/gaze/gazed-dinit
 %{_libdir}/security/pam_gaze.so
 %{_libdir}/security/pam_gaze_grosshack.so
 %if 0%{?suse_version}

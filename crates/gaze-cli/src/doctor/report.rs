@@ -24,27 +24,46 @@ pub(super) fn write(report: &Report, username: &str) -> anyhow::Result<PathBuf> 
     section(&mut out, "desktop session", &desktop_session());
     section(&mut out, "installed Gaze packages", &installed_packages());
     section(&mut out, "PAM lines that mention Gaze", &pam_lines());
-    section(
-        &mut out,
-        "gazed service",
-        &run("systemctl", &["status", "gazed", "--no-pager", "--lines=0"]),
-    );
-    section(
-        &mut out,
-        "gazed journal",
-        &run(
-            "journalctl",
-            &[
-                "-u",
-                "gazed",
-                "-n",
-                JOURNAL_LINES,
-                "--no-pager",
-                "-o",
-                "short-iso",
-            ],
-        ),
-    );
+    match InitSystem::detect() {
+        InitSystem::Systemd => {
+            section(
+                &mut out,
+                "gazed service",
+                &run("systemctl", &["status", "gazed", "--no-pager", "--lines=0"]),
+            );
+            section(
+                &mut out,
+                "gazed journal",
+                &run(
+                    "journalctl",
+                    &[
+                        "-u",
+                        "gazed",
+                        "-n",
+                        JOURNAL_LINES,
+                        "--no-pager",
+                        "-o",
+                        "short-iso",
+                    ],
+                ),
+            );
+        }
+        InitSystem::Dinit => {
+            section(
+                &mut out,
+                "gazed service",
+                &run("dinitctl", &["--system", "status", "gazed"]),
+            );
+            section(
+                &mut out,
+                "gazed log",
+                &run(
+                    "tail",
+                    &["-n", JOURNAL_LINES, gaze_core::init_system::DINIT_LOG_PATH],
+                ),
+            );
+        }
+    }
     section(
         &mut out,
         CONFIG_PATH,

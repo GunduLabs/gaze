@@ -560,7 +560,8 @@ _verify-package format:
     want_files /usr/bin/gazed /usr/bin/gaze \
         /etc/dbus-1/system.d/com.gundulabs.Gaze.conf \
         /usr/share/polkit-1/actions/com.gundulabs.gaze.policy \
-        /usr/lib/systemd/system/gazed.service
+        /usr/lib/systemd/system/gazed.service \
+        /usr/lib/dinit.d/gazed /usr/lib/gaze/gazed-dinit
     want_size /usr/bin/gazed 100000
     want_size /usr/bin/gaze 100000
     want_config /etc/dbus-1/system.d/com.gundulabs.Gaze.conf

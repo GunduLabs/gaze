@@ -28,8 +28,9 @@ impl TrackedFile {
         {
             return Err(fdo::Error::Failed(format!(
                 "{} changed on disk after gazed loaded it, and saving now would overwrite that \
-                 change. Run `sudo systemctl restart gazed` to load it, then try again.",
-                self.path
+                 change. Run `{}` to load it, then try again.",
+                self.path,
+                gaze_core::init_system::InitSystem::detect().restart()
             )));
         }
         Ok(())

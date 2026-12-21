@@ -8,6 +8,7 @@ use gaze_core::dbus::{
     CaptureStatus, DaemonState, GazeProxy, connect_gaze, dbus_error_message,
     dbus_is_file_not_found, dbus_is_not_activatable, gazed_unit_state_on, load_config_from_daemon,
 };
+use gaze_core::init_system::InitSystem;
 use gtk4::glib;
 use gtk4::prelude::*;
 use libadwaita::prelude::*;
@@ -215,13 +216,15 @@ async fn confirm_face_removal(window: &libadwaita::ApplicationWindow, face_name:
     dialog.choose_future().await == "remove"
 }
 
-fn daemon_state_command(state: Option<DaemonState>) -> Option<&'static str> {
+fn daemon_state_command(state: Option<DaemonState>, init: InitSystem) -> Option<String> {
     match state {
-        Some(DaemonState::Failed) => Some(
-            "gaze doctor\njournalctl -u gazed -n 50\nFor TPM recovery: sudoedit /etc/gaze/config.toml\nThen: sudo systemctl restart gazed",
-        ),
-        Some(DaemonState::Disabled) => Some("sudo systemctl enable --now gazed"),
-        Some(DaemonState::Stopped) => Some("sudo systemctl start gazed"),
+        Some(DaemonState::Failed) => Some(format!(
+            "gaze doctor\n{}\nFor TPM recovery: sudoedit /etc/gaze/config.toml\nThen: {}",
+            init.logs(50),
+            init.restart()
+        )),
+        Some(DaemonState::Disabled) => Some(init.enable_now().to_string()),
+        Some(DaemonState::Stopped) => Some(init.start().to_string()),
         Some(DaemonState::NotInstalled | DaemonState::Starting) | None => None,
     }
 }
@@ -312,8 +315,8 @@ fn show_daemon_state(status_page: &StatusView, state: Option<DaemonState>) -> Du
     let (title, description, retry) = daemon_state_text(state);
     status_page.set_title(title);
     status_page.set_description(Some(description));
-    let command = daemon_state_command(state).map(|text| {
-        let label = gtk4::Label::new(Some(text));
+    let command = daemon_state_command(state, InitSystem::detect()).map(|text| {
+        let label = gtk4::Label::new(Some(&text));
         label.set_selectable(true);
         label.set_justify(gtk4::Justification::Center);
         label.add_css_class("monospace");
@@ -1433,6 +1436,23 @@ pub fn build_window(app: &libadwaita::Application, username: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn daemon_commands_follow_the_init_system() {
+        assert_eq!(
+            daemon_state_command(Some(DaemonState::Stopped), InitSystem::Dinit).as_deref(),
+            Some("sudo dinitctl start gazed")
+        );
+        assert_eq!(
+            daemon_state_command(Some(DaemonState::Disabled), InitSystem::Systemd).as_deref(),
+            Some("sudo systemctl enable --now gazed")
+        );
+        assert!(
+            daemon_state_command(Some(DaemonState::Failed), InitSystem::Dinit)
+                .unwrap()
+                .contains("sudo tail -n 50 /var/log/gazed.log")
+        );
+    }
 
     #[test]
     fn test_failure_text_prefers_the_most_specific_reason() {

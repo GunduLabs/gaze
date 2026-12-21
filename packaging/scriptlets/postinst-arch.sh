@@ -192,4 +192,9 @@ if [ -d /run/systemd/system ]; then
 	if ! cpu_lacks_avx2; then
 		systemctl --no-block try-restart gazed >/dev/null 2>&1 || true
 	fi
+elif [ "$(cat /proc/1/comm 2>/dev/null)" = dinit ]; then
+	dbus-send --system --type=method_call --dest=org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus.ReloadConfig >/dev/null 2>&1 || true
+	if ! cpu_lacks_avx2; then
+		dinitctl --system restart --no-wait --ignore-unstarted gazed >/dev/null 2>&1 || true
+	fi
 fi

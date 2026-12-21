@@ -2,8 +2,59 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::*;
+use gaze_core::dbus::DaemonState;
 
-pub(super) fn check_systemd(report: &mut Report) {
+pub(super) fn check_service(report: &mut Report) {
+    match InitSystem::detect() {
+        InitSystem::Systemd => check_systemd(report),
+        InitSystem::Dinit => check_dinit(report),
+    }
+}
+
+fn check_dinit(report: &mut Report) {
+    let init = InitSystem::Dinit;
+    match gaze_core::init_system::dinit_gazed_state() {
+        DaemonState::Starting => report.pass("Service", "gazed is running under dinit"),
+        DaemonState::NotInstalled => report.error(
+            "Service",
+            "the dinit service for gazed is not installed",
+            "Reinstall the gaze package, which ships /usr/lib/dinit.d/gazed.",
+        ),
+        DaemonState::Disabled => report.error(
+            "Service",
+            "gazed is not running",
+            format!(
+                "Run `{}`, then inspect `{}` if it stops again.",
+                init.enable_now(),
+                init.logs(100)
+            ),
+        ),
+        DaemonState::Stopped | DaemonState::Failed => report.error(
+            "Service",
+            "gazed is not running",
+            format!(
+                "Run `{}`, then inspect `{}` if it stops again.",
+                init.start(),
+                init.logs(100)
+            ),
+        ),
+    }
+
+    if gaze_core::init_system::dinit_gazed_enabled() {
+        report.pass("Autostart", "gazed is enabled at boot");
+    } else {
+        report.warning(
+            "Autostart",
+            "gazed is not enabled at boot",
+            format!(
+                "Run `{}` so authentication still works after reboot.",
+                init.enable_now()
+            ),
+        );
+    }
+}
+
+fn check_systemd(report: &mut Report) {
     if !Path::new("/run/systemd/system").exists() {
         report.warning(
             "systemd",
@@ -142,7 +193,10 @@ pub(super) fn check_config(report: &mut Report) -> Option<Config> {
             report.error(
                 "Configuration",
                 format!("could not load {CONFIG_PATH}: {err}"),
-                "Check the file and fix its TOML syntax, then run `sudo systemctl restart gazed`.",
+                format!(
+                    "Check the file and fix its TOML syntax, then run `{}`.",
+                    InitSystem::detect().restart()
+                ),
             );
             return None;
         }

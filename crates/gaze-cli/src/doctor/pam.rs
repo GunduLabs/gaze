@@ -162,7 +162,7 @@ pub(super) fn check_privileged_files(report: &mut Report) {
     if writable.is_empty() {
         report.pass(
             "Service file permissions",
-            "the systemd unit, DBus policy, and polkit action are root-owned and not writable by group or others",
+            "the service files, DBus policy, and polkit action are root-owned and not writable by group or others",
         );
     } else {
         report.error(
@@ -171,7 +171,7 @@ pub(super) fn check_privileged_files(report: &mut Report) {
                 "anyone in the owning group can make gazed run their code or grant themselves access: {}",
                 writable.join(", ")
             ),
-            "Run `sudo chown root:root <file>` and `sudo chmod 644 <file>` on each, or restore them from the package manager.",
+            "Run `sudo chown root:root <file>` and `sudo chmod go-w <file>` on each, or restore them from the package manager.",
         );
     }
 }

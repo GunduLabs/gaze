@@ -812,6 +812,10 @@ record_pam_optout() {
     $SUDO chmod 644 "$PAM_OPTOUT" || true
 }
 
+is_dinit() {
+    [ "$(cat /proc/1/comm 2>/dev/null)" = dinit ]
+}
+
 stage_systemd_unit() {
     $SUDO mkdir -p /etc/systemd/system/multi-user.target.wants
     $SUDO ln -sf "$1" "/etc/systemd/system/multi-user.target.wants/$(basename "$1")"
@@ -853,6 +857,15 @@ enable_gazed() {
             ok "The Gaze daemon will start with the next boot."
         else
             problem "Could not stage the Gaze daemon; after rebooting run: sudo systemctl enable --now gazed"
+        fi
+        return 0
+    fi
+    if [ ! -d /run/systemd/system ] && is_dinit; then
+        if enable_output="$($SUDO dinitctl --system enable gazed </dev/null 2>&1)"; then
+            ok "Enabled the Gaze daemon."
+        else
+            problem "Could not enable the Gaze daemon:"
+            printf '%s\n' "$enable_output" | sed 's/^/    /'
         fi
         return 0
     fi
@@ -899,10 +912,37 @@ wait_for_daemon() {
     problem "Preparation did not finish within 3 minutes. Run gaze doctor before enrolling."
 }
 
+gaze_on_bus() {
+    dbus-send --system --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus \
+        org.freedesktop.DBus.NameHasOwner string:com.gundulabs.Gaze 2>/dev/null | grep -q 'boolean true'
+}
+
+wait_for_dinit_daemon() {
+    gaze_on_bus && return 0
+    say "Preparing face recognition (first start may download models; up to 3 minutes)…"
+    waited=0
+    while [ "$waited" -lt 180 ]; do
+        sleep 3
+        waited=$((waited + 3))
+        if gaze_on_bus; then
+            ok "The Gaze daemon is ready."
+            return 0
+        fi
+        if [ "$waited" -ge 6 ] && ! pgrep -x gazed >/dev/null 2>&1; then
+            problem "Gaze did not start. Run gaze doctor; see sudo tail -n 50 /var/log/gazed.log."
+            return 0
+        fi
+        [ $((waited % 15)) -ne 0 ] || say "  Still preparing… ${waited}s elapsed"
+    done
+    problem "Preparation did not finish within 3 minutes. Run gaze doctor before enrolling."
+}
+
 verify_install() {
     [ "${OSTREE_PENDING:-0}" -eq 1 ] && return 0
     if [ -d /run/systemd/system ]; then
         wait_for_daemon
+    elif is_dinit; then
+        wait_for_dinit_daemon
     fi
     if [ "$NO_PAM" -eq 0 ] && ! grep -rqsE '^[[:space:]]*-?auth[[:space:]].*pam_gaze' /etc/pam.d/; then
         problem "No PAM service uses pam_gaze yet, so sudo and login will not offer face authentication."
