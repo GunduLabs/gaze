@@ -13,7 +13,7 @@ pub(super) fn check_service(report: &mut Report) {
 
 fn check_dinit(report: &mut Report) {
     let init = InitSystem::Dinit;
-    match gaze_core::init_system::dinit_gazed_state() {
+    match gaze_core::init::dinit_gazed_state() {
         DaemonState::Starting => report.pass("Service", "gazed is running under dinit"),
         DaemonState::NotInstalled => report.error(
             "Service",
@@ -40,7 +40,7 @@ fn check_dinit(report: &mut Report) {
         ),
     }
 
-    if gaze_core::init_system::dinit_gazed_enabled() {
+    if gaze_core::init::dinit_gazed_enabled() {
         report.pass("Autostart", "gazed is enabled at boot");
     } else {
         report.warning(
