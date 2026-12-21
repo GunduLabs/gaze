@@ -79,7 +79,28 @@ fn ir_misconfig_diagnostic(
     }
 }
 
+fn harden_process() -> anyhow::Result<()> {
+    unsafe { libc::umask(0o077) };
+    let no_core = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    anyhow::ensure!(
+        unsafe { libc::setrlimit(libc::RLIMIT_CORE, &no_core) } == 0,
+        "cannot disable core dumps: {}",
+        std::io::Error::last_os_error()
+    );
+    let not_dumpable: libc::c_ulong = 0;
+    anyhow::ensure!(
+        unsafe { libc::prctl(libc::PR_SET_DUMPABLE, not_dumpable) } == 0,
+        "cannot mark gazed non-dumpable: {}",
+        std::io::Error::last_os_error()
+    );
+    Ok(())
+}
+
 fn main() -> anyhow::Result<()> {
+    harden_process()?;
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
