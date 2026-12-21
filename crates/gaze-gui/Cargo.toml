@@ -19,18 +19,18 @@ name = "gaze-gui"
 path = "src/main.rs"
 
 [dependencies]
+anyhow.workspace = true
+futures.workspace = true
 gaze-core.workspace = true
 gaze-vision.workspace = true
+glib = { workspace = true, features = ["v2_66"] }
 gtk4 = { workspace = true, features = ["gnome_46"] }
 libadwaita = { workspace = true, features = ["v1_4"] }
 nix = { workspace = true, features = ["user"] }
+opencv = { workspace = true, features = ["imgproc"] }
 pangocairo.workspace = true
 polib.workspace = true
-zbus.workspace = true
-anyhow.workspace = true
-opencv = { workspace = true, features = ["imgproc"] }
+tokio = { workspace = true, features = ["macros", "rt", "sync"] }
 tracing.workspace = true
 tracing-subscriber = { workspace = true, features = ["env-filter"] }
-futures.workspace = true
-tokio = { workspace = true, features = ["macros", "rt", "sync"] }
-glib = { workspace = true, features = ["v2_66"] }
+zbus.workspace = true
