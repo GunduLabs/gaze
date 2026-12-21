@@ -36,8 +36,8 @@ msgstr "Maximální počet pokusů"
 msgid "Face authentication for unlocking this session. This does not affect the login screen. Settings are stored in this extension's configuration."
 msgstr "Ověřování obličejem pro odemknutí této relace. Nemá vliv na přihlašovací obrazovku. Nastavení se ukládá do konfigurace tohoto rozšíření."
 
-msgid "Cinnamon extension for Gaze face authentication and PolKit confirmation"
-msgstr "Rozšíření Cinnamon pro ověřování obličejem Gaze a potvrzování PolKit"
+msgid "Cinnamon lock screen and polkit integration for Gaze"
+msgstr "Integrace zamykací obrazovky a polkitu prostředí Cinnamon pro Gaze"
 
 msgid "Face not recognized. Please enter your password."
 msgstr "Obličej nebyl rozpoznán. Zadejte heslo."

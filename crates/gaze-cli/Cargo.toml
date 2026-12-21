@@ -5,7 +5,7 @@
 name = "gaze-cli"
 version.workspace = true
 edition.workspace = true
-description = "Command-line facial authentication client for Gaze"
+description = "CLI for Gaze"
 categories.workspace = true
 homepage.workspace = true
 keywords.workspace = true

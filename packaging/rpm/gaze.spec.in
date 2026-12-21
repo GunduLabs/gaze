@@ -108,7 +108,7 @@ Requires:       pam
 Provides:       bundled(onnxruntime) = %{ort_version}
 
 %description
-Gaze is a face authentication system for Linux. This package contains the
+Gaze is facial authentication for Linux. This package contains the
 gazed daemon, the gaze command line client, the PAM modules, and the
 distribution-specific PAM integration used to wire face authentication into
 the system authentication stack.
@@ -131,7 +131,7 @@ Graphical enrollment and configuration front end for Gaze. It talks to gazed
 over the system bus, so install the gaze package as well.
 
 %package gnome-extension
-Summary:        GNOME Shell extension for Gaze
+Summary:        GNOME Shell lock screen and GDM integration for Gaze
 Requires:       gnome-shell
 Recommends:     %{name}%{?_isa} = %{version}-%{release}
 Recommends:     policycoreutils
@@ -141,12 +141,12 @@ GNOME Shell extension and GDM integration that start face authentication from
 the GNOME lock screen and login screen.
 
 %package cinnamon-extension
-Summary:        Cinnamon Spices extension for Gaze
+Summary:        Cinnamon lock screen and polkit integration for Gaze
 Requires:       cinnamon
 Recommends:     %{name}%{?_isa} = %{version}-%{release}
 
 %description cinnamon-extension
-Cinnamon Spices extension that provides PolKit elevation confirmation and lock
+Cinnamon Spices extension that provides polkit elevation confirmation and lock
 screen authentication integration for Gaze.
 
 %package hyprlock

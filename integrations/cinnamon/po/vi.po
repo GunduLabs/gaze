@@ -36,8 +36,8 @@ msgstr "Số lần thử khuôn mặt tối đa"
 msgid "Face authentication for unlocking this session. This does not affect the login screen. Settings are stored in this extension's configuration."
 msgstr "Xác thực khuôn mặt để mở khóa phiên này. Không ảnh hưởng đến màn hình đăng nhập. Các cài đặt được lưu trong cấu hình của phần mở rộng này."
 
-msgid "Cinnamon extension for Gaze face authentication and PolKit confirmation"
-msgstr "Phần mở rộng Cinnamon cho xác thực khuôn mặt Gaze và xác nhận PolKit"
+msgid "Cinnamon lock screen and polkit integration for Gaze"
+msgstr "Tích hợp màn hình khóa và polkit của Cinnamon cho Gaze"
 
 msgid "Face not recognized. Please enter your password."
 msgstr "Không nhận dạng được khuôn mặt. Vui lòng nhập mật khẩu của bạn."

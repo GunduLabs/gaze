@@ -36,8 +36,8 @@ msgstr "Máximo de tentativas faciais"
 msgid "Face authentication for unlocking this session. This does not affect the login screen. Settings are stored in this extension's configuration."
 msgstr "Autenticação facial para desbloquear esta sessão. Isso não afeta a tela de login. As opções são armazenadas na configuração desta extensão."
 
-msgid "Cinnamon extension for Gaze face authentication and PolKit confirmation"
-msgstr "Extensão do Cinnamon para autenticação facial do Gaze e confirmação do PolKit"
+msgid "Cinnamon lock screen and polkit integration for Gaze"
+msgstr "Integração da tela de bloqueio e do polkit do Cinnamon para o Gaze"
 
 msgid "Face not recognized. Please enter your password."
 msgstr "Rosto não reconhecido. Digite sua senha."
