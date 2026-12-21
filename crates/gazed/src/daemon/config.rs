@@ -182,6 +182,53 @@ pub(super) fn gdm_override_error(
     fdo::Error::Failed(format!("Failed to {action} {}: {err}", path.display()))
 }
 
+const SHARED_UMASK: libc::mode_t = 0o022;
+const SHARED_DIR_MODE: u32 = 0o755;
+const SHARED_FILE_MODE: u32 = 0o644;
+
+fn with_shared_umask(command: &mut std::process::Command) -> &mut std::process::Command {
+    use std::os::unix::process::CommandExt;
+    unsafe {
+        command.pre_exec(|| {
+            libc::umask(SHARED_UMASK);
+            Ok(())
+        })
+    }
+}
+
+fn create_shared_dir(path: &std::path::Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(path)?;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(SHARED_DIR_MODE))
+}
+
+fn write_shared_file(path: &std::path::Path, contents: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(SHARED_FILE_MODE)
+        .open(path)?;
+    file.set_permissions(std::fs::Permissions::from_mode(SHARED_FILE_MODE))?;
+    file.write_all(contents.as_bytes())
+}
+
+fn share_compiled_db(path: &std::path::Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_file() && meta.permissions().mode() & 0o044 != 0o044 => {
+            std::fs::set_permissions(
+                path,
+                std::fs::Permissions::from_mode(meta.permissions().mode() | 0o044),
+            )
+        }
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
 pub(super) fn write_gdm_face_auth(enabled: bool) -> fdo::Result<bool> {
     let path = std::path::Path::new(GDM_FACE_OVERRIDE_PATH);
     // Already in the requested state elsewhere, so don't write a read-only /etc.
@@ -191,17 +238,18 @@ pub(super) fn write_gdm_face_auth(enabled: bool) -> fdo::Result<bool> {
     }
 
     if enabled {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| gdm_override_error("create", parent, e))?;
+        if let Some(parent) = path.parent()
+            && !parent.is_dir()
+        {
+            create_shared_dir(parent).map_err(|e| gdm_override_error("create", parent, e))?;
         }
-        std::fs::write(path, GDM_DCONF_OVERRIDE_CONTENT)
+        write_shared_file(path, GDM_DCONF_OVERRIDE_CONTENT)
             .map_err(|e| gdm_override_error("write", path, e))?;
     } else if path.exists() {
         std::fs::remove_file(path).map_err(|e| gdm_override_error("remove", path, e))?;
     }
 
-    let status = std::process::Command::new("dconf")
-        .arg("update")
+    let status = with_shared_umask(std::process::Command::new("dconf").arg("update"))
         .status()
         .map_err(|e| fdo::Error::Failed(format!("Failed to run dconf update: {e}")))?;
     if !status.success() {
@@ -209,6 +257,10 @@ pub(super) fn write_gdm_face_auth(enabled: bool) -> fdo::Result<bool> {
             "dconf update exited with status {}",
             status.code().unwrap_or(-1)
         )));
+    }
+    if let Some(db) = path.parent().and_then(std::path::Path::parent) {
+        let compiled = db.join(GDM_DCONF_PROFILE);
+        share_compiled_db(&compiled).map_err(|e| gdm_override_error("share", &compiled, e))?;
     }
 
     // GDM's own user db outranks the system db the override lives in.
@@ -484,6 +536,56 @@ impl AuthDaemon {
 mod tests {
     use super::*;
     use gaze_core::config::SecurityLevel;
+
+    #[test]
+    fn dconf_update_runs_with_a_shared_umask_under_a_private_one() {
+        use std::os::unix::process::CommandExt;
+        let mut command = std::process::Command::new("sh");
+        command.args(["-c", "umask"]);
+        unsafe {
+            command.pre_exec(|| {
+                libc::umask(0o077);
+                Ok(())
+            });
+        }
+        let output = with_shared_umask(&mut command).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "0022");
+    }
+
+    #[test]
+    fn the_gdm_override_is_readable_by_every_user() {
+        use std::os::unix::fs::PermissionsExt;
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("gdm.d");
+        create_shared_dir(&dir).unwrap();
+        let file = dir.join("99-gaze");
+        std::fs::write(&file, "old").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+        write_shared_file(&file, GDM_DCONF_OVERRIDE_CONTENT).unwrap();
+        let mode =
+            |path: &std::path::Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&dir), 0o755);
+        assert_eq!(mode(&file), 0o644);
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            GDM_DCONF_OVERRIDE_CONTENT
+        );
+    }
+
+    #[test]
+    fn a_compiled_db_left_private_becomes_readable() {
+        use std::os::unix::fs::PermissionsExt;
+        let temp = tempfile::tempdir().unwrap();
+        let db = temp.path().join("gdm");
+        std::fs::write(&db, "db").unwrap();
+        std::fs::set_permissions(&db, std::fs::Permissions::from_mode(0o600)).unwrap();
+        share_compiled_db(&db).unwrap();
+        assert_eq!(
+            std::fs::metadata(&db).unwrap().permissions().mode() & 0o777,
+            0o644
+        );
+        share_compiled_db(&temp.path().join("missing")).unwrap();
+    }
 
     #[test]
     fn a_hand_edit_blocks_saving_until_gazed_reloads() {
