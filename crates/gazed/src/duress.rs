@@ -27,6 +27,8 @@ const MAX_SUPERSAMPLE: u32 = 8;
 const STRETCH_CLIP_PERCENT: u32 = 2;
 // Caps how far a flat crop is stretched, so sensor noise does not become eye detail.
 const MAX_STRETCH_GAIN: f32 = 8.0;
+// Stretching an already well exposed crop made closed eyes read as open more often.
+const STRETCH_MAX_RANGE: f32 = 160.0;
 const PIXEL_MEAN: f32 = 127.0;
 const PIXEL_SCALE: f32 = 255.0;
 const CLOSED_CLASS: usize = 0;
@@ -135,8 +137,8 @@ impl EyeStateClassifier {
         255.0
     }
 
-    // An underexposed IR eye is a nearly flat patch after the fixed 127/255 scaling,
-    // and the model reads a patch with no bright sclera as closed.
+    // An underexposed eye is a nearly flat patch after the fixed 127/255 scaling, and
+    // the model then calls most closed eyes open, which defeats duress and attention.
     fn stretch_contrast(crop: &mut RgbImage) {
         let mut histogram = [0u32; 256];
         for &value in crop.as_raw() {
@@ -146,6 +148,9 @@ impl EyeStateClassifier {
         let clip = total * STRETCH_CLIP_PERCENT / 100;
         let low = Self::level_at(&histogram, clip);
         let high = Self::level_at(&histogram, total - 1 - clip);
+        if high - low >= STRETCH_MAX_RANGE {
+            return;
+        }
         let gain = 255.0 / (high - low).max(255.0 / MAX_STRETCH_GAIN);
         let mid = (low + high) / 2.0;
         for value in crop.iter_mut() {
@@ -430,6 +435,16 @@ mod tests {
         EyeStateClassifier::stretch_contrast(&mut faint);
         let spread = crop_spread(&faint);
         assert!(spread <= (4.0 * MAX_STRETCH_GAIN).ceil() as u8 + 1);
+    }
+
+    #[test]
+    fn stretch_contrast_leaves_a_well_exposed_crop_alone() {
+        let original = RgbImage::from_fn(INPUT_SIZE, INPUT_SIZE, |x, _| {
+            Rgb([(30 + x * 190 / (INPUT_SIZE - 1)) as u8; 3])
+        });
+        let mut crop = original.clone();
+        EyeStateClassifier::stretch_contrast(&mut crop);
+        assert_eq!(crop, original);
     }
 
     fn crop_spread(crop: &RgbImage) -> u8 {
