@@ -34,4 +34,4 @@ gstreamer-app.workspace = true
 gstreamer-video.workspace = true
 
 [dev-dependencies]
-tempfile = "=3.27.0"
+tempfile.workspace = true

@@ -850,7 +850,7 @@ Gaze can enroll profiles for both RGB and IR cameras. What it captures depends o
 - **Single camera:** If only the RGB camera is configured (the default), Gaze captures and saves RGB templates only.
 - **Dual-camera (hybrid) setup:** If both RGB and IR cameras are configured, Gaze captures from both during enrollment. Each step waits for valid, aligned frames from both sensors.
 
-### Upgrading Existing Profiles
+### Upgrading existing profiles
 
 If you add or configure an IR camera after enrolling a face, your existing
 profiles will contain RGB captures only.
@@ -861,7 +861,7 @@ profiles will contain RGB captures only.
   ```
   You can also refine the profile in the GUI. Gaze captures the missing spectrum and adds the new templates to the existing profile.
 
-## Liveness Anti-Spoofing
+## Liveness anti-spoofing
 
 ```toml
 [liveness]
@@ -897,7 +897,7 @@ Notes:
 - The model's training data is private and Gaze has no measured error rates for it on laptop IR sensors. `ir_threshold` defaults to 0.5, the model's even-odds point. Test with `gaze test` before relying on it, and with `RUST_LOG=debug` to see the per-frame scores.
 - Upstream notes weaker results against 3D masks and in strong light.
 
-## Duress Signal
+## Duress signal
 
 ```toml
 [duress]
