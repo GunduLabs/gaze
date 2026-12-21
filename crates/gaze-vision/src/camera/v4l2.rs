@@ -20,6 +20,8 @@ const V4L2_CAP_STREAMING: u32 = 0x0400_0000;
 const V4L2_PIX_FMT_GREY: u32 = u32::from_le_bytes(*b"GREY");
 const V4L2_PIX_FMT_NV12: u32 = u32::from_le_bytes(*b"NV12");
 const IR_PIXEL_FORMATS: [u32; 2] = [V4L2_PIX_FMT_GREY, V4L2_PIX_FMT_NV12];
+const GREYSCALE_FOURCC_PREFIXES: [&str; 8] =
+    ["GREY", "Y04", "Y06", "Y8I", "Y10", "Y12", "Y14", "Y16"];
 const V4L2_MMAP_BUFFER_COUNT: u32 = 4;
 const V4L2_FRMSIZE_TYPE_DISCRETE: u32 = 1;
 const V4L2_FRMIVAL_TYPE_DISCRETE: u32 = 1;
@@ -281,6 +283,89 @@ fn format_fourcc(fourcc: u32) -> String {
     } else {
         format!("0x{fourcc:08x}")
     }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct MisroutedIrNode {
+    pub formats: Vec<String>,
+    pub greyscale_node: String,
+}
+
+pub fn misrouted_ir_node(node: &str) -> Option<MisroutedIrNode> {
+    if gaze_core::ir::devices::usb_ids_of(node).is_none()
+        || super::node_requires_forced_ir_yuy2(node, false)
+    {
+        return None;
+    }
+    let formats = node_pixel_formats(node)?;
+    if formats.is_empty() || offers_greyscale(&formats) {
+        return None;
+    }
+    let device = usb_device_of(node)?;
+    let mut nodes: Vec<String> = std::fs::read_dir("/sys/class/video4linux")
+        .ok()?
+        .flatten()
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| name.starts_with("video"))
+        .map(|name| format!("/dev/{name}"))
+        .collect();
+    nodes.sort_by_key(|node| super::video_node_index(node).unwrap_or(u32::MAX));
+    let greyscale_node =
+        greyscale_sibling(node, &device, &nodes, usb_device_of, node_pixel_formats)?;
+    Some(MisroutedIrNode {
+        formats,
+        greyscale_node,
+    })
+}
+
+fn usb_device_of(node: &str) -> Option<String> {
+    let function = gaze_core::ir::devices::camera_function_of(node)?;
+    Some(function.rsplit_once('/')?.0.to_string())
+}
+
+fn greyscale_sibling(
+    node: &str,
+    device: &str,
+    nodes: &[String],
+    device_of: impl Fn(&str) -> Option<String>,
+    formats_of: impl Fn(&str) -> Option<Vec<String>>,
+) -> Option<String> {
+    nodes
+        .iter()
+        .filter(|candidate| candidate.as_str() != node)
+        .filter(|candidate| device_of(candidate).is_some_and(|other| other == device))
+        .find(|candidate| formats_of(candidate).is_some_and(|formats| offers_greyscale(&formats)))
+        .cloned()
+}
+
+fn node_pixel_formats(node: &str) -> Option<Vec<String>> {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(node)
+        .ok()?;
+    let fd = file.as_raw_fd();
+    let mut formats = Vec::new();
+    for index in 0u32.. {
+        let mut desc = V4l2FmtDesc {
+            index,
+            type_: V4L2_BUF_TYPE_VIDEO_CAPTURE,
+            ..Default::default()
+        };
+        if xioctl(|| unsafe { ioctl::enum_fmt(fd, &mut desc) }).is_err() {
+            break;
+        }
+        formats.push(format_fourcc(desc.pixelformat).trim_end().to_string());
+    }
+    Some(formats)
+}
+
+fn offers_greyscale(formats: &[impl AsRef<str>]) -> bool {
+    formats.iter().any(|format| {
+        GREYSCALE_FOURCC_PREFIXES
+            .iter()
+            .any(|prefix| format.as_ref().starts_with(prefix))
+    })
 }
 
 fn frame_size_of(entry: &V4l2FrmSizeEnum) -> (u32, u32) {
@@ -946,6 +1031,39 @@ impl V4l2IrCamera {
 mod tests {
     use super::*;
     use crate::camera::{frame_mean_luma, frame_to_bytes};
+
+    #[test]
+    fn greyscale_detection_ignores_color_and_packed_yuv_formats() {
+        assert!(offers_greyscale(&["GREY", "MJPG"]));
+        assert!(offers_greyscale(&["Y10", "Y8I"]));
+        assert!(!offers_greyscale(&["MJPG", "YUYV"]));
+        assert!(!offers_greyscale(&["Y41P", "Y444", "YU12", "NV12"]));
+        assert!(!offers_greyscale(&[] as &[&str]));
+    }
+
+    #[test]
+    fn greyscale_sibling_must_share_the_usb_device() {
+        fn sibling(node: &str, device: &str, grey: bool) -> Option<String> {
+            let nodes = ["/dev/video0", "/dev/video2", "/dev/video4"].map(String::from);
+            let device_of = |node: &str| match node {
+                "/dev/video4" => Some("dock".to_string()),
+                _ => Some("laptop".to_string()),
+            };
+            let formats_of = |node: &str| match node {
+                "/dev/video0" => Some(vec!["MJPG".to_string(), "YUYV".to_string()]),
+                _ if grey => Some(vec!["GREY".to_string()]),
+                _ => Some(vec!["NV12".to_string()]),
+            };
+            greyscale_sibling(node, device, &nodes, device_of, formats_of)
+        }
+
+        assert_eq!(
+            sibling("/dev/video0", "laptop", true).as_deref(),
+            Some("/dev/video2")
+        );
+        assert_eq!(sibling("/dev/video0", "laptop", false), None);
+        assert_eq!(sibling("/dev/video9", "elsewhere", true), None);
+    }
 
     fn full_range() -> [u8; 256] {
         std::array::from_fn(|v| v as u8)

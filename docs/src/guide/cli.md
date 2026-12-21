@@ -46,7 +46,7 @@ It checks:
 - CPU and systemd service compatibility
 - `/etc/gaze/config.toml` parsing, permissions, and unsafe values
 - daemon and system DBus responsiveness
-- access to the current PipeWire session and visibility of configured RGB/IR cameras
+- access to the current PipeWire session, visibility of configured RGB/IR cameras, and whether `ir` points at a color node while the same camera has a greyscale one
 - face enrollment and RGB/IR capture coverage for the current user
 - PAM module installation, permissions, and active PAM stack references
 - GNOME, KDE, or hyprlock integration when running those desktops (on KDE it reports which biometric slot runs Gaze, and whether the login greeter scans before you type or on submit)
