@@ -77,6 +77,19 @@ bool isMonoFormat(quint32 pixelformat)
     return mono.contains(QByteArray(code, sizeof(code)));
 }
 
+bool streamsIrAsNv12(const QString &device)
+{
+    static const QList<QByteArray> cameras{"usb:v413cpc015"};
+    QFile modalias(QStringLiteral("/sys/class/video4linux/%1/device/modalias").arg(device.section(QLatin1Char('/'), -1)));
+    if (!modalias.open(QIODevice::ReadOnly)) {
+        return false;
+    }
+    const QByteArray value = modalias.readAll().trimmed().toLower();
+    return std::any_of(cameras.cbegin(), cameras.cend(), [&](const QByteArray &camera) {
+        return value.startsWith(camera);
+    });
+}
+
 CameraKind cameraKind(const QString &device)
 {
     const int fd = ::open(QFile::encodeName(device).constData(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
@@ -87,14 +100,18 @@ CameraKind cameraKind(const QString &device)
     format.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
     bool sawFormat = false;
     bool color = false;
+    bool onlyNv12 = true;
     for (; ::ioctl(fd, VIDIOC_ENUM_FMT, &format) == 0; ++format.index) {
         sawFormat = true;
+        onlyNv12 = onlyNv12 && format.pixelformat == V4L2_PIX_FMT_NV12;
         if (!isMonoFormat(format.pixelformat)) {
             color = true;
-            break;
         }
     }
     ::close(fd);
+    if (sawFormat && onlyNv12 && streamsIrAsNv12(device)) {
+        return CameraKind::Infrared;
+    }
     return sawFormat && !color ? CameraKind::Infrared : CameraKind::Color;
 }
 }

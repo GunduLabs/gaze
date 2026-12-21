@@ -248,6 +248,11 @@ presents both a color and an IR node under the same id. Prefer it over a raw
 `/dev/video*` path, which silently points at the wrong device if the cameras
 get renumbered.
 
+Gaze treats a node as infrared when every format it offers is greyscale. A few IR
+sensors stream `NV12` instead, which looks like a colour format, so Gaze recognises
+the ones it knows by USB id, currently the Dell UltraSharp WB7022 (`413c:c015`). Their
+IR node then appears in the IR camera lists, and `primary` never picks it.
+
 ### Ordered RGB fallback
 
 `rgb` also accepts an ordered list. For example, prefer a dock's USB webcam,

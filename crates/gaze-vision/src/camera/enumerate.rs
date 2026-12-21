@@ -163,7 +163,10 @@ pub(super) fn collect_camera_entries(want_color: Option<bool>) -> anyhow::Result
             if !props.has_name("pipewire-proplist") {
                 continue;
             }
-            if want_color.is_some_and(|want_color| want_color != has_color_caps(&device)) {
+            let node = v4l2_node_of(&props);
+            if want_color
+                .is_some_and(|want_color| want_color != is_color_source(&device, node.as_deref()))
+            {
                 continue;
             }
             let Some(target) = pipewire_target(&props) else {
@@ -174,7 +177,7 @@ pub(super) fn collect_camera_entries(want_color: Option<bool>) -> anyhow::Result
                 cameras.push(CameraEntry {
                     display_name,
                     target,
-                    node: v4l2_node_of(&props),
+                    node,
                 });
             }
         }
@@ -224,6 +227,32 @@ pub(super) fn string_property(props: &gstreamer::StructureRef, name: &str) -> Op
     }
 }
 
+pub(super) fn is_color_source(device: &gstreamer::Device, node: Option<&str>) -> bool {
+    if node.is_some_and(node_streams_ir_as_nv12)
+        && device.caps().is_some_and(|caps| caps_are_only_nv12(&caps))
+    {
+        return false;
+    }
+    has_color_caps(device)
+}
+
+fn caps_are_only_nv12(caps: &gstreamer::CapsRef) -> bool {
+    caps.size() > 0
+        && caps.iter().all(|structure| {
+            structure.name() == "video/x-raw"
+                && raw_format(structure)
+                    .is_some_and(|format| format.split(':').next().map(str::trim) == Some("NV12"))
+        })
+}
+
+fn raw_format(structure: &gstreamer::StructureRef) -> Option<String> {
+    let format = structure.get::<String>("format").ok()?;
+    if format == "DMA_DRM" {
+        return Some(structure.get::<String>("drm-format").unwrap_or(format));
+    }
+    Some(format)
+}
+
 pub(super) fn has_color_caps(device: &gstreamer::Device) -> bool {
     device.caps().is_none_or(|caps| caps_are_color(&caps))
 }
@@ -236,13 +265,8 @@ fn caps_are_color(caps: &gstreamer::CapsRef) -> bool {
         }
 
         saw_raw_video = true;
-        let Ok(format) = structure.get::<String>("format") else {
+        let Some(format) = raw_format(structure) else {
             return true;
-        };
-        let format = if format == "DMA_DRM" {
-            structure.get::<String>("drm-format").unwrap_or(format)
-        } else {
-            format
         };
 
         if !is_mono_format(&format) {
@@ -312,6 +336,26 @@ mod tests {
 
         assert_eq!(labelled[0].label, "ASUS 5M webcam (V4L2)");
         assert_eq!(labelled[1].label, "ASUS 5M webcam (V4L2) (/dev/video2)");
+    }
+
+    #[test]
+    fn only_caps_that_offer_nothing_but_nv12_count_as_nv12() {
+        gstreamer::init().unwrap();
+        for (caps, expected) in [
+            ("video/x-raw,format=NV12,width=640,height=480", true),
+            (
+                "video/x-raw(memory:DMABuf),format=DMA_DRM,drm-format=NV12;video/x-raw,format=NV12",
+                true,
+            ),
+            ("video/x-raw,format=NV12;image/jpeg", false),
+            ("video/x-raw,format=NV12;video/x-raw,format=YUY2", false),
+            ("video/x-raw,format=GRAY8", false),
+            ("video/x-raw", false),
+        ] {
+            let caps: gstreamer::Caps = caps.parse().unwrap();
+            assert_eq!(caps_are_only_nv12(&caps), expected, "{caps}");
+        }
+        assert!(!caps_are_only_nv12(&gstreamer::Caps::new_empty()));
     }
 
     #[test]

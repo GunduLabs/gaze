@@ -12,6 +12,16 @@ use gaze_core::ir::devices::{camera_function_of, find_device, usb_ids_of, video_
 
 use super::*;
 
+const NV12_IR_CAMERAS: &[(u16, u16)] = &[(0x413c, 0xc015)];
+
+pub(super) fn is_nv12_ir_camera(ids: (u16, u16)) -> bool {
+    NV12_IR_CAMERAS.contains(&ids)
+}
+
+pub(super) fn node_streams_ir_as_nv12(node: &str) -> bool {
+    usb_ids_of(node).is_some_and(is_nv12_ir_camera)
+}
+
 pub(super) fn requires_forced_ir_yuy2(vid: u16, pid: u16, want_color: bool) -> bool {
     !want_color && find_device(vid, pid).is_some_and(|device| device.requires_ir_yuy2)
 }
@@ -448,8 +458,10 @@ fn probe_v4l2_source_nodes() -> V4l2Nodes {
         .filter(|device| is_raw_video_source(device, &raw_caps))
         .filter_map(|device| {
             let node = device_video_node(device)?;
-            seen.insert(node.clone())
-                .then(|| (node, has_color_caps(device)))
+            seen.insert(node.clone()).then(|| {
+                let color = is_color_source(device, Some(&node));
+                (node, color)
+            })
         })
         .collect();
     nodes.sort_by_key(|(node, _)| video_node_index(node).unwrap_or(u32::MAX));
@@ -1610,6 +1622,13 @@ mod tests {
         assert_eq!(parse_usb_spec("usb:046d"), None);
         assert_eq!(parse_usb_spec("usb:zzzz:085e"), None);
         assert_eq!(parse_usb_spec("primary"), None);
+    }
+
+    #[test]
+    fn only_listed_cameras_stream_ir_as_nv12() {
+        assert!(is_nv12_ir_camera((0x413c, 0xc015)));
+        assert!(!is_nv12_ir_camera((0x413c, 0xc016)));
+        assert!(!is_nv12_ir_camera((0x046d, 0x085e)));
     }
 
     #[test]
