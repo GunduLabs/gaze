@@ -1,8 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Gundu Labs
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-# Template for the source RPM consumed by Copr. `just srpm` fills the ${...} placeholders, so
-# version, ONNX Runtime release, and scriptlet bodies share one source with the nfpm packages.
+# `just srpm` fills the ${...} placeholders, so version, ONNX Runtime release, and scriptlet
+# bodies share one source with the nfpm packages.
 %global ort_version ${ORT_VERSION}
 %global ort_libdir %{_libdir}/%{name}
 %global extension_uuid gaze@gundulabs.com

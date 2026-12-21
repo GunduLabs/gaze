@@ -17,6 +17,7 @@ repository.workspace = true
 [dependencies]
 aes-gcm.workspace = true
 anyhow.workspace = true
+futures.workspace = true
 gaze-core.workspace = true
 gaze-security.workspace = true
 gaze-vision = { workspace = true, features = ["detection"] }
@@ -30,12 +31,11 @@ opencv = { workspace = true, features = ["imgproc"] }
 ort.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["full"] }
+tracing.workspace = true
+tracing-subscriber = { workspace = true, features = ["env-filter"] }
+tss-esapi.workspace = true
 ureq.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 zbus.workspace = true
-zip.workspace = true
-tracing.workspace = true
-tracing-subscriber = { workspace = true, features = ["env-filter"] }
-futures.workspace = true
-tss-esapi.workspace = true
 zeroize.workspace = true
+zip.workspace = true
