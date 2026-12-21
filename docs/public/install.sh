@@ -5,7 +5,7 @@
 # Gaze installer: https://gaze.gundulabs.com/install.sh
 # Usage: curl -fsSL https://gaze.gundulabs.com/install.sh | sh
 #        curl -fsSL https://gaze.gundulabs.com/install.sh | sh -s -- --yes
-set -e
+set -eu
 
 {
 PKG_BASE_URL="https://packages.gundulabs.com"
@@ -218,7 +218,7 @@ configure_hyprlock_conf() {
         return 0
     fi
 
-    conf="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hyprlock.conf"
+    conf="${XDG_CONFIG_HOME:-${HOME:-}/.config}/hypr/hyprlock.conf"
     mkdir -p "$(dirname "$conf")"
 
     if [ ! -f "$conf" ]; then
@@ -318,8 +318,8 @@ _gsettings_enable_face_auth() {
     gsettings set org.gnome.shell.extensions.gaze enable-face-authentication true
 }
 
-GNOME_ENABLE_HELPER="${XDG_DATA_HOME:-$HOME/.local/share}/gaze/gnome-enable.sh"
-GNOME_ENABLE_AUTOSTART="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/gaze-gnome-enable.desktop"
+GNOME_ENABLE_HELPER="${XDG_DATA_HOME:-${HOME:-}/.local/share}/gaze/gnome-enable.sh"
+GNOME_ENABLE_AUTOSTART="${XDG_CONFIG_HOME:-${HOME:-}/.config}/autostart/gaze-gnome-enable.desktop"
 
 # GNOME Shell only scans extension directories at session start, so the dconf write above
 # names a UUID this session has never seen. Shell drops unknown UUIDs the next time it
@@ -1007,7 +1007,7 @@ if [ ! -f /etc/os-release ]; then
 fi
 # shellcheck disable=SC1091
 . /etc/os-release
-DISTRO_ID="${ID}"
+DISTRO_ID="${ID:-}"
 DISTRO_LIKE="${ID_LIKE:-}"
 DISTRO_VERSION_ID="${VERSION_ID:-}"
 DISTRO_CODENAME="${VERSION_CODENAME:-${UBUNTU_CODENAME:-}}"
