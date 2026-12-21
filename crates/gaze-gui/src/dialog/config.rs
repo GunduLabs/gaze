@@ -1312,34 +1312,22 @@ fn build_config_dialog(
         }
     );
 
-    inference_execution_provider_row.connect_selected_notify(glib::clone!(
-        #[strong]
-        apply_changes,
-        #[strong]
-        inference_touched,
-        #[strong]
-        is_loading,
-        move |_| {
-            if !is_loading.get() {
-                inference_touched.set(true);
+    for row in [&inference_execution_provider_row, &inference_device_row] {
+        row.connect_selected_notify(glib::clone!(
+            #[strong]
+            apply_changes,
+            #[strong]
+            inference_touched,
+            #[strong]
+            is_loading,
+            move |_| {
+                if !is_loading.get() {
+                    inference_touched.set(true);
+                }
+                apply_changes()
             }
-            apply_changes()
-        }
-    ));
-    inference_device_row.connect_selected_notify(glib::clone!(
-        #[strong]
-        apply_changes,
-        #[strong]
-        inference_touched,
-        #[strong]
-        is_loading,
-        move |_| {
-            if !is_loading.get() {
-                inference_touched.set(true);
-            }
-            apply_changes()
-        }
-    ));
+        ));
+    }
     camera_row.connect_selected_notify(glib::clone!(
         #[strong]
         apply_changes,

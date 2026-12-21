@@ -4,8 +4,6 @@
 use gstreamer::prelude::*;
 use opencv::core::Mat;
 use opencv::prelude::*;
-use std::os::fd::{AsRawFd, RawFd};
-use std::os::unix::net::UnixStream;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tracing::{error, info, warn};
@@ -94,46 +92,6 @@ impl PrewarmedIrCamera {
     }
 }
 
-/// An open connection to one user's PipeWire socket, passed to `pipewiresrc` as `fd=` because
-/// its `pw_core` cache is keyed on that fd: the shared default `-1` would merge two sessions.
-pub struct PipeWireSession(UnixStream);
-
-impl PipeWireSession {
-    pub fn connect_for_uid(uid: u32) -> std::io::Result<Self> {
-        UnixStream::connect(format!("/run/user/{uid}/pipewire-0")).map(Self)
-    }
-
-    fn raw_fd(&self) -> RawFd {
-        self.0.as_raw_fd()
-    }
-}
-
-/// Identifies the uid whose PipeWire session capture should use, or `None` to resolve the socket
-/// from the environment. Threads share only the uid; each pipeline opens its own socket.
-static PIPEWIRE_UID: Mutex<Option<u32>> = Mutex::new(None);
-
-thread_local! {
-/// Returns the uid assigned to a capture thread, which takes precedence over the default. A thread
-/// that has not opened its device yet must keep its original uid if a later claim rebinds the default.
-    static PIPEWIRE_UID_FOR_THREAD: std::cell::Cell<Option<Option<u32>>> =
-        const { std::cell::Cell::new(None) };
-}
-
-pub fn set_pipewire_uid(uid: Option<u32>) {
-    let mut slot = PIPEWIRE_UID.lock().unwrap_or_else(|e| e.into_inner());
-    *slot = uid;
-}
-
-pub fn bind_pipewire_uid_for_thread(uid: Option<u32>) {
-    PIPEWIRE_UID_FOR_THREAD.set(Some(uid));
-}
-
-fn current_pipewire_uid() -> Option<u32> {
-    PIPEWIRE_UID_FOR_THREAD
-        .get()
-        .unwrap_or_else(|| *PIPEWIRE_UID.lock().unwrap_or_else(|e| e.into_inner()))
-}
-
 /// V4L2 lets several processes open a camera and rejects the second one that tries to stream,
 /// so a device held elsewhere fails during negotiation rather than at open.
 fn device_is_busy(detail: &str) -> bool {
@@ -211,37 +169,10 @@ fn v4l2_fallback_for(src_element: &str) -> V4l2Fallback {
         })
 }
 
-/// Attach `fd=` to a `pipewiresrc` element so it connects to the caller's session instead of
-/// resolving a socket from the environment. Anything else is passed through untouched.
-fn bind_pipewire_fd(element: &str, fd: RawFd) -> String {
-    let is_pipewire = element == "pipewiresrc" || element.starts_with("pipewiresrc ");
-    // A descriptor the caller spelled out wins; appending a second `fd=` would leave the
-    // element carrying two values for one property.
-    let already_bound = element
-        .split_whitespace()
-        .any(|field| field.starts_with("fd="));
-    if is_pipewire && !already_bound {
-        format!("{element} fd={fd}")
-    } else {
-        element.to_string()
-    }
-}
-
-struct V4l2Retry {
-    fallback: V4l2Fallback,
-    camera_source: String,
-    want_color: bool,
-    frame_size: Option<(u32, u32)>,
-}
-
 struct GStreamerCamera {
     pipeline: gstreamer::Pipeline,
     appsink: gstreamer_app::AppSink,
-    /// Keeps the socket open while the pipeline can use it. GStreamer caches its `pw_core` by
-    /// fd number, so recycling the number early could hand a later capture this one's core.
-    _pipewire: Option<PipeWireSession>,
     fps: Mutex<Option<f64>>,
-    v4l2_retry: Option<V4l2Retry>,
 }
 
 enum CameraBackend {
@@ -301,8 +232,6 @@ impl Drop for GStreamerCamera {
                 timeout_ms = PIPELINE_STOP_TIMEOUT.as_millis() as u64,
                 "Camera pipeline is stuck stopping; abandoning it so capture can continue"
             );
-            // The stuck pipeline still uses this socket, and pw_core is cached by fd number.
-            std::mem::forget(self._pipewire.take());
         }
     }
 }
@@ -636,7 +565,7 @@ impl Camera {
         let src_element = format!("v4l2src device={node}");
         Self::open_with_frame_size_fallback(camera_source, frame_size, |size| {
             retry_while_busy(&node, PRIVILEGED_BUSY_RETRY_DELAY, || {
-                Self::open_source_element(&src_element, camera_source, force_ir_yuy2, None, size)
+                Self::open_source_element(&src_element, camera_source, force_ir_yuy2, size)
             })
         })
         .or_else(|err| Self::open_libcamera_fallback(camera_source, want_color, Some(&node), err))
@@ -660,7 +589,7 @@ impl Camera {
                         )
                     })?;
                     let src_element = libcamera_source_element(&name);
-                    Self::open_source_element(&src_element, camera_source, false, None, size)
+                    Self::open_source_element(&src_element, camera_source, false, size)
                 },
             )
         })
@@ -689,7 +618,7 @@ impl Camera {
         warn!(
             "Privileged V4L2 capture of {camera_source:?} failed ({err:#}); trying {src_element}"
         );
-        Self::open_source_element(&src_element, camera_source, false, None, None).map_err(
+        Self::open_source_element(&src_element, camera_source, false, None).map_err(
             |libcamera_err| {
                 let libcamera_err = format!("{libcamera_err:#}");
                 let hint = libcamera_negotiation_hint(&libcamera_err).unwrap_or_default();
@@ -731,45 +660,10 @@ impl Camera {
             }
         };
 
-        // A claim binds capture to one user's PipeWire session; without one, `pipewiresrc`
-        // resolves the socket from the environment as it does inside a user's own session.
-        let is_pipewire = src_element == "pipewiresrc" || src_element.starts_with("pipewiresrc ");
-
-        let open = |size: Option<(u32, u32)>| -> anyhow::Result<Camera> {
-            let session = match (is_pipewire, current_pipewire_uid()) {
-                (true, Some(uid)) => match PipeWireSession::connect_for_uid(uid) {
-                    Ok(session) => Some(session),
-                    Err(err) => {
-                        // Greeters without a user manager have no socket. Carry on unbound so the
-                        // V4L2 fallback below still gets its turn.
-                        warn!("No PipeWire socket for uid {uid} ({err}); capture will use V4L2");
-                        None
-                    }
-                },
-                _ => None,
-            };
-            let bound = match &session {
-                Some(session) => bind_pipewire_fd(&src_element, session.raw_fd()),
-                None => src_element.clone(),
-            };
-            Self::open_source_element(&bound, camera_source, force_ir_yuy2, session, size)
-        };
-
         let fallback = v4l2_fallback_for(&src_element);
-        match Self::open_with_frame_size_fallback(camera_source, frame_size, open) {
-            Ok(mut camera) => {
-                if fallback != V4l2Fallback::None
-                    && let CameraBackend::GStreamer(gst) = &mut camera.backend
-                {
-                    gst.v4l2_retry = Some(V4l2Retry {
-                        fallback,
-                        camera_source: camera_source.to_string(),
-                        want_color,
-                        frame_size,
-                    });
-                }
-                Ok(camera)
-            }
+        match Self::open_with_frame_size_fallback(camera_source, frame_size, |size| {
+            Self::open_source_element(&src_element, camera_source, force_ir_yuy2, size)
+        }) {
             Err(err) if fallback != V4l2Fallback::None => {
                 warn!("Opening the PipeWire camera failed ({err:#}); trying a direct V4L2 device");
                 let node = match &fallback {
@@ -786,16 +680,10 @@ impl Camera {
                 let force_ir_yuy2 = node_requires_forced_ir_yuy2(&node, want_color);
                 let src_element = format!("v4l2src device={node}");
                 Self::open_with_frame_size_fallback(camera_source, frame_size, |size| {
-                    Self::open_source_element(
-                        &src_element,
-                        camera_source,
-                        force_ir_yuy2,
-                        None,
-                        size,
-                    )
+                    Self::open_source_element(&src_element, camera_source, force_ir_yuy2, size)
                 })
             }
-            Err(err) => Err(err),
+            result => result,
         }
     }
 
@@ -840,7 +728,6 @@ impl Camera {
         src_element: &str,
         camera_source: &str,
         force_ir_yuy2: bool,
-        pipewire: Option<PipeWireSession>,
         frame_size: Option<(u32, u32)>,
     ) -> anyhow::Result<Self> {
         gstreamer::init()?;
@@ -878,9 +765,7 @@ impl Camera {
             backend: CameraBackend::GStreamer(GStreamerCamera {
                 pipeline,
                 appsink,
-                _pipewire: pipewire,
                 fps: Mutex::new(None),
-                v4l2_retry: None,
             }),
             stream_error: None,
         })
@@ -898,52 +783,6 @@ impl Camera {
 
     pub fn take_stream_error(&mut self) -> Option<String> {
         self.stream_error.take()
-    }
-
-    pub fn fall_back_to_v4l2(&mut self) -> Option<String> {
-        let CameraBackend::GStreamer(gst) = &mut self.backend else {
-            return None;
-        };
-        let retry = gst.v4l2_retry.take()?;
-        let node = match &retry.fallback {
-            V4l2Fallback::AnyDevice => first_v4l2_node(retry.want_color),
-            V4l2Fallback::SameNode(target) => node_from_pipewire_target(target, retry.want_color),
-            V4l2Fallback::None => None,
-        }?;
-
-        if let Err(err) = gst.pipeline.set_state(gstreamer::State::Null) {
-            warn!("Failed to stop the PipeWire pipeline before the V4L2 retry: {err}");
-            return None;
-        }
-        let _ = gst
-            .pipeline
-            .state(Some(gstreamer::ClockTime::from_seconds(2)));
-        gst._pipewire = None;
-
-        let force_ir_yuy2 = node_requires_forced_ir_yuy2(&node, retry.want_color);
-        let src_element = format!("v4l2src device={node}");
-        match Self::open_with_frame_size_fallback(&retry.camera_source, retry.frame_size, |size| {
-            Self::open_source_element(
-                &src_element,
-                &retry.camera_source,
-                force_ir_yuy2,
-                None,
-                size,
-            )
-        }) {
-            Ok(camera) => {
-                info!("Retrying the dark PipeWire stream on V4L2 camera node {node}");
-                *self = camera;
-                Some(node)
-            }
-            Err(err) => {
-                warn!("V4L2 retry for {} failed: {err:#}", retry.camera_source);
-                self.stream_error = Some(format!(
-                    "The camera streamed only dark frames and its V4L2 node could not be opened: {err}"
-                ));
-                None
-            }
-        }
     }
 
     pub fn fps(&self) -> f64 {
@@ -1314,20 +1153,6 @@ mod tests {
     }
 
     #[test]
-    fn pipewire_elements_take_the_bound_descriptor() {
-        assert_eq!(bind_pipewire_fd("pipewiresrc", 7), "pipewiresrc fd=7");
-        assert_eq!(
-            bind_pipewire_fd("pipewiresrc target-object=cam1", 7),
-            "pipewiresrc target-object=cam1 fd=7"
-        );
-    }
-
-    #[test]
-    fn a_caller_supplied_descriptor_is_not_doubled() {
-        assert_eq!(bind_pipewire_fd("pipewiresrc fd=5", 7), "pipewiresrc fd=5");
-    }
-
-    #[test]
     fn a_held_device_is_named_as_busy() {
         assert!(device_is_busy(
             "Could not open device: Device or resource busy"
@@ -1378,24 +1203,6 @@ mod tests {
             });
         assert!(result.is_err());
         assert_eq!(calls, 1);
-    }
-
-    #[test]
-    fn non_pipewire_elements_are_left_alone() {
-        // A V4L2 node has no PipeWire connection to inherit, and `fd=` means something else
-        // entirely on other elements.
-        assert_eq!(
-            bind_pipewire_fd("v4l2src device=/dev/video0", 7),
-            "v4l2src device=/dev/video0"
-        );
-        assert_eq!(bind_pipewire_fd("videotestsrc", 7), "videotestsrc");
-        // Guard against matching an element that merely starts with the same letters.
-        assert_eq!(bind_pipewire_fd("pipewiresrcfoo", 7), "pipewiresrcfoo");
-    }
-
-    #[test]
-    fn a_missing_socket_is_reported_rather_than_bound() {
-        assert!(PipeWireSession::connect_for_uid(u32::MAX).is_err());
     }
 
     #[test]
@@ -1464,33 +1271,6 @@ mod tests {
             camera.take_stream_error().is_none(),
             "an ordinary EOS is not a failure"
         );
-    }
-
-    #[test]
-    fn a_pinned_thread_keeps_its_session_when_the_default_moves() {
-        // A capture thread outlives the claim that started it, and the next claim rebinds the
-        // process-wide default. What the thread opens must not follow it.
-        let (tx, rx) = std::sync::mpsc::channel();
-        let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
-        let worker = std::thread::spawn(move || {
-            bind_pipewire_uid_for_thread(Some(1000));
-            tx.send(current_pipewire_uid()).unwrap();
-            go_rx.recv().unwrap();
-            tx.send(current_pipewire_uid()).unwrap();
-        });
-
-        assert_eq!(rx.recv().unwrap(), Some(1000));
-        set_pipewire_uid(Some(1001));
-        go_tx.send(()).unwrap();
-        assert_eq!(rx.recv().unwrap(), Some(1000));
-        worker.join().unwrap();
-
-        // An unpinned thread still follows the default, which is what a claim sets it for.
-        assert_eq!(
-            std::thread::spawn(current_pipewire_uid).join().unwrap(),
-            Some(1001)
-        );
-        set_pipewire_uid(None);
     }
 
     #[test]

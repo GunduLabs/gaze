@@ -484,10 +484,6 @@ explain_desktop_extension_skipped() {
     DESKTOP_STATUS="Desktop integration: manual setup required ($PAM_DOCS_URL)"
 }
 
-explain_gnome_extension_skipped() {
-    explain_desktop_extension_skipped
-}
-
 # Non-fatal: a package missing from the repo must not fail the whole install.
 #
 # Output stays visible. On Arch this call hands off to an AUR helper that builds from
