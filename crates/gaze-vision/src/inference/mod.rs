@@ -12,6 +12,7 @@ use runtime::RuntimeLibrary;
 use sha2::{Digest, Sha256};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use tracing::{info, warn};
 
 mod runtime;
 
@@ -369,7 +370,7 @@ pub fn create_session(
 ) -> anyhow::Result<(Session, InferenceRuntime)> {
     let library = initialize_runtime(config)?;
     if let Some(reason) = unusable_reason(config) {
-        tracing::warn!(
+        warn!(
             reason,
             "Unusable inference configuration; falling back to the ONNX Runtime CPU execution provider"
         );
@@ -400,7 +401,7 @@ pub fn create_session(
     } else {
         match build_accelerated_session(library, model, provider, &config.device) {
             Ok(session) => {
-                tracing::info!(
+                info!(
                     provider,
                     device = config.device,
                     model = %model.path().display(),
@@ -414,7 +415,7 @@ pub fn create_session(
             },
         }
     };
-    tracing::warn!(provider, model = %model.path().display(), %reason, "Accelerator setup failed; using CPU");
+    warn!(provider, model = %model.path().display(), %reason, "Accelerator setup failed; using CPU");
     let session = build_cpu_session(library, model).with_context(|| {
         format!("accelerator setup failed ({reason}) and CPU fallback also failed")
     })?;

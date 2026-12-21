@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+use tracing::{info, warn};
 
 mod security;
 
@@ -919,7 +920,7 @@ impl AuthConfig {
             "screen_lock" => "screen_lock",
             "" | "all" => "all",
             other => {
-                tracing::warn!("Invalid start delay scope {other:?}; delaying every auth");
+                warn!("Invalid start delay scope {other:?}; delaying every auth");
                 "all"
             }
         }
@@ -1405,8 +1406,8 @@ impl Config {
             return;
         };
         match replace_file_atomically(Path::new(path), &migrated) {
-            Ok(()) => tracing::info!("Migrated legacy configuration in {path}"),
-            Err(e) => tracing::warn!("Failed to write migrated config to {path}: {e}"),
+            Ok(()) => info!("Migrated legacy configuration in {path}"),
+            Err(e) => warn!("Failed to write migrated config to {path}: {e}"),
         }
     }
 
@@ -1416,32 +1417,32 @@ impl Config {
             let contents = migrate_legacy_config_contents(&contents).unwrap_or(contents);
             let config: Config = toml_edit::de::from_str(&contents)?;
             for key in unknown_config_keys(&contents) {
-                tracing::warn!(
+                warn!(
                     "{path} sets {key}, which Gaze does not read; it has no effect and is probably a typo"
                 );
             }
             // Keep startup available for an invalid level: warn and let the total
             // accessors fall back. `set_config` rejects invalid admin input earlier.
             if let Err(e) = config.security.validate() {
-                tracing::warn!("{e}; using safe fallbacks for invalid security fields");
+                warn!("{e}; using safe fallbacks for invalid security fields");
             }
             if let Err(e) = config.enrollment.validate() {
-                tracing::warn!("{e}; using the default enrollment face-size ratio");
+                warn!("{e}; using the default enrollment face-size ratio");
             }
             if let Err(e) = config.inference.validate() {
-                tracing::warn!("{e}; inference configuration will be checked when models load");
+                warn!("{e}; inference configuration will be checked when models load");
             }
             if let Err(e) = config.liveness.validate() {
-                tracing::warn!("{e}; using the default liveness settings");
+                warn!("{e}; using the default liveness settings");
             }
             if let Err(e) = config.cameras.validate() {
-                tracing::warn!("{e}; using the default for the invalid camera setting");
+                warn!("{e}; using the default for the invalid camera setting");
             }
             if let Err(e) = config.auth.validate() {
-                tracing::warn!("{e}; using {MAX_AUTH_DELAY_MS} ms instead");
+                warn!("{e}; using {MAX_AUTH_DELAY_MS} ms instead");
             }
             if let Err(e) = config.duress.validate() {
-                tracing::warn!(
+                warn!(
                     "{e}; an invalid duress.closed_threshold uses the default and duress.hold_ms is capped at {MAX_DURESS_HOLD_MS}"
                 );
             }
