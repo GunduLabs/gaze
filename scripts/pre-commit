@@ -2,21 +2,18 @@
 # SPDX-FileCopyrightText: 2026 Gundu Labs
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-# Gaze Pre-commit Hook
+set -eu
 
 echo "Checking formatting..."
-just fmt-check
-if [ $? -ne 0 ]; then
+if ! just fmt-check; then
     echo "Error: Formatting check failed. Run 'just fmt' to fix."
     exit 1
 fi
 
 echo "Running clippy..."
-just lint
-if [ $? -ne 0 ]; then
+if ! just lint; then
     echo "Error: Clippy check failed."
     exit 1
 fi
 
 echo "Pre-commit checks passed!"
-exit 0

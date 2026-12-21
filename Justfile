@@ -172,7 +172,7 @@ build-flatpak: prepare-flatpak-vendor
         --user \
         $( [ -n "${FLATPAK_GPG_SIGN:-}" ] && printf '%s' "--gpg-sign=${FLATPAK_GPG_SIGN}" ) \
         {{ quote(flatpak_build_dir) }} \
-        packaging/flatpak/com.gundulabs.Gaze.yml
+        packaging/flatpak/com.gundulabs.Gaze.yaml
 
     arch="$(flatpak --default-arch)"; \
     flatpak build-bundle \

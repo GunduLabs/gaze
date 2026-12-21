@@ -106,7 +106,7 @@ export default withMermaid(defineVersionedConfig({
               { text: "Omarchy", link: "/guide/omarchy" },
               { text: "LightDM", link: "/guide/lightdm" },
               { text: "greetd", link: "/guide/greetd" },
-              { text: "Console login (TTY)", link: "/guide/console" },
+              { text: "Console Login (TTY)", link: "/guide/console" },
             ],
           },
           { text: "GUI Guide", link: "/guide/gui" },

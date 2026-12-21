@@ -398,7 +398,7 @@ in
 
         systemd.services.gazed = {
           description = "Daemon for Gaze";
-          # Mirrors packaging/config/gazed.service.
+          # Mirrors packaging/systemd/gazed.service.
           after = [ "dbus.service" ];
           requires = [ "dbus.service" ];
           wantedBy = [ "multi-user.target" ];
