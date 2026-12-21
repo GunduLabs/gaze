@@ -24,16 +24,17 @@ enabled as a fallback.
 
 ## Authentication pipeline
 
-```text
-Camera frame -> Face detection (SCRFD) -> Face alignment -> Embedding (ArcFace: MobileFaceNet by default, ResNet50 at high/maximum security) -> Similarity match -> Liveness check (MiniFASNet-V2 / eye-motion on IR)
+```mermaid
+flowchart LR
+  camera["Camera<br>RGB or IR"] --> detect["Detection<br>SCRFD"] --> align[Alignment] --> embed["Embedding<br>ArcFace"] --> match[Match] --> live["Liveness<br>MiniFASNet-V2"]
 ```
 
 At a high level, authentication works as follows:
 
 1. Gaze captures a frame from your configured GStreamer camera source.
-2. The detector locates a face and its landmarks.
+2. The SCRFD detector locates a face and its landmarks.
 3. Gaze aligns the face to a standard input shape.
-4. The recognition model converts the face into an embedding vector.
+4. The ArcFace recognition model converts the face into an embedding vector. It uses MobileFaceNet by default and ResNet50 at the `high` and `maximum` security levels.
 5. Gaze compares the embedding with your enrolled profiles. If both RGB and IR cameras are active, it combines their results according to the configured hybrid policy. Depending on that policy, either or both cameras must match, or Gaze can fall back to IR when the scene is dark.
 6. If liveness checks are enabled, MiniFASNet-V2 checks the face crop for spoofing. On the IR camera path, Gaze instead checks for eye movement across frames, plus the FLIR IR anti-spoof model when `liveness.ir_model` is on.
 
@@ -228,7 +229,10 @@ deadlines above:
 
 ## Why multiple captures help
 
-Each enrollment stores multiple samples across slightly different angles.
+Each enrollment stores multiple samples across slightly different angles. IR samples
+wait for the camera's exposure to settle first, since many IR cameras overshoot when
+their stream starts: the brightness of lit frames has to hold within 10% for 400 ms,
+or 2 seconds have to pass since the first lit frame.
 
 That makes authentication more robust for:
 

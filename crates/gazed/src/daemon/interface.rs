@@ -734,6 +734,7 @@ impl AuthDaemon {
                                     continue;
                                 }
                             };
+                            let mut exposure = IrExposureGate::default();
 
                             while let Some(frame) = cam.next_interruptible(&stop_clone) {
                                 if stop_clone.load(std::sync::atomic::Ordering::Relaxed) {
@@ -748,7 +749,8 @@ impl AuthDaemon {
                                     continue 'steps;
                                 }
 
-                                match dark_gate.classify(&frame) {
+                                let (frame_kind, luma) = dark_gate.classify_with_luma(&frame);
+                                match frame_kind {
                                     IrFrameKind::Lit => {}
                                     IrFrameKind::StrobeDark => continue,
                                     IrFrameKind::EmitterDark => {
@@ -759,6 +761,11 @@ impl AuthDaemon {
 
                                 let frame = checker.orient(frame);
                                 preview.offer(&frame);
+
+                                if !exposure.settled(luma) {
+                                    let _ = tx.try_send(EnrollMsg::Status(current_step, Spectrum::Ir, CaptureStatus::Ready));
+                                    continue;
+                                }
 
                                 let (status, result_opt) = {
                                     let mut recognizer = recognizer_ir_arc.blocking_lock();
@@ -811,6 +818,7 @@ impl AuthDaemon {
                         }
                     };
 
+                    let mut exposure = IrExposureGate::default();
                     let mut last_processed_step = usize::MAX;
                     let mut captured_for_step = false;
                     let mut pose_stability = EnrollmentPoseStability::default();
@@ -837,7 +845,8 @@ impl AuthDaemon {
                             continue;
                         }
 
-                        match dark_gate.classify(&frame) {
+                        let (frame_kind, luma) = dark_gate.classify_with_luma(&frame);
+                        match frame_kind {
                             IrFrameKind::Lit => {}
                             IrFrameKind::StrobeDark => continue,
                             IrFrameKind::EmitterDark => {
@@ -848,6 +857,11 @@ impl AuthDaemon {
 
                         let frame = checker.orient(frame);
                         preview.offer(&frame);
+
+                        if !exposure.settled(luma) {
+                            let _ = tx.try_send(EnrollMsg::Status(current_step, Spectrum::Ir, CaptureStatus::Ready));
+                            continue;
+                        }
 
                         let prompt = prompts[current_step];
 

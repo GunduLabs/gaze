@@ -248,6 +248,11 @@ presents both a color and an IR node under the same id. Prefer it over a raw
 `/dev/video*` path, which silently points at the wrong device if the cameras
 get renumbered.
 
+Gaze treats a node as infrared when every format it offers is greyscale. A few IR
+sensors stream `NV12` instead, which looks like a colour format, so Gaze recognises
+the ones it knows by USB id, currently the Dell UltraSharp WB7022 (`413c:c015`). Their
+IR node then appears in the IR camera lists, and `primary` never picks it.
+
 ### Ordered RGB fallback
 
 `rgb` also accepts an ordered list. For example, prefer a dock's USB webcam,
@@ -634,7 +639,7 @@ With simultaneous mode (`pam_gaze.so simultaneous`):
 
 `resume_grace_ms` delays face verification on system resume by the specified number of milliseconds (e.g. `3000` ms) to allow slower displays/GPUs to initialize and repaint, preventing verification from occurring behind a blank screen. Set to `0` to disable the delay. The most it accepts is `10000`; `gaze config set` refuses more, and a larger value in the file is treated as `10000`.
 
-`prewarm_ir_on_resume` opens a direct V4L2 IR camera the moment the machine wakes with a locked session, before any prompt asks for face authentication, and keeps it open for up to 4 seconds. A lock screen that starts scanning right after wake, such as GNOME's, then skips the camera's cold start and unlocks a little faster. The camera light comes on at every wake, including on lock screens like KDE's that do not scan until you raise the password prompt, so it is off by default. It is ignored while `resume_grace_ms` is above `0`, since that setting asks Gaze to leave the camera alone right after a resume. The setting is only read from `config.toml`: `gaze config set` refuses it, and saving from the GUI keeps it.
+`prewarm_ir_on_resume` opens a direct V4L2 IR camera (one that streams `GREY` or `NV12`) the moment the machine wakes with a locked session, before any prompt asks for face authentication, and keeps it open for up to 4 seconds. A lock screen that starts scanning right after wake, such as GNOME's, then skips the camera's cold start and unlocks a little faster. The camera light comes on at every wake, including on lock screens like KDE's that do not scan until you raise the password prompt, so it is off by default. It is ignored while `resume_grace_ms` is above `0`, since that setting asks Gaze to leave the camera alone right after a resume. The setting is only read from `config.toml`: `gaze config set` refuses it, and saving from the GUI keeps it.
 
 `start_delay_ms` delays face verification by the specified number of milliseconds, not only after suspend. Set to `0` to disable the delay. Like `resume_grace_ms`, it is capped at `10000`, since a sequential PAM prompt waits through the whole delay before it asks for the password.
 
