@@ -36,8 +36,8 @@ msgstr "최대 얼굴 시도 횟수"
 msgid "Face authentication for unlocking this session. This does not affect the login screen. Settings are stored in this extension's configuration."
 msgstr "이 세션의 잠금을 해제하기 위한 얼굴 인증입니다. 로그인 화면에는 영향을 주지 않습니다. 설정은 이 확장 프로그램의 구성에 저장됩니다."
 
-msgid "Cinnamon extension for Gaze face authentication and PolKit confirmation"
-msgstr "Gaze 얼굴 인증 및 PolKit 확인을 위한 Cinnamon 확장 프로그램"
+msgid "Cinnamon lock screen and polkit integration for Gaze"
+msgstr "Gaze용 Cinnamon 잠금 화면 및 polkit 통합"
 
 msgid "Face not recognized. Please enter your password."
 msgstr "얼굴을 인식하지 못했습니다. 비밀번호를 입력하세요."

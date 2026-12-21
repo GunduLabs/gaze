@@ -36,8 +36,8 @@ msgstr "En fazla yüz denemesi"
 msgid "Face authentication for unlocking this session. This does not affect the login screen. Settings are stored in this extension's configuration."
 msgstr "Bu oturumun kilidini açmak için yüz kimlik doğrulaması. Oturum açma ekranını etkilemez. Ayarlar bu eklentinin yapılandırmasında saklanır."
 
-msgid "Cinnamon extension for Gaze face authentication and PolKit confirmation"
-msgstr "Gaze yüz kimlik doğrulaması ve PolKit onayı için Cinnamon eklentisi"
+msgid "Cinnamon lock screen and polkit integration for Gaze"
+msgstr "Gaze için Cinnamon kilit ekranı ve polkit entegrasyonu"
 
 msgid "Face not recognized. Please enter your password."
 msgstr "Yüz tanınmadı. Lütfen parolanızı girin."

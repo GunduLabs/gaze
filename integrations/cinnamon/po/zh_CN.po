@@ -36,8 +36,8 @@ msgstr "人脸尝试次数上限"
 msgid "Face authentication for unlocking this session. This does not affect the login screen. Settings are stored in this extension's configuration."
 msgstr "用于解锁此会话的人脸认证。不影响登录界面。设置保存在此扩展的配置中。"
 
-msgid "Cinnamon extension for Gaze face authentication and PolKit confirmation"
-msgstr "用于 Gaze 人脸认证和 PolKit 确认的 Cinnamon 扩展"
+msgid "Cinnamon lock screen and polkit integration for Gaze"
+msgstr "适用于 Gaze 的 Cinnamon 锁屏和 polkit 集成"
 
 msgid "Face not recognized. Please enter your password."
 msgstr "未能识别人脸。请输入密码。"

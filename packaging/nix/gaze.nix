@@ -104,7 +104,7 @@ rustPlatform.buildRustPackage {
   '';
 
   meta = {
-    description = "Daemon, CLI, and PAM integration for Gaze facial authentication";
+    description = "Daemon, CLI, and PAM integration for Gaze";
     homepage = "https://gaze.gundulabs.com";
     license = lib.licenses.gpl3Plus;
     platforms = [

@@ -36,8 +36,8 @@ msgstr "Maximale Gesichtsversuche"
 msgid "Face authentication for unlocking this session. This does not affect the login screen. Settings are stored in this extension's configuration."
 msgstr "Gesichtsauthentifizierung zum Entsperren dieser Sitzung. Dies betrifft nicht den Anmeldebildschirm. Die Einstellungen werden in der Konfiguration dieser Erweiterung gespeichert."
 
-msgid "Cinnamon extension for Gaze face authentication and PolKit confirmation"
-msgstr "Cinnamon-Erweiterung für Gaze-Gesichtsauthentifizierung und PolKit-Bestätigung"
+msgid "Cinnamon lock screen and polkit integration for Gaze"
+msgstr "Integration von Cinnamon-Sperrbildschirm und polkit für Gaze"
 
 msgid "Face not recognized. Please enter your password."
 msgstr "Gesicht nicht erkannt. Bitte geben Sie Ihr Passwort ein."

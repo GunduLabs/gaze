@@ -1,7 +1,7 @@
 {
     "uuid": "gaze@gundulabs.com",
     "name": "Gaze",
-    "description": "Cinnamon extension for Gaze face authentication and PolKit confirmation",
+    "description": "Cinnamon lock screen and polkit integration for Gaze",
     "cinnamon-version": [
         "5.4",
         "5.6",

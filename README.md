@@ -186,14 +186,14 @@ flowchart LR
 |-----------|-------------|
 | `gazed` | System daemon exposing `com.gundulabs.Gaze` on DBus |
 | `gaze` | CLI for enrollment and authentication (crate: `gaze-cli`) |
-| `gaze-gui` | GTK4/Adwaita graphical application |
+| `gaze-gui` | GTK4/Adwaita GUI for Gaze |
 | `pam-gaze` | PAM module for login/lock screen integration. Asks `gazed` over DBus; links no camera or inference code |
 | `gaze-security` | TPM sealing and the privileged credential store behind template encryption and keyring unlock |
-| `gaze-gnome-extension` | GNOME Shell extension for lock screen and GDM auth |
-| `gaze-cinnamon-extension` | Cinnamon Spices extension for lock screen and PolKit auth |
-| `gaze-kde` | KDE Plasma lock screen wiring and a Gaze page in System Settings |
-| `gaze-omarchy` | Omarchy Quickshell lock plugin with independent password, fingerprint and face authentication |
-| `gaze-hyprlock` | PAM service for hyprlock face unlock on Hyprland |
+| `gaze-gnome-extension` | GNOME Shell lock screen and GDM integration for Gaze |
+| `gaze-cinnamon-extension` | Cinnamon lock screen and polkit integration for Gaze |
+| `gaze-kde` | KDE Plasma lock screen and System Settings integration for Gaze |
+| `gaze-omarchy` | Omarchy Quickshell lock screen integration for Gaze |
+| `gaze-hyprlock` | Hyprlock PAM integration for Gaze |
 
 ## Configuration
 
