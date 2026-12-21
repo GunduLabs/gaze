@@ -4,6 +4,7 @@
 use std::os::unix::fs::FileTypeExt;
 use std::os::unix::io::AsRawFd;
 use std::path::Path;
+use tracing::warn;
 
 const I2C_M_RD: u16 = 0x0001;
 
@@ -55,7 +56,7 @@ impl I2cEmitter {
         match Self::diagnose(node)? {
             Ok(emitter) => Some(emitter),
             Err(reason) => {
-                tracing::warn!("I2C IR emitter profile for {node} does not apply: {reason}");
+                warn!("I2C IR emitter profile for {node} does not apply: {reason}");
                 None
             }
         }

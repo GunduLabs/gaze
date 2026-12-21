@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::*;
+use tracing::{error, warn};
 
 impl UserDatabase {
     pub(super) fn recode_prefix(&self) -> anyhow::Result<String> {
@@ -141,7 +142,7 @@ impl UserDatabase {
                 .is_some()
             {
                 self.unavailable.set(true);
-                tracing::error!(backup = %staged.0.display(), %error,
+                error!(backup = %staged.0.display(), %error,
                     "config durability is uncertain; preserving both stores and disabling authentication until restart");
                 std::mem::forget(staged);
                 return Err(error);
@@ -151,7 +152,7 @@ impl UserDatabase {
                 .and_then(|_| sync_dir(parent));
             if let Err(rollback_error) = rollback {
                 self.unavailable.set(true);
-                tracing::error!(backup = %staged.0.display(), %error, %rollback_error,
+                error!(backup = %staged.0.display(), %error, %rollback_error,
                     "storage rollback failed; matching and mutations disabled until restart");
                 // Preserve both complete copies. Never delete the backup on rollback failure.
                 std::mem::forget(staged);
@@ -164,7 +165,7 @@ impl UserDatabase {
         drop(staged);
         // Cleanup cannot turn a durable successful commit into a reported failed conversion.
         if let Err(error) = sync_dir(parent) {
-            tracing::warn!(%error, "could not sync retired-store cleanup; startup will retry");
+            warn!(%error, "could not sync retired-store cleanup; startup will retry");
         }
         Ok(changed)
     }
