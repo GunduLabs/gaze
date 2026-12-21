@@ -40,7 +40,7 @@ Add the flake input and import the module:
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     # A release tag, so the build comes from the binary cache (see below).
-    gaze.url = "github:GunduLabs/gaze/v0.6.2";
+    gaze.url = "github:GunduLabs/gaze/v0.7.0";
   };
 
   outputs = { nixpkgs, gaze, ... }: {
@@ -370,7 +370,7 @@ sudo rm -rf /var/lib/gaze /var/cache/gaze /etc/gaze
 The packages work with plain `nix profile` and with home-manager:
 
 ```bash
-nix profile install github:GunduLabs/gaze/v0.6.2#gaze-gui
+nix profile install github:GunduLabs/gaze/v0.7.0#gaze-gui
 ```
 
 The flake names the [binary cache](#binary-cache) in its `nixConfig`, and Nix

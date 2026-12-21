@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "com.gundulabs.gaze.lock",
   "name": "Gaze",
-  "version": "0.6.2",
+  "version": "0.7.0",
   "author": "Gundu Labs",
   "description": "Omarchy Quickshell lock screen integration for Gaze",
   "kinds": [
