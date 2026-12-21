@@ -35,6 +35,9 @@ const CLOSED_CLASS: usize = 0;
 const CLASS_COUNT: usize = 2;
 
 const MAX_CLOSED_GAP: Duration = Duration::from_millis(500);
+// A held wink far from the camera still reads open on some frames, so one open frame
+// must not unlock; the attention check uses the same run length for the same reason.
+const OPEN_FRAMES_TO_UNLOCK: u32 = 3;
 
 pub struct EyeStateClassifier {
     session: Session,
@@ -230,6 +233,7 @@ pub struct DuressTracker {
     hold: Duration,
     closed_since: Option<Instant>,
     last_closed: Option<Instant>,
+    open_streak: u32,
 }
 
 impl DuressTracker {
@@ -238,6 +242,7 @@ impl DuressTracker {
             hold,
             closed_since: None,
             last_closed: None,
+            open_streak: 0,
         }
     }
 
@@ -245,8 +250,10 @@ impl DuressTracker {
         if !closed {
             self.closed_since = None;
             self.last_closed = None;
+            self.open_streak = self.open_streak.saturating_add(1);
             return false;
         }
+        self.open_streak = 0;
         let continues = self
             .last_closed
             .is_some_and(|last| now.saturating_duration_since(last) <= MAX_CLOSED_GAP);
@@ -256,6 +263,10 @@ impl DuressTracker {
         self.last_closed = Some(now);
         self.closed_since
             .is_some_and(|since| now.saturating_duration_since(since) >= self.hold)
+    }
+
+    pub fn open_confirmed(&self) -> bool {
+        self.open_streak >= OPEN_FRAMES_TO_UNLOCK
     }
 }
 
@@ -496,6 +507,33 @@ mod tests {
         assert!(!tracker.observe(true, start + Duration::from_millis(2000)));
         assert!(!tracker.observe(true, start + Duration::from_millis(2300)));
         assert!(tracker.observe(true, start + Duration::from_millis(2600)));
+    }
+
+    #[test]
+    fn unlocking_needs_a_run_of_open_frames() {
+        let start = Instant::now();
+        let mut tracker = DuressTracker::new(Duration::from_millis(600));
+        assert!(!tracker.open_confirmed());
+        for frame in 1..OPEN_FRAMES_TO_UNLOCK {
+            tracker.observe(false, start + Duration::from_millis(u64::from(frame) * 33));
+            assert!(!tracker.open_confirmed());
+        }
+        tracker.observe(false, start + Duration::from_millis(100));
+        assert!(tracker.open_confirmed());
+    }
+
+    #[test]
+    fn a_closed_frame_restarts_the_open_run() {
+        let start = Instant::now();
+        let mut tracker = DuressTracker::new(Duration::from_millis(600));
+        for ms in [0, 33, 66] {
+            tracker.observe(false, start + Duration::from_millis(ms));
+        }
+        assert!(tracker.open_confirmed());
+        assert!(!tracker.observe(true, start + Duration::from_millis(100)));
+        assert!(!tracker.open_confirmed());
+        tracker.observe(false, start + Duration::from_millis(133));
+        assert!(!tracker.open_confirmed());
     }
 
     #[test]
