@@ -175,8 +175,9 @@ Gaze's daemon (`gazed`) communicates over DBus. When PAM, the GNOME lock screen 
 
 Everything stays on your machine: Gaze processes faces locally and stores embeddings on disk. It does not transmit face data anywhere.
 
-```
-Camera → Face Detection (SCRFD) → Alignment → Embedding (ArcFace) → Match → Liveness (MiniFASNet-V2)
+```mermaid
+flowchart LR
+  camera[Camera] --> detect["Detection<br>SCRFD"] --> align[Alignment] --> embed["Embedding<br>ArcFace"] --> match[Match] --> live["Liveness<br>MiniFASNet-V2"]
 ```
 
 ## Components
