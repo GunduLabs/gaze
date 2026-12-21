@@ -3,6 +3,7 @@
 
 import { defineVersionedConfig } from "@viteplus/versions";
 import { createHighlighter } from "shiki";
+import { withMermaid } from "vitepress-plugin-mermaid";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -25,7 +26,7 @@ const highlightedInstall = await createHighlighter({
   }),
 );
 
-export default defineVersionedConfig({
+export default withMermaid(defineVersionedConfig({
   vue: {
     script: { fs: vueCompilerFs },
   },
@@ -124,4 +125,4 @@ export default defineVersionedConfig({
       { icon: "github", link: "https://github.com/GunduLabs/gaze" },
     ],
   },
-});
+}));
