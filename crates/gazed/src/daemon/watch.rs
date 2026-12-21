@@ -3,6 +3,7 @@
 
 use super::*;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use tracing::debug;
 
 #[derive(Clone)]
 pub struct WakePrewarm {
@@ -44,7 +45,7 @@ async fn trigger_wake_prewarm(prewarm: WakePrewarm, conn: zbus::Connection) {
         Ok(true) => {}
         Ok(false) => return,
         Err(err) => {
-            tracing::debug!(error = %err, "Wake IR prewarm skipped: cannot read session lock state");
+            debug!(error = %err, "Wake IR prewarm skipped: cannot read session lock state");
             return;
         }
     }
@@ -82,11 +83,11 @@ async fn trigger_wake_prewarm(prewarm: WakePrewarm, conn: zbus::Connection) {
     let cam = match opened {
         Ok(Ok(cam)) => cam,
         Ok(Err(err)) => {
-            tracing::debug!(error = %err, "Wake IR prewarm skipped");
+            debug!(error = %err, "Wake IR prewarm skipped");
             return;
         }
         Err(err) => {
-            tracing::debug!(error = %err, "Wake IR prewarm task failed");
+            debug!(error = %err, "Wake IR prewarm task failed");
             return;
         }
     };
@@ -122,7 +123,7 @@ async fn trigger_wake_prewarm(prewarm: WakePrewarm, conn: zbus::Connection) {
         };
         if let Some(slot) = expired {
             tokio::task::spawn_blocking(move || drop(slot));
-            tracing::debug!(generation, "Expired unused wake-prewarmed IR camera");
+            debug!(generation, "Expired unused wake-prewarmed IR camera");
         }
     });
 }

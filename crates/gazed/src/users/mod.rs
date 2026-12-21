@@ -3,6 +3,7 @@
 
 use gaze_vision::face::Spectrum;
 use ndarray::Array1;
+use tracing::warn;
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -59,7 +60,7 @@ impl Drop for StagingDir {
         if let Err(error) = fs::remove_dir_all(&self.0)
             && error.kind() != std::io::ErrorKind::NotFound
         {
-            tracing::warn!(path = %self.0.display(), %error, "could not clean up private staging directory");
+            warn!(path = %self.0.display(), %error, "could not clean up private staging directory");
         }
     }
 }
@@ -251,7 +252,7 @@ impl UserDatabase {
         sync_dir(parent)?;
         // The durable rename revoked it. Cleanup is best effort and can resume at startup.
         if let Err(error) = Self::remove_private_dir_all(&retired) {
-            tracing::warn!(path = %retired.display(), %error, "retired templates await cleanup");
+            warn!(path = %retired.display(), %error, "retired templates await cleanup");
         }
         sync_dir(parent)
     }
@@ -617,7 +618,7 @@ impl UserDatabase {
                     let embed = match self.read_embedding(&path) {
                         Ok(embed) => embed,
                         Err(error) => {
-                            tracing::warn!(path = %path.display(), %error, "ignoring an unreadable template; it will not be matched");
+                            warn!(path = %path.display(), %error, "ignoring an unreadable template; it will not be matched");
                             continue;
                         }
                     };
@@ -635,7 +636,7 @@ impl UserDatabase {
             }
         }
         if stale_count > 0 {
-            tracing::warn!(
+            warn!(
                 username,
                 face = face_name,
                 stale = stale_count,

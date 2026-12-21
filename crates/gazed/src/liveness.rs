@@ -6,6 +6,7 @@ use image::{GenericImageView, Rgb, RgbImage};
 use ndarray::Array4;
 use opencv::prelude::*;
 use ort::{session::Session, value::TensorRef};
+use tracing::debug;
 
 use gaze_core::config::InferenceConfig;
 use gaze_vision::inference::{InferenceRuntime, ModelFile, create_session};
@@ -72,10 +73,9 @@ impl LivenessDetector {
         let outputs = self.session.run(inputs)?;
         let (_shape, data) = outputs[0].try_extract_tensor::<f32>()?;
         let score = Self::live_score_from_output(data)?;
-        tracing::debug!(
+        debug!(
             "Liveness model raw output: {:?}, computed score: {}",
-            data,
-            score
+            data, score
         );
         Ok(score)
     }
@@ -172,10 +172,9 @@ impl IrLivenessDetector {
         let outputs = self.session.run(inputs)?;
         let (_shape, data) = outputs[0].try_extract_tensor::<f32>()?;
         let score = Self::live_score_from_output(data)?;
-        tracing::debug!(
+        debug!(
             "IR liveness model raw output: {:?}, computed score: {}",
-            data,
-            score
+            data, score
         );
         Ok(score)
     }

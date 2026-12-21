@@ -18,6 +18,7 @@ use gaze_vision::camera::{CameraChoice, is_listed_source, source_index};
 use gtk4::glib;
 use gtk4::prelude::*;
 use libadwaita::prelude::*;
+use tracing::warn;
 
 use futures::StreamExt;
 use std::cell::{Cell, RefCell};
@@ -1660,7 +1661,7 @@ fn build_config_dialog(
                     is_authorized.set(result.is_ok());
                     update_locked_state();
                     if let Err(e) = result {
-                        tracing::warn!(error = %e, "settings authorization failed");
+                        warn!(error = %e, "settings authorization failed");
                         overlay.add_toast(libadwaita::Toast::new(&trf(
                             "Settings stay locked: {error}",
                             &[("error", &gaze_core::dbus::dbus_error_message(&e))],
