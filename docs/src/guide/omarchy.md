@@ -46,7 +46,9 @@ directory at the Gaze plugin path.
 ## Lock behavior
 
 - One automatic scan is queued after the session lock becomes secure, with a
-  three-second delay to give you time to step away.
+  three-second delay to give you time to step away. If the system suspends
+  during that delay, as when closing the lid locks the screen, the scan starts
+  half a second after the resume instead.
 - Waking a display blanked by the locker queues one fresh attempt. Ordinary
   mouse movement while the display is awake does not continuously restart scans.
 - Enter on an empty password field retries. Escape cancels a queued or active

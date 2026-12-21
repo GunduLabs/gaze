@@ -72,6 +72,7 @@ Item {
   property bool faceAuthenticating: false
   property bool faceConfirming: false
   property bool faceAutoPending: false
+  property int faceAutoPendingDelay: faceAutoDelay
   property bool displayBlanked: false
   property string faceMessage: ""
   property bool faceMessageIsError: false
@@ -627,6 +628,7 @@ Item {
         sessionLockStabilizeTimer.stop()
         pendingSessionLockTimer.stop()
         root.startFingerprint()
+        root.faceAutoPendingDelay = root.faceAutoDelay
         root.faceAutoPending = true
         root.refreshFaceStatus()
       }
@@ -878,6 +880,23 @@ Item {
   }
 
   Timer {
+    id: faceSleepWatch
+    interval: 250
+    repeat: true
+    running: root.faceAutoPending || (faceDelayTimer.running && faceDelayTimer.interval > root.faceWakeDelay)
+    property double lastTickMs: 0
+    onRunningChanged: lastTickMs = Date.now()
+    onTriggered: {
+      var now = Date.now()
+      var slept = FingerprintModel.spannedSleep(now - lastTickMs, interval)
+      lastTickMs = now
+      if (!slept) return
+      if (root.faceAutoPending) root.faceAutoPendingDelay = root.faceWakeDelay
+      else root.queueFace(root.faceWakeDelay)
+    }
+  }
+
+  Timer {
     id: faceTimeoutTimer
     interval: 12000
     repeat: false
@@ -895,8 +914,8 @@ Item {
       root.faceReady = exitCode === 0
       if (!root.faceReady) root.stopFace()
       if (root.faceAutoPending) {
+        root.queueFace(root.faceAutoPendingDelay)
         root.faceAutoPending = false
-        root.queueFace(root.faceAutoDelay)
       }
     }
   }
