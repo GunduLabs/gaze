@@ -744,7 +744,7 @@ package-prebuilt format: _dist-packages prepare-ort build-locales
 
     configs=(packaging/nfpm/gaze.yaml packaging/nfpm/gui.yaml packaging/nfpm/gnome-extension.yaml packaging/nfpm/cinnamon-extension.yaml packaging/nfpm/hyprlock.yaml packaging/nfpm/kde.yaml packaging/nfpm/omarchy.yaml)
     if [ "{{ format }}" = rpm ] && scripts/is-suse.sh; then
-        configs=(packaging/nfpm/gaze-opensuse.yaml packaging/nfpm/gui.yaml packaging/nfpm/gnome-extension-opensuse.yaml packaging/nfpm/cinnamon-extension.yaml packaging/nfpm/hyprlock-opensuse.yaml packaging/nfpm/kde.yaml packaging/nfpm/omarchy.yaml)
+        configs=(packaging/nfpm/gaze-suse.yaml packaging/nfpm/gui.yaml packaging/nfpm/gnome-extension-suse.yaml packaging/nfpm/cinnamon-extension.yaml packaging/nfpm/hyprlock-suse.yaml packaging/nfpm/kde.yaml packaging/nfpm/omarchy.yaml)
     fi
 
     for config in "${configs[@]}"; do {{ quote(just_executable()) }} _nfpm "$config" "{{ format }}"; done
