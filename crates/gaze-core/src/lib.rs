@@ -6,6 +6,6 @@ pub mod config;
 pub mod cpu;
 pub mod dbus;
 pub mod desktop;
-pub mod init_system;
+pub mod init;
 pub mod ir;
 pub mod polkit;

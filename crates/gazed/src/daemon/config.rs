@@ -30,7 +30,7 @@ impl TrackedFile {
                 "{} changed on disk after gazed loaded it, and saving now would overwrite that \
                  change. Run `{}` to load it, then try again.",
                 self.path,
-                gaze_core::init_system::InitSystem::detect().restart()
+                gaze_core::init::InitSystem::detect().restart()
             )));
         }
         Ok(())

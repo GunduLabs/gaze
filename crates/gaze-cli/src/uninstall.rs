@@ -3,7 +3,7 @@
 
 use console::{Term, style};
 use dialoguer::{Select, theme::ColorfulTheme};
-use gaze_core::init_system::{DINIT_LOG_PATH, InitSystem};
+use gaze_core::init::{DINIT_LOG_PATH, InitSystem};
 
 pub fn which(bin: &str) -> bool {
     which::which(bin).is_ok()

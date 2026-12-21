@@ -104,7 +104,7 @@ When an administrative application (e.g. `gparted`, Software Sources, or Gaze co
 
 How Gaze behaves on the lock screen depends on your Cinnamon desktop version and session type:
 
-### Unified Native Screensaver (Wayland / Cinnamon 6.8+)
+### Unified native screensaver (Wayland / Cinnamon 6.8+)
 
 On Cinnamon sessions using the integrated native screen shield (introduced in Cinnamon 6.8+ and Wayland sessions), the lock screen runs natively within Cinnamon's window manager process (`imports.ui.screensaver.unlockDialog`). The Gaze Cinnamon Extension hooks directly into this dialog:
 
@@ -113,7 +113,7 @@ On Cinnamon sessions using the integrated native screen shield (introduced in Ci
 3. **Status Feedback**: Interactive camera prompts (`Please look at the camera...`, `Hold still...`, `Need more light...`) display directly on the lock screen label.
 4. **Configurable Retries**: Follows the configured `face-retry-mode` and `max-face-tries` settings.
 
-### Standalone Screensaver (`cinnamon-screensaver` / Linux Mint 22.x on X11)
+### Standalone screensaver (`cinnamon-screensaver` / Linux Mint 22.x on X11)
 
 In Linux Mint 22.x (and standard X11 sessions), screen locking is handled by the standalone `/usr/bin/cinnamon-screensaver` process (written in Python/GTK3), which runs outside Cinnamon's CJS environment.
 

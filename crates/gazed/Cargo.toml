@@ -29,7 +29,7 @@ nix = { workspace = true, features = ["user"] }
 opencv = { workspace = true, features = ["imgproc"] }
 ort.workspace = true
 tempfile.workspace = true
-tokio = { workspace = true, features = ["full", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["full"] }
 ureq.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 zbus.workspace = true

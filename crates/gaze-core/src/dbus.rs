@@ -6,8 +6,9 @@ use crate::config::{
     AuthConfig, CameraConfig, CameraSources, Config, EnrollmentConfig, InferenceConfig,
     LivenessConfig, SecurityLevel,
 };
-use crate::init_system::InitSystem;
+use crate::init::InitSystem;
 use serde::{Deserialize, Serialize};
+use tracing::warn;
 use zbus::proxy;
 use zbus::{OwnedVariant, Type, Variant};
 
@@ -541,7 +542,7 @@ pub async fn daemon_unavailable_hint(connection: &zbus::Connection) -> (String, 
 
 pub async fn gazed_unit_state_on(connection: &zbus::Connection) -> anyhow::Result<DaemonState> {
     if InitSystem::detect() == InitSystem::Dinit {
-        return Ok(crate::init_system::dinit_gazed_state());
+        return Ok(crate::init::dinit_gazed_state());
     }
     let manager = zbus::Proxy::new(
         connection,
@@ -624,7 +625,7 @@ pub fn benchmark_from_reply(
     let expected = <Vec<BenchmarkResult> as Type>::SIGNATURE;
     let actual = body.signature();
     if actual != expected {
-        tracing::warn!(
+        warn!(
             %actual,
             %expected,
             "daemon benchmark layout does not match this build; restart gazed"
@@ -664,7 +665,7 @@ pub fn config_from_property(raw: OwnedVariant) -> anyhow::Result<Option<Config>>
     let expected = <DbusConfig as Type>::SIGNATURE;
     let actual = raw.value_signature();
     if actual != expected {
-        tracing::warn!(
+        warn!(
             %actual,
             %expected,
             "daemon config layout does not match this build; restart gazed"
