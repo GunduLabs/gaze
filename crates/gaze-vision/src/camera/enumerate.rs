@@ -254,15 +254,12 @@ fn raw_format(structure: &gstreamer::StructureRef) -> Option<String> {
 }
 
 pub(super) fn has_color_caps(device: &gstreamer::Device) -> bool {
-    let Some(caps) = device.caps() else {
-        return true;
-    };
+    device.caps().is_none_or(|caps| caps_are_color(&caps))
+}
 
+fn caps_are_color(caps: &gstreamer::CapsRef) -> bool {
     let mut saw_raw_video = false;
     for structure in caps.iter() {
-        if structure.name() == "image/jpeg" {
-            return true;
-        }
         if structure.name() != "video/x-raw" {
             continue;
         }
@@ -371,6 +368,22 @@ mod tests {
 
         for format in ["RGB", "BGR", "RGBA", "YUY2", "NV12", "DMA_DRM", ""] {
             assert!(!is_mono_format(format), "{format} should be color/unknown");
+        }
+    }
+
+    #[test]
+    fn raw_formats_decide_color_even_when_mjpeg_is_offered() {
+        gstreamer::init().unwrap();
+        for (caps, expected) in [
+            ("video/x-raw,format=GRAY8;image/jpeg", false),
+            ("image/jpeg;video/x-raw,format=GRAY8", false),
+            ("video/x-raw,format=GRAY8", false),
+            ("image/jpeg;video/x-raw,format=YUY2", true),
+            ("video/x-raw,format=GRAY8;video/x-raw,format=YUY2", true),
+            ("image/jpeg", true),
+        ] {
+            let parsed: gstreamer::Caps = caps.parse().unwrap();
+            assert_eq!(caps_are_color(&parsed), expected, "{caps}");
         }
     }
 

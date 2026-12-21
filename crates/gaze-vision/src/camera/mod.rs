@@ -16,6 +16,7 @@ mod v4l2;
 
 pub use enumerate::*;
 pub use source::*;
+pub use v4l2::{MisroutedIrNode, misrouted_ir_node};
 
 const REALTEK_IR_YUY2_WIDTH: u32 = 640;
 const REALTEK_IR_YUY2_HEIGHT: u32 = 480;
@@ -489,6 +490,7 @@ impl Camera {
             width = cam.width(),
             height = cam.height(),
             fps = cam.fps(),
+            format = %cam.pixel_format(),
             "Pre-warmed direct V4L2 IR camera"
         );
         Ok(PrewarmedIrCamera {
@@ -608,6 +610,7 @@ impl Camera {
                         width = cam.width(),
                         height = cam.height(),
                         fps = cam.fps(),
+                        format = %cam.pixel_format(),
                         "Opened direct V4L2 IR camera"
                     );
                     return Ok(Self {

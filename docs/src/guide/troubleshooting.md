@@ -381,6 +381,11 @@ widescreen (16:9) camera, re-enroll your faces once: older releases stretched
 widescreen frames to 4:3, so templates enrolled before the fix will not match
 undistorted frames as well as freshly enrolled ones.
 
+If `gaze test --verbose` shows a high RGB score but a low IR score for a face
+enrolled with both cameras, re-enroll that face once. Gaze 0.6.2 and earlier could
+save IR captures taken while the IR camera's exposure was still settling, and those
+templates match properly exposed frames poorly.
+
 ### `gaze test` shows a passing score but still fails
 
 A face that clears the similarity threshold is only half the decision: the
@@ -431,6 +436,23 @@ rgb = ""
 ir = "/dev/video2"
 emitter_enabled = true
 ```
+
+### IR emitter never lights and auth gives up on dark frames
+
+If the emitter never flashes and `journalctl -u gazed -b` logs
+`uses pixel format MJPG, not GREY` followed by `giving up after 1000ms of dark
+frames`, `ir` points at the color camera instead of the IR camera. Webcams with
+both sensors usually expose them as separate nodes, and only the IR node offers
+the greyscale `GREY` format:
+
+```bash
+for node in /dev/video*; do echo "$node"; v4l2-ctl -d "$node" --list-formats; done
+```
+
+`gaze doctor` warns about this as `delivers MJPG, YUYV but no greyscale format`.
+Point `ir` at the node that lists `GREY` (or its PipeWire source, which
+`gaze config` offers), restart `gazed`, and re-enroll your faces, since IR
+templates captured through the wrong node came from the color camera.
 
 ### Auth fails on a 2-in-1 in tablet mode
 

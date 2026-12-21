@@ -18,6 +18,10 @@ const V4L2_MEMORY_MMAP: u32 = 1;
 const V4L2_BUF_FLAG_ERROR: u32 = 0x0040;
 const V4L2_CAP_STREAMING: u32 = 0x0400_0000;
 const V4L2_PIX_FMT_GREY: u32 = u32::from_le_bytes(*b"GREY");
+const V4L2_PIX_FMT_NV12: u32 = u32::from_le_bytes(*b"NV12");
+const IR_PIXEL_FORMATS: [u32; 2] = [V4L2_PIX_FMT_GREY, V4L2_PIX_FMT_NV12];
+const GREYSCALE_FOURCC_PREFIXES: [&str; 8] =
+    ["GREY", "Y04", "Y06", "Y8I", "Y10", "Y12", "Y14", "Y16"];
 const V4L2_MMAP_BUFFER_COUNT: u32 = 4;
 const V4L2_FRMSIZE_TYPE_DISCRETE: u32 = 1;
 const V4L2_FRMIVAL_TYPE_DISCRETE: u32 = 1;
@@ -37,6 +41,7 @@ const DIRECT_CAPTURE_SUPPORTED: bool = cfg!(all(
 mod ioctl {
     use super::*;
 
+    nix::ioctl_readwrite!(enum_fmt, b'V', 2, V4l2FmtDesc);
     nix::ioctl_readwrite!(g_fmt, b'V', 4, V4l2Format);
     nix::ioctl_readwrite!(s_fmt, b'V', 5, V4l2Format);
     nix::ioctl_readwrite!(reqbufs, b'V', 8, V4l2RequestBuffers);
@@ -50,6 +55,18 @@ mod ioctl {
     nix::ioctl_readwrite!(cropcap, b'V', 58, V4l2CropCap);
     nix::ioctl_readwrite!(enum_framesizes, b'V', 74, V4l2FrmSizeEnum);
     nix::ioctl_readwrite!(enum_frameintervals, b'V', 75, V4l2FrmIvalEnum);
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct V4l2FmtDesc {
+    index: u32,
+    type_: u32,
+    flags: u32,
+    description: [u8; 32],
+    pixelformat: u32,
+    mbus_code: u32,
+    reserved: [u32; 3],
 }
 
 #[repr(C)]
@@ -268,6 +285,89 @@ fn format_fourcc(fourcc: u32) -> String {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub struct MisroutedIrNode {
+    pub formats: Vec<String>,
+    pub greyscale_node: String,
+}
+
+pub fn misrouted_ir_node(node: &str) -> Option<MisroutedIrNode> {
+    if gaze_core::ir::devices::usb_ids_of(node).is_none()
+        || super::node_requires_forced_ir_yuy2(node, false)
+    {
+        return None;
+    }
+    let formats = node_pixel_formats(node)?;
+    if formats.is_empty() || offers_greyscale(&formats) {
+        return None;
+    }
+    let device = usb_device_of(node)?;
+    let mut nodes: Vec<String> = std::fs::read_dir("/sys/class/video4linux")
+        .ok()?
+        .flatten()
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| name.starts_with("video"))
+        .map(|name| format!("/dev/{name}"))
+        .collect();
+    nodes.sort_by_key(|node| super::video_node_index(node).unwrap_or(u32::MAX));
+    let greyscale_node =
+        greyscale_sibling(node, &device, &nodes, usb_device_of, node_pixel_formats)?;
+    Some(MisroutedIrNode {
+        formats,
+        greyscale_node,
+    })
+}
+
+fn usb_device_of(node: &str) -> Option<String> {
+    let function = gaze_core::ir::devices::camera_function_of(node)?;
+    Some(function.rsplit_once('/')?.0.to_string())
+}
+
+fn greyscale_sibling(
+    node: &str,
+    device: &str,
+    nodes: &[String],
+    device_of: impl Fn(&str) -> Option<String>,
+    formats_of: impl Fn(&str) -> Option<Vec<String>>,
+) -> Option<String> {
+    nodes
+        .iter()
+        .filter(|candidate| candidate.as_str() != node)
+        .filter(|candidate| device_of(candidate).is_some_and(|other| other == device))
+        .find(|candidate| formats_of(candidate).is_some_and(|formats| offers_greyscale(&formats)))
+        .cloned()
+}
+
+fn node_pixel_formats(node: &str) -> Option<Vec<String>> {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(node)
+        .ok()?;
+    let fd = file.as_raw_fd();
+    let mut formats = Vec::new();
+    for index in 0u32.. {
+        let mut desc = V4l2FmtDesc {
+            index,
+            type_: V4L2_BUF_TYPE_VIDEO_CAPTURE,
+            ..Default::default()
+        };
+        if xioctl(|| unsafe { ioctl::enum_fmt(fd, &mut desc) }).is_err() {
+            break;
+        }
+        formats.push(format_fourcc(desc.pixelformat).trim_end().to_string());
+    }
+    Some(formats)
+}
+
+fn offers_greyscale(formats: &[impl AsRef<str>]) -> bool {
+    formats.iter().any(|format| {
+        GREYSCALE_FOURCC_PREFIXES
+            .iter()
+            .any(|prefix| format.as_ref().starts_with(prefix))
+    })
+}
+
 fn frame_size_of(entry: &V4l2FrmSizeEnum) -> (u32, u32) {
     if entry.type_ == V4L2_FRMSIZE_TYPE_DISCRETE {
         (entry.size[0], entry.size[1])
@@ -281,12 +381,35 @@ fn is_shorter_interval(a: V4l2Fract, b: V4l2Fract) -> bool {
         < u64::from(b.numerator) * u64::from(a.denominator)
 }
 
-fn largest_grey_frame_size(fd: i32) -> Option<(u32, u32)> {
+fn offered_pixel_formats(fd: i32) -> Vec<u32> {
+    let mut formats = Vec::new();
+    for index in 0u32.. {
+        let mut desc = V4l2FmtDesc {
+            index,
+            type_: V4L2_BUF_TYPE_VIDEO_CAPTURE,
+            ..Default::default()
+        };
+        if xioctl(|| unsafe { ioctl::enum_fmt(fd, &mut desc) }).is_err() {
+            break;
+        }
+        formats.push(desc.pixelformat);
+    }
+    formats
+}
+
+fn preferred_ir_pixel_format(offered: &[u32]) -> u32 {
+    IR_PIXEL_FORMATS
+        .into_iter()
+        .find(|format| offered.contains(format))
+        .unwrap_or(V4L2_PIX_FMT_GREY)
+}
+
+fn largest_frame_size(fd: i32, pixel_format: u32) -> Option<(u32, u32)> {
     let mut largest = None;
     for index in 0u32.. {
         let mut entry = V4l2FrmSizeEnum {
             index,
-            pixel_format: V4L2_PIX_FMT_GREY,
+            pixel_format,
             ..Default::default()
         };
         if xioctl(|| unsafe { ioctl::enum_framesizes(fd, &mut entry) }).is_err() {
@@ -300,12 +423,17 @@ fn largest_grey_frame_size(fd: i32) -> Option<(u32, u32)> {
     largest
 }
 
-fn shortest_grey_frame_interval(fd: i32, width: u32, height: u32) -> Option<V4l2Fract> {
+fn shortest_frame_interval(
+    fd: i32,
+    pixel_format: u32,
+    width: u32,
+    height: u32,
+) -> Option<V4l2Fract> {
     let mut shortest: Option<V4l2Fract> = None;
     for index in 0u32.. {
         let mut entry = V4l2FrmIvalEnum {
             index,
-            pixel_format: V4L2_PIX_FMT_GREY,
+            pixel_format,
             width,
             height,
             ..Default::default()
@@ -494,6 +622,7 @@ pub(super) struct V4l2IrCamera {
     node: String,
     width: u32,
     height: u32,
+    pixel_format: u32,
     bytesperline: usize,
     levels: Box<[u8; 256]>,
     fps: f64,
@@ -549,9 +678,10 @@ impl V4l2IrCamera {
 
         let mut fmt = V4l2Format::default();
         xioctl(|| unsafe { ioctl::g_fmt(fd, &mut fmt) })?;
+        let pixel_format = preferred_ir_pixel_format(&offered_pixel_formats(fd));
         let mut desired = unsafe { *fmt.fmt.pix };
-        desired.pixelformat = V4L2_PIX_FMT_GREY;
-        if let Some((w, h)) = requested_size.or_else(|| largest_grey_frame_size(fd)) {
+        desired.pixelformat = pixel_format;
+        if let Some((w, h)) = requested_size.or_else(|| largest_frame_size(fd, pixel_format)) {
             desired.width = w;
             desired.height = h;
         }
@@ -567,9 +697,10 @@ impl V4l2IrCamera {
 
         let pix = unsafe { *fmt.fmt.pix };
         anyhow::ensure!(
-            pix.pixelformat == V4L2_PIX_FMT_GREY,
-            "{node} uses pixel format {}, not GREY",
-            format_fourcc(pix.pixelformat)
+            pix.pixelformat == pixel_format,
+            "{node} uses pixel format {}, not {}",
+            format_fourcc(pix.pixelformat),
+            format_fourcc(pixel_format)
         );
         anyhow::ensure!(
             pix.width > 0 && pix.height > 0,
@@ -603,7 +734,7 @@ impl V4l2IrCamera {
         }
 
         let bytesperline = usize::try_from(pix.bytesperline.max(pix.width))?;
-        let fps = Self::configure_frame_interval(fd, pix.width, pix.height);
+        let fps = Self::configure_frame_interval(fd, pixel_format, pix.width, pix.height);
 
         let mut req = V4l2RequestBuffers {
             count: V4L2_MMAP_BUFFER_COUNT,
@@ -661,6 +792,7 @@ impl V4l2IrCamera {
             node: node.to_string(),
             width: pix.width,
             height: pix.height,
+            pixel_format,
             bytesperline,
             levels: Box::new(grey_levels(&pix)),
             fps,
@@ -681,13 +813,13 @@ impl V4l2IrCamera {
         Ok(camera)
     }
 
-    fn configure_frame_interval(fd: i32, width: u32, height: u32) -> f64 {
+    fn configure_frame_interval(fd: i32, pixel_format: u32, width: u32, height: u32) -> f64 {
         let mut parm = V4l2StreamParm::default();
         if xioctl(|| unsafe { ioctl::g_parm(fd, &mut parm) }).is_err() {
             return gaze_core::config::DEFAULT_CAMERA_FPS;
         }
         let mut interval = unsafe { (*parm.parm.capture).timeperframe };
-        if let Some(shortest) = shortest_grey_frame_interval(fd, width, height)
+        if let Some(shortest) = shortest_frame_interval(fd, pixel_format, width, height)
             && (interval.numerator == 0
                 || interval.denominator == 0
                 || is_shorter_interval(shortest, interval))
@@ -718,6 +850,10 @@ impl V4l2IrCamera {
 
     pub(super) fn fps(&self) -> f64 {
         self.fps
+    }
+
+    pub(super) fn pixel_format(&self) -> String {
+        format_fourcc(self.pixel_format)
     }
 
     /// Drains any frames queued before verification starts so pre-warmed streams cannot
@@ -896,6 +1032,39 @@ mod tests {
     use super::*;
     use crate::camera::{frame_mean_luma, frame_to_bytes};
 
+    #[test]
+    fn greyscale_detection_ignores_color_and_packed_yuv_formats() {
+        assert!(offers_greyscale(&["GREY", "MJPG"]));
+        assert!(offers_greyscale(&["Y10", "Y8I"]));
+        assert!(!offers_greyscale(&["MJPG", "YUYV"]));
+        assert!(!offers_greyscale(&["Y41P", "Y444", "YU12", "NV12"]));
+        assert!(!offers_greyscale(&[] as &[&str]));
+    }
+
+    #[test]
+    fn greyscale_sibling_must_share_the_usb_device() {
+        fn sibling(node: &str, device: &str, grey: bool) -> Option<String> {
+            let nodes = ["/dev/video0", "/dev/video2", "/dev/video4"].map(String::from);
+            let device_of = |node: &str| match node {
+                "/dev/video4" => Some("dock".to_string()),
+                _ => Some("laptop".to_string()),
+            };
+            let formats_of = |node: &str| match node {
+                "/dev/video0" => Some(vec!["MJPG".to_string(), "YUYV".to_string()]),
+                _ if grey => Some(vec!["GREY".to_string()]),
+                _ => Some(vec!["NV12".to_string()]),
+            };
+            greyscale_sibling(node, device, &nodes, device_of, formats_of)
+        }
+
+        assert_eq!(
+            sibling("/dev/video0", "laptop", true).as_deref(),
+            Some("/dev/video2")
+        );
+        assert_eq!(sibling("/dev/video0", "laptop", false), None);
+        assert_eq!(sibling("/dev/video9", "elsewhere", true), None);
+    }
+
     fn full_range() -> [u8; 256] {
         std::array::from_fn(|v| v as u8)
     }
@@ -905,6 +1074,8 @@ mod tests {
         if !DIRECT_CAPTURE_SUPPORTED {
             return;
         }
+        assert_eq!(size_of::<V4l2FmtDesc>(), 64);
+        assert_eq!(std::mem::offset_of!(V4l2FmtDesc, pixelformat), 44);
         assert_eq!(size_of::<V4l2Format>(), 208);
         assert_eq!(std::mem::offset_of!(V4l2Format, fmt), 8);
         assert_eq!(size_of::<V4l2PixFormat>(), 48);
@@ -1041,6 +1212,39 @@ mod tests {
         ] {
             assert_eq!(grey_levels(&pix), full_range());
         }
+    }
+
+    #[test]
+    fn ir_capture_prefers_grey_and_falls_back_to_nv12() {
+        let yuyv = u32::from_le_bytes(*b"YUYV");
+        let mjpg = u32::from_le_bytes(*b"MJPG");
+        assert_eq!(
+            preferred_ir_pixel_format(&[V4L2_PIX_FMT_NV12, V4L2_PIX_FMT_GREY]),
+            V4L2_PIX_FMT_GREY
+        );
+        assert_eq!(
+            preferred_ir_pixel_format(&[yuyv, V4L2_PIX_FMT_NV12]),
+            V4L2_PIX_FMT_NV12
+        );
+        assert_eq!(preferred_ir_pixel_format(&[yuyv, mjpg]), V4L2_PIX_FMT_GREY);
+        assert_eq!(preferred_ir_pixel_format(&[]), V4L2_PIX_FMT_GREY);
+    }
+
+    #[test]
+    fn nv12_frames_read_only_the_luma_plane() {
+        let luma = [10u8, 20, 30, 99, 40, 50, 60, 88];
+        let mut nv12 = luma.to_vec();
+        nv12.extend_from_slice(&[200, 7, 200, 7]);
+        assert_eq!(
+            frame_to_bytes(&grey_to_mirrored_bgr_mat(&nv12, 3, 2, 4, &full_range()).unwrap())
+                .unwrap(),
+            frame_to_bytes(&grey_to_mirrored_bgr_mat(&luma, 3, 2, 4, &full_range()).unwrap())
+                .unwrap()
+        );
+        assert_eq!(
+            grey_mean_luma(&nv12, 3, 2, 4, &full_range()).unwrap(),
+            grey_mean_luma(&luma, 3, 2, 4, &full_range()).unwrap()
+        );
     }
 
     #[test]
