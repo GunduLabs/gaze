@@ -50,7 +50,7 @@ contents:
     dst: "/usr/share/polkit-1/actions/com.gundulabs.gaze.policy"
     file_info:
       mode: 0644
-  - src: "packaging/config/gazed.service"
+  - src: "packaging/systemd/gazed.service"
     dst: "/usr/lib/systemd/system/gazed.service"
     file_info:
       mode: 0644

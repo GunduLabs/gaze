@@ -436,7 +436,7 @@ mod tests {
 
     #[test]
     fn resume_markers_survive_stop_start_until_reboot_in_both_units() {
-        let unit = include_str!("../../../../packaging/config/gazed.service");
+        let unit = include_str!("../../../../packaging/systemd/gazed.service");
         let nix = include_str!("../../../../packaging/nix/nixos-module.nix");
         assert!(
             unit.lines()

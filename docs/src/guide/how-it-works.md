@@ -5,7 +5,7 @@
 
 This page explains how Gaze's facial authentication pipeline works. You do not need it to use Gaze, but it can help make sense of its behavior.
 
-## Security & Liveness
+## Security & liveness
 
 Gaze provides facial authentication with local liveness anti-spoofing and support for infrared (IR) cameras.
 
