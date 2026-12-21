@@ -25,7 +25,7 @@ use crate::users::{UserDatabase, UserDbError};
 use gaze_core::config::{CONFIG_PATH, Config};
 use gaze_core::dbus::{CaptureStatus, DbusConfig, EnrollPrompt, VerifyResult};
 use gaze_core::desktop::{
-    GDM_DCONF_FACE_AUTH_KEY, GDM_FACE_OVERRIDE_PATH, gdm_face_auth_from_dconf,
+    GDM_DCONF_FACE_AUTH_KEY, GDM_DCONF_PROFILE, GDM_FACE_OVERRIDE_PATH, gdm_face_auth_from_dconf,
     gdm_greeter_dconf_source,
 };
 use gaze_core::ir::led::IrLed;
