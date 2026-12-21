@@ -19,19 +19,19 @@ default = ["detection"]
 detection = ["dep:ort"]
 
 [dependencies]
-gaze-core.workspace = true
 anyhow.workspace = true
-hex.workspace = true
-ndarray.workspace = true
-opencv = { workspace = true, features = ["imgproc"] }
-ort = { workspace = true, optional = true }
-tracing.workspace = true
-libc.workspace = true
-nix = { workspace = true, features = ["ioctl"] }
-sha2.workspace = true
+gaze-core.workspace = true
 gstreamer.workspace = true
 gstreamer-app.workspace = true
 gstreamer-video.workspace = true
+hex.workspace = true
+libc.workspace = true
+ndarray.workspace = true
+nix = { workspace = true, features = ["ioctl"] }
+opencv = { workspace = true, features = ["imgproc"] }
+ort = { workspace = true, optional = true }
+sha2.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

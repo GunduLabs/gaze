@@ -2,7 +2,6 @@
 # SPDX-FileCopyrightText: 2026 Gundu Labs
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-# Setup git hooks for Gaze
 set -eu
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"

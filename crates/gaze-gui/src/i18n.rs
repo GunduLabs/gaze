@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Gundu Labs
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Interface translations for `gaze-gui`.
-//!
 //! Catalogs are standard gettext `.po` files under `crates/gaze-gui/po/`, embedded into the binary
 //! at build time, so packages need no locale files and every packaging format ships the same
 //! translations. The language follows the usual gettext variables (`LANGUAGE`, `LC_ALL`,
