@@ -948,6 +948,11 @@ impl AuthConfig {
         Ok(())
     }
 
+    pub fn clamp_delays(&mut self) {
+        self.start_delay_ms = self.start_delay_ms.min(MAX_AUTH_DELAY_MS);
+        self.resume_grace_ms = self.resume_grace_ms.min(MAX_AUTH_DELAY_MS);
+    }
+
     pub fn effective_start_delay_ms(&self, resumed: bool, surface: AuthSurface) -> u64 {
         self.start_delay_after_lock_ms(resumed, surface, None)
     }
@@ -1415,7 +1420,7 @@ impl Config {
         if Path::new(path).exists() {
             let contents = std::fs::read_to_string(path)?;
             let contents = migrate_legacy_config_contents(&contents).unwrap_or(contents);
-            let config: Config = toml_edit::de::from_str(&contents)?;
+            let mut config: Config = toml_edit::de::from_str(&contents)?;
             for key in unknown_config_keys(&contents) {
                 warn!(
                     "{path} sets {key}, which Gaze does not read; it has no effect and is probably a typo"
@@ -1440,6 +1445,7 @@ impl Config {
             }
             if let Err(e) = config.auth.validate() {
                 warn!("{e}; using {MAX_AUTH_DELAY_MS} ms instead");
+                config.auth.clamp_delays();
             }
             if let Err(e) = config.duress.validate() {
                 warn!(
@@ -1895,6 +1901,21 @@ mod tests {
             auth.effective_start_delay_ms(true, AuthSurface::ScreenLock),
             MAX_AUTH_DELAY_MS
         );
+    }
+
+    #[test]
+    fn a_file_over_the_delay_cap_loads_capped_and_still_takes_other_changes() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("config.toml");
+        std::fs::write(
+            &path,
+            "[auth]\nstart_delay_ms = 20000\nresume_grace_ms = 99999\n",
+        )
+        .unwrap();
+        let config = Config::load_from(path.to_str().unwrap()).unwrap();
+        assert_eq!(config.auth.start_delay_ms, MAX_AUTH_DELAY_MS);
+        assert_eq!(config.auth.resume_grace_ms, MAX_AUTH_DELAY_MS);
+        assert!(config.with_key("liveness.enabled", "false").is_ok());
     }
 
     #[test]
