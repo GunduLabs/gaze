@@ -2,8 +2,10 @@
   "devDependencies": {
     "@viteplus/versions": "3.2.0",
     "esbuild": "0.28.2",
+    "mermaid": "11.17.2",
     "typescript": "7.0.2",
-    "vitepress": "2.0.0-alpha.21"
+    "vitepress": "2.0.0-alpha.21",
+    "vitepress-plugin-mermaid": "2.0.17"
   },
   "scripts": {
     "docs:prepare": "./scripts/prepare-docs.sh",
