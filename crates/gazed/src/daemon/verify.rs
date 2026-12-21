@@ -1133,6 +1133,10 @@ impl AuthDaemon {
                                         }
                                     }
 
+                                    if duress_enabled && !duress.open_confirmed() {
+                                        continue;
+                                    }
+
                                     let mut liveness_passed = true;
                                     if liveness_enabled {
                                         if let Some(eyes) = eyes_from_kpss(&data.kpss) {
@@ -1406,6 +1410,10 @@ impl AuthDaemon {
                                         if !passed {
                                             continue;
                                         }
+                                    }
+
+                                    if duress_enabled && !duress.open_confirmed() {
+                                        continue;
                                     }
 
                                     let mut liveness_passed = true;

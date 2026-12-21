@@ -911,7 +911,7 @@ Someone can hold your laptop up to your face, but they cannot make you type a pa
 How it works:
 
 - After your face matches, Gaze runs a small local open/closed eye classifier ([Intel Open Model Zoo `open-closed-eye-0001`](https://github.com/openvinotoolkit/open_model_zoo/tree/master/models/public/open-closed-eye-0001), about 46 KB, Apache-2.0) on each eye. It downloads into `/var/cache/gaze` the first time duress is enabled. If it cannot load, face authentication fails closed and falls through to the password.
-- A matched frame where either eye is closed never unlocks. That alone means a blink cannot let a coerced unlock through.
+- A matched frame where either eye is closed never unlocks, and Gaze only unlocks after three matched frames in a row read both eyes open. A blink cannot let a coerced unlock through, and neither can a single frame where the classifier misreads a closed eye as open.
 - If an eye stays closed for `hold_ms`, Gaze rejects the attempt and locks face authentication for that user. While locked, face unlock reports itself as unavailable and falls straight through to the password prompt without touching the camera.
 - The lock is stored in `/var/lib/gaze/duress`, so a reboot or daemon restart does not clear it.
 - It clears after a successful login with your password on a service that runs as root, has `pam_gaze.so` in its auth stack, and establishes credentials afterwards: the login greeters (`gdm-password`, SDDM, LightDM, greetd), `login`, `sudo` and `su`. A fingerprint or other password-free login does not clear it, and neither do polkit prompts, which never establish credentials. Lock screens that run as you (hyprlock, swaylock, the KDE lock screen) cannot clear it, because the daemon cannot tell that a password was used there; unlock with your password and then run `sudo -v`, or log in again. Network logins such as SSH or IMAP do not clear it. You can also clear it with `gaze duress --clear`, which requires fresh administrator authentication.
@@ -925,7 +925,7 @@ The duress table lives only in `/etc/gaze/config.toml`. The GUI and `gaze config
 
 Limits to be aware of:
 
-- Close your eye before the camera sees you. Any matched frame with both eyes open unlocks as usual.
+- Close your eye before the camera sees you. Three matched frames in a row with both eyes open unlock as usual.
 - Fingerprint and other password-free logins do not clear the lock; use the password or `gaze duress --clear` as described above.
 - The classifier works on RGB and IR frames, but it is not perfect. Test it with `gaze test` before relying on it: a held wink should end in a lockout, and `gaze duress --clear` resets it. Running `gazed` with `RUST_LOG=debug` logs the per-eye scores.
 
