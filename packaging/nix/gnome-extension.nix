@@ -55,7 +55,7 @@ stdenvNoCC.mkDerivation {
   passthru.extensionUuid = uuid;
 
   meta = {
-    description = "GNOME Shell extension for Gaze facial authentication";
+    description = "GNOME Shell lock screen and GDM integration for Gaze";
     homepage = "https://gaze.gundulabs.com";
     license = lib.licenses.gpl3Plus;
     platforms = lib.platforms.linux;

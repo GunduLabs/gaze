@@ -5,7 +5,7 @@
 name = "gazed"
 version.workspace = true
 edition.workspace = true
-description = "Linux facial authentication daemon and machine-learning pipeline for Gaze"
+description = "Daemon for Gaze"
 categories.workspace = true
 homepage.workspace = true
 keywords.workspace = true

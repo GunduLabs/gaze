@@ -4,7 +4,7 @@
   "name": "Gaze",
   "version": "0.6.2",
   "author": "Gundu Labs",
-  "description": "Face authentication alongside Omarchy password and fingerprint unlock.",
+  "description": "Omarchy Quickshell lock screen integration for Gaze",
   "kinds": [
     "service"
   ],

@@ -5,7 +5,7 @@
 name = "gaze-gui"
 version.workspace = true
 edition.workspace = true
-description = "GTK application for configuring and enrolling users with Gaze"
+description = "GTK4/Adwaita GUI for Gaze"
 categories.workspace = true
 homepage.workspace = true
 keywords.workspace = true

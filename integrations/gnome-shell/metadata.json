@@ -1,6 +1,6 @@
 {
     "name": "Gaze",
-    "description": "GNOME Shell extension for Gaze",
+    "description": "GNOME Shell lock screen and GDM integration for Gaze",
     "uuid": "gaze@gundulabs.com",
     "shell-version": [
         "51",

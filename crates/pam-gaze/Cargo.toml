@@ -5,7 +5,7 @@
 name = "pam-gaze"
 version.workspace = true
 edition.workspace = true
-description = "Facial authentication PAM module for Gaze"
+description = "PAM module for Gaze"
 categories.workspace = true
 homepage.workspace = true
 keywords.workspace = true

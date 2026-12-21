@@ -40,7 +40,7 @@ stdenvNoCC.mkDerivation {
   passthru.extensionUuid = uuid;
 
   meta = {
-    description = "Cinnamon Spices extension for Gaze facial authentication";
+    description = "Cinnamon lock screen and polkit integration for Gaze";
     homepage = "https://gaze.gundulabs.com";
     license = lib.licenses.gpl3Plus;
     platforms = lib.platforms.linux;
