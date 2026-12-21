@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 Gundu Labs -->
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 
-# Console login (TTY)
+# Console Login (TTY)
 
 Gaze can authenticate the `login` prompt on a virtual terminal, the one you get
 on a server with no desktop or by switching to a free VT with Ctrl+Alt+F3.
