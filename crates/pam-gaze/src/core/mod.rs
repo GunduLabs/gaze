@@ -969,6 +969,12 @@ pub fn enrollment_disposition<E>(result: Result<bool, E>) -> EnrollmentDispositi
     }
 }
 
+const RELEASE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+
+pub async fn release_claim(proxy: &GazeProxy<'_>) {
+    let _ = tokio::time::timeout(RELEASE_TIMEOUT, proxy.release()).await;
+}
+
 struct ReleaseGuard {
     proxy: GazeProxy<'static>,
     active: bool,
@@ -980,7 +986,7 @@ impl Drop for ReleaseGuard {
             let proxy = self.proxy.clone();
             if let Ok(handle) = tokio::runtime::Handle::try_current() {
                 handle.spawn(async move {
-                    let _ = proxy.release().await;
+                    release_claim(&proxy).await;
                 });
             }
         }
@@ -1115,7 +1121,7 @@ where
             return Err(error);
         }
         guard.active = false;
-        let _ = proxy.release().await;
+        release_claim(proxy).await;
         return Ok((AuthOutcome::PasswordRequired, None));
     }
 
@@ -1143,7 +1149,7 @@ where
     };
 
     guard.active = false;
-    let _ = proxy.release().await;
+    release_claim(proxy).await;
     Ok((outcome, last_status))
 }
 
