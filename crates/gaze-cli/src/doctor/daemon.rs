@@ -178,7 +178,10 @@ pub(super) async fn connect_daemon(report: &mut Report) -> Option<Daemon> {
                 report.error(
                     "DBus",
                     format!("could not reach the system bus: {err}"),
-                    "Run `systemctl status dbus` and confirm the system bus socket exists.",
+                    format!(
+                        "Run `{}` and confirm the system bus socket exists.",
+                        InitSystem::detect().status("dbus")
+                    ),
                 );
                 return None;
             }
@@ -186,7 +189,10 @@ pub(super) async fn connect_daemon(report: &mut Report) -> Option<Daemon> {
                 report.error(
                     "DBus",
                     "timed out connecting to the system bus",
-                    "Run `systemctl status dbus` and confirm the system bus socket exists.",
+                    format!(
+                        "Run `{}` and confirm the system bus socket exists.",
+                        InitSystem::detect().status("dbus")
+                    ),
                 );
                 return None;
             }
@@ -237,7 +243,10 @@ pub(super) async fn connect_daemon(report: &mut Report) -> Option<Daemon> {
                     "com.gundulabs.Gaze is not owned by root: {}",
                     dbus_error_message(&err)
                 ),
-                "Stop the process holding com.gundulabs.Gaze, then run `sudo systemctl restart gazed`.",
+                format!(
+                    "Stop the process holding com.gundulabs.Gaze, then run `{}`.",
+                    InitSystem::detect().restart()
+                ),
             );
             return None;
         }
@@ -245,7 +254,10 @@ pub(super) async fn connect_daemon(report: &mut Report) -> Option<Daemon> {
             report.error(
                 "DBus",
                 "gazed left the system bus while doctor was connecting to it",
-                "Run `journalctl -u gazed -n 100 --no-pager` to see why it exited.",
+                format!(
+                    "Run `{}` to see why it exited.",
+                    InitSystem::detect().logs(100)
+                ),
             );
             return None;
         }
@@ -283,7 +295,10 @@ pub(super) async fn connect_daemon(report: &mut Report) -> Option<Daemon> {
             report.error(
                 "Daemon",
                 "gazed left the system bus while doctor was querying it",
-                "Run `journalctl -u gazed -n 100 --no-pager` to see why it exited.",
+                format!(
+                    "Run `{}` to see why it exited.",
+                    InitSystem::detect().logs(100)
+                ),
             );
             None
         }
@@ -470,7 +485,7 @@ pub(super) async fn check_benchmark(report: &mut Report, proxy: &GazeProxy<'_>) 
         Ok(Ok(None)) => report.warning(
             "Benchmark",
             "the running daemon reports a benchmark layout this build cannot read",
-            "Restart it with `sudo systemctl restart gazed`.",
+            format!("Restart it with `{}`.", InitSystem::detect().restart()),
         ),
         Ok(Err(err)) => report.warning(
             "Benchmark",

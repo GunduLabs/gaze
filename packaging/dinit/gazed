@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: 2026 Gundu Labs
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Needs dinit 0.19 or newer for restart = on-failure. dinit has no equivalent of the
+# systemd unit's sandboxing, so gazed runs here as plain root.
+type = process
+command = /usr/lib/gaze/gazed-dinit
+depends-on: dbus
+after: elogind
+working-dir = /
+restart = on-failure
+restart-delay = 5
+# Offline first starts retry model downloads indefinitely.
+restart-limit-count = 0
+rlimit-core = 0
+logfile = /var/log/gazed.log

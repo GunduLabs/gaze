@@ -54,6 +54,14 @@ contents:
     dst: "/usr/lib/systemd/system/gazed.service"
     file_info:
       mode: 0644
+  - src: "packaging/dinit/gazed"
+    dst: "/usr/lib/dinit.d/gazed"
+    file_info:
+      mode: 0644
+  - src: "packaging/dinit/gazed-dinit.sh"
+    dst: "/usr/lib/gaze/gazed-dinit"
+    file_info:
+      mode: 0755
   - src: "dist/selinux/gaze-gdm-camera.pp"
     dst: "/usr/share/gaze/gaze-gdm-camera.pp"
     packager: rpm

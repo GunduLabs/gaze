@@ -19,6 +19,7 @@ use gaze_core::desktop::{
     gdm_face_auth_from_dconf, gdm_greeter_config_dirs, gdm_user_db_read,
     kscreenlocker_starts_smartcard_slot,
 };
+use gaze_core::init_system::InitSystem;
 use gaze_security::tpm::TPM_DEVICES;
 use serde::Serialize;
 use std::collections::BTreeSet;
@@ -109,9 +110,13 @@ const GDM_FACE_PAM_SERVICE: &str = "gdm-face";
 const GREETD_PAM_FILE: &str = "/etc/pam.d/greetd";
 /// Files that decide what runs as root or who may talk to the daemon. A writable entry here
 /// is a path to root, so they are held to the same ownership rule as the PAM stack.
-const PRIVILEGED_FILES: [&str; 5] = [
+const PRIVILEGED_FILES: [&str; 9] = [
     "/usr/lib/systemd/system/gazed.service",
     "/lib/systemd/system/gazed.service",
+    "/usr/lib/dinit.d/gazed",
+    "/lib/dinit.d/gazed",
+    "/etc/dinit.d/gazed",
+    "/usr/lib/gaze/gazed-dinit",
     "/etc/dbus-1/system.d/com.gundulabs.Gaze.conf",
     "/usr/share/dbus-1/system.d/com.gundulabs.Gaze.conf",
     "/usr/share/polkit-1/actions/com.gundulabs.gaze.policy",
@@ -287,7 +292,7 @@ pub async fn run(username: &str, benchmark: bool, output: Output) -> anyhow::Res
     }
 
     check_platform(&mut report);
-    check_systemd(&mut report);
+    check_service(&mut report);
     let file_config = check_config(&mut report);
     let daemon = connect_daemon(&mut report).await;
     let daemon_config = daemon.as_ref().and_then(|daemon| daemon.config.as_ref());
@@ -447,6 +452,8 @@ mod tests {
     fn the_privileged_file_list_covers_every_route_to_root() {
         for needle in [
             "systemd/system/gazed.service",
+            "dinit.d/gazed",
+            "gaze/gazed-dinit",
             "dbus-1/system.d/com.gundulabs.Gaze.conf",
             "polkit-1/actions/com.gundulabs.gaze.policy",
         ] {

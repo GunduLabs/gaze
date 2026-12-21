@@ -6,6 +6,7 @@ use crate::config::{
     AuthConfig, CameraConfig, CameraSources, Config, EnrollmentConfig, InferenceConfig,
     LivenessConfig, SecurityLevel,
 };
+use crate::init_system::InitSystem;
 use serde::{Deserialize, Serialize};
 use zbus::proxy;
 use zbus::{OwnedVariant, Type, Variant};
@@ -491,24 +492,28 @@ impl DaemonState {
 }
 
 impl DaemonState {
-    pub fn problem_and_fix(self) -> (&'static str, &'static str) {
+    pub fn problem_and_fix(self, init: InitSystem) -> (&'static str, String) {
         match self {
             Self::Starting => (
                 "gazed is starting but is not on the bus yet (its first start downloads face models)",
-                "Wait a minute and try again; `journalctl -u gazed -f` shows its progress.",
+                format!(
+                    "Wait a minute and try again; `{}` shows its progress.",
+                    init.follow_logs()
+                ),
             ),
             Self::Failed => (
                 "gazed stopped with an error",
-                "Run `journalctl -u gazed -n 50` to see why, then `sudo systemctl restart gazed`.",
+                format!(
+                    "Run `{}` to see why, then `{}`.",
+                    init.logs(50),
+                    init.restart()
+                ),
             ),
-            Self::Disabled => (
-                "gazed is disabled",
-                "Run `sudo systemctl enable --now gazed`.",
-            ),
-            Self::Stopped => ("gazed is not running", "Run `sudo systemctl start gazed`."),
+            Self::Disabled => ("gazed is disabled", format!("Run `{}`.", init.enable_now())),
+            Self::Stopped => ("gazed is not running", format!("Run `{}`.", init.start())),
             Self::NotInstalled => (
                 "the gazed service is not installed",
-                "Install the gaze package for your distribution.",
+                "Install the gaze package for your distribution.".to_string(),
             ),
         }
     }
@@ -521,19 +526,23 @@ pub async fn daemon_unavailable_hint(connection: &zbus::Connection) -> (String, 
             crate::cpu::UNSUPPORTED_CPU_FIX.to_string(),
         );
     }
+    let init = InitSystem::detect();
     match gazed_unit_state_on(connection).await {
         Ok(state) => {
-            let (problem, fix) = state.problem_and_fix();
-            (problem.to_string(), fix.to_string())
+            let (problem, fix) = state.problem_and_fix(init);
+            (problem.to_string(), fix)
         }
         Err(_) => (
             "gazed is not on the system bus".to_string(),
-            "Run `sudo systemctl start gazed`, then `gaze doctor`.".to_string(),
+            format!("Run `{}`, then `gaze doctor`.", init.start()),
         ),
     }
 }
 
 pub async fn gazed_unit_state_on(connection: &zbus::Connection) -> anyhow::Result<DaemonState> {
+    if InitSystem::detect() == InitSystem::Dinit {
+        return Ok(crate::init_system::dinit_gazed_state());
+    }
     let manager = zbus::Proxy::new(
         connection,
         "org.freedesktop.systemd1",
@@ -690,7 +699,8 @@ pub async fn load_config_from_daemon(proxy: &GazeProxy<'_>) -> anyhow::Result<Co
     try_load_config_from_daemon(proxy).await?.ok_or_else(|| {
         anyhow::anyhow!(
             "The running daemon predates this build and sends a config layout it \
-             cannot read. Restart it with `systemctl restart gazed`."
+             cannot read. Restart it with `{}`.",
+            InitSystem::detect().restart()
         )
     })
 }

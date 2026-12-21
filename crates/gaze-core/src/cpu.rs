@@ -49,6 +49,12 @@ mod tests {
             )),
             "packaging/nix/nixos-module.nix must set RestartPreventExitStatus = \"{EXIT_UNSUPPORTED_CPU} 77\";"
         );
+
+        let dinit = include_str!("../../../packaging/dinit/gazed-dinit.sh");
+        assert!(
+            dinit.contains(&format!("77 | {EXIT_UNSUPPORTED_CPU})")),
+            "packaging/dinit/gazed-dinit.sh must stop on exit statuses 77 and {EXIT_UNSUPPORTED_CPU}"
+        );
     }
 
     #[cfg(all(target_os = "linux", any(target_arch = "x86", target_arch = "x86_64")))]

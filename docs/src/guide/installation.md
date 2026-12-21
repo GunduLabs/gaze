@@ -313,6 +313,27 @@ from the flake, but the daemon and PAM integration still need a system package
 (Path A or B). See the [Nix & NixOS guide](/guide/nixos) for module options,
 the binary cache, GNOME/hyprlock integration, and home-manager usage.
 
+## Systems that boot with dinit
+
+Artix Linux and other distributions that boot with [dinit](https://davmac.org/projects/dinit/) instead of systemd can run Gaze as well. Every Gaze package, including the Arch package the AUR wraps, ships a dinit service at `/usr/lib/dinit.d/gazed` next to the systemd unit, so install through Path A or Path B as usual and then enable the daemon, which also starts it:
+
+```bash
+sudo dinitctl enable gazed
+```
+
+The service needs dinit 0.19 or newer. It starts after `dbus` (and after `elogind` when that service exists) and writes its log to `/var/log/gazed.log`:
+
+```bash
+sudo dinitctl status gazed
+sudo tail -n 50 /var/log/gazed.log
+```
+
+When gazed exits because the CPU lacks AVX2 or because template storage is blocked, dinit leaves it stopped instead of retrying, just as the systemd unit does; fix the cause and run `sudo dinitctl start gazed`. `gaze doctor`, `gaze-gui`, and the CLI notice dinit and suggest `dinitctl` commands and that log file in place of `systemctl` and `journalctl`. dinit only answers status queries from root, so they judge whether gazed is up from its process, which means a daemon stuck in a restart loop shows as starting rather than failed; `sudo dinitctl status gazed` gives the full picture.
+
+::: warning dinit runs gazed without a sandbox
+The systemd unit confines gazed with a read-only view of the filesystem, hidden home directories, a system call filter, a reduced capability set, and more. dinit has no equivalent for any of that, so under dinit gazed runs as unrestricted root. Face authentication works the same, and gazed still sets a private umask and refuses core dumps on its own, but a bug in gazed or in a library it loads (OpenCV, ONNX Runtime, GStreamer) can reach the whole system instead of the small slice the unit allows. If that matters for your machine, run Gaze on a systemd distribution.
+:::
+
 ## Restart after install
 
 Reboot if packages were staged by OSTree or a new GNOME extension needs activation. The one-line installer reports this at the end. On Cinnamon, restart the desktop when requested; other installations can usually continue immediately.
@@ -341,6 +362,8 @@ If the daemon is inactive, start and enable it with:
 ```bash
 sudo systemctl enable --now gazed
 ```
+
+On a system that boots with dinit, use `sudo dinitctl status gazed` and `sudo dinitctl enable gazed` instead; see [Systems that boot with dinit](#systems-that-boot-with-dinit).
 
 ## First run
 

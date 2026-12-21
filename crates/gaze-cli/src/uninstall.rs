@@ -3,6 +3,7 @@
 
 use console::{Term, style};
 use dialoguer::{Select, theme::ColorfulTheme};
+use gaze_core::init_system::{DINIT_LOG_PATH, InitSystem};
 
 pub fn which(bin: &str) -> bool {
     which::which(bin).is_ok()
@@ -418,11 +419,8 @@ fn build_uninstall_plan(keep_data: bool) -> Vec<(&'static str, String)> {
             .into(),
     ));
 
-    plan.push((
-        "Stop and disable daemon",
-        "if systemctl cat gazed >/dev/null 2>&1; then sudo systemctl disable --now gazed; fi"
-            .into(),
-    ));
+    let init = InitSystem::detect();
+    plan.push(("Stop and disable daemon", stop_daemon_cmd(init).into()));
 
     if let Some(package_manager) = detect_package_manager() {
         append_package_manager_uninstall_steps(&mut plan, package_manager);
@@ -463,9 +461,30 @@ fn build_uninstall_plan(keep_data: bool) -> Vec<(&'static str, String)> {
         "Refresh GNOME system settings",
         refresh_gnome_system_settings_cmd(),
     ));
-    plan.push(("Reload systemd", "sudo systemctl daemon-reload".into()));
+    match init {
+        InitSystem::Systemd => {
+            plan.push(("Reload systemd", "sudo systemctl daemon-reload".into()));
+        }
+        InitSystem::Dinit => {
+            plan.push(("Remove daemon log", format!("sudo rm -f {DINIT_LOG_PATH}")));
+        }
+    }
 
     plan
+}
+
+fn stop_daemon_cmd(init: InitSystem) -> &'static str {
+    match init {
+        InitSystem::Systemd => {
+            "if systemctl cat gazed >/dev/null 2>&1; then sudo systemctl disable --now gazed; fi"
+        }
+        InitSystem::Dinit => {
+            "if [ -e /usr/lib/dinit.d/gazed ] || [ -e /etc/dinit.d/gazed ]; then \
+              sudo dinitctl --system stop --ignore-unstarted gazed && \
+              if [ -L /etc/dinit.d/boot.d/gazed ]; then sudo dinitctl --system disable gazed; fi; \
+            fi"
+        }
+    }
 }
 
 pub fn handle_uninstall(yes: bool, keep_data: bool, dry_run: bool) -> anyhow::Result<()> {
@@ -693,6 +712,14 @@ mod tests {
                 .unwrap();
             assert_eq!(status.code(), Some(42), "{manager:?}");
         }
+    }
+
+    #[test]
+    fn dinit_daemon_stop_must_succeed_before_data_is_deleted() {
+        let cmd = stop_daemon_cmd(InitSystem::Dinit);
+        assert!(cmd.contains("sudo dinitctl --system stop --ignore-unstarted gazed"));
+        assert!(cmd.contains("sudo dinitctl --system disable gazed"));
+        assert!(!cmd.contains("|| true"));
     }
 
     #[test]

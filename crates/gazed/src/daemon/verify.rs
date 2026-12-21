@@ -680,7 +680,11 @@ impl AuthDaemon {
                     error!("The attention check is enabled but the eye-state model is unavailable");
                     ATTENTION_MODEL_MISSING_DIAGNOSTIC
                 };
-                let _ = Self::verify_diagnostic(&ctxt, diagnostic).await;
+                let diagnostic = format!(
+                    "{diagnostic} Check `{}`.",
+                    gaze_core::init_system::InitSystem::detect().logs(50)
+                );
+                let _ = Self::verify_diagnostic(&ctxt, &diagnostic).await;
                 let _ = Self::verify_status(
                     &ctxt,
                     VerifyResult::VerifyNoMatch,
