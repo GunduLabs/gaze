@@ -19,7 +19,7 @@ use gaze_core::desktop::{
     gdm_face_auth_from_dconf, gdm_greeter_config_dirs, gdm_user_db_read,
     kscreenlocker_starts_smartcard_slot,
 };
-use gaze_core::init_system::InitSystem;
+use gaze_core::init::InitSystem;
 use gaze_security::tpm::TPM_DEVICES;
 use serde::Serialize;
 use std::collections::BTreeSet;

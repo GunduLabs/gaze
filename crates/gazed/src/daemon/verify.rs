@@ -682,7 +682,7 @@ impl AuthDaemon {
                 };
                 let diagnostic = format!(
                     "{diagnostic} Check `{}`.",
-                    gaze_core::init_system::InitSystem::detect().logs(50)
+                    gaze_core::init::InitSystem::detect().logs(50)
                 );
                 let _ = Self::verify_diagnostic(&ctxt, &diagnostic).await;
                 let _ = Self::verify_status(

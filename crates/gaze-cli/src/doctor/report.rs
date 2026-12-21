@@ -59,7 +59,7 @@ pub(super) fn write(report: &Report, username: &str) -> anyhow::Result<PathBuf> 
                 "gazed log",
                 &run(
                     "tail",
-                    &["-n", JOURNAL_LINES, gaze_core::init_system::DINIT_LOG_PATH],
+                    &["-n", JOURNAL_LINES, gaze_core::init::DINIT_LOG_PATH],
                 ),
             );
         }

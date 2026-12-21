@@ -6,7 +6,7 @@ use crate::config::{
     AuthConfig, CameraConfig, CameraSources, Config, EnrollmentConfig, InferenceConfig,
     LivenessConfig, SecurityLevel,
 };
-use crate::init_system::InitSystem;
+use crate::init::InitSystem;
 use serde::{Deserialize, Serialize};
 use zbus::proxy;
 use zbus::{OwnedVariant, Type, Variant};
@@ -541,7 +541,7 @@ pub async fn daemon_unavailable_hint(connection: &zbus::Connection) -> (String, 
 
 pub async fn gazed_unit_state_on(connection: &zbus::Connection) -> anyhow::Result<DaemonState> {
     if InitSystem::detect() == InitSystem::Dinit {
-        return Ok(crate::init_system::dinit_gazed_state());
+        return Ok(crate::init::dinit_gazed_state());
     }
     let manager = zbus::Proxy::new(
         connection,

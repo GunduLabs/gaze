@@ -8,7 +8,7 @@ use gaze_core::dbus::{
     CaptureStatus, DaemonState, GazeProxy, connect_gaze, dbus_error_message,
     dbus_is_file_not_found, dbus_is_not_activatable, gazed_unit_state_on, load_config_from_daemon,
 };
-use gaze_core::init_system::InitSystem;
+use gaze_core::init::InitSystem;
 use gtk4::glib;
 use gtk4::prelude::*;
 use libadwaita::prelude::*;
