@@ -229,7 +229,10 @@ deadlines above:
 
 ## Why multiple captures help
 
-Each enrollment stores multiple samples across slightly different angles.
+Each enrollment stores multiple samples across slightly different angles. IR samples
+wait for the camera's exposure to settle first, since many IR cameras overshoot when
+their stream starts: the brightness of lit frames has to hold within 10% for 400 ms,
+or 2 seconds have to pass since the first lit frame.
 
 That makes authentication more robust for:
 

@@ -34,8 +34,8 @@ use gaze_vision::camera::{
 };
 use gaze_vision::detect::FaceDetector;
 use gaze_vision::face::{
-    EnrollmentPoseStability, FaceChecker, IrDarkFrameGate, IrFrameKind, RgbFrameKind,
-    RgbWarmupGate, Spectrum, enrollment_pose_matches,
+    EnrollmentPoseStability, FaceChecker, IrDarkFrameGate, IrExposureGate, IrFrameKind,
+    RgbFrameKind, RgbWarmupGate, Spectrum, enrollment_pose_matches,
 };
 
 mod access;
