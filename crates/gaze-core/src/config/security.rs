@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use serde::{Deserialize, Serialize};
+use tracing::warn;
 
 use super::{
     DEFAULT_SECURITY_THRESHOLD, HYBRID_POLICY_OPTIONS, MAX_SECURITY_THRESHOLD,
@@ -269,7 +270,7 @@ impl SecurityLevel {
                 _ => "det_500m.onnx",
             },
             other => {
-                tracing::warn!("Invalid security level {other:?}; using medium detector");
+                warn!("Invalid security level {other:?}; using medium detector");
                 "det_500m.onnx"
             }
         }
@@ -284,7 +285,7 @@ impl SecurityLevel {
                 _ => "w600k_mbf.onnx",
             },
             other => {
-                tracing::warn!("Invalid security level {other:?}; using medium recognizer");
+                warn!("Invalid security level {other:?}; using medium recognizer");
                 "w600k_mbf.onnx"
             }
         }
@@ -415,7 +416,7 @@ impl SecurityLevel {
             "maximum" => 0.6,
             "custom" if Self::threshold_in_range(custom_threshold) => custom_threshold as f32,
             "custom" => {
-                tracing::warn!(
+                warn!(
                     spectrum,
                     threshold = custom_threshold,
                     "security threshold is out of range; using the medium default"

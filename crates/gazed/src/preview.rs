@@ -8,6 +8,7 @@ use opencv::prelude::*;
 use std::sync::mpsc::SyncSender;
 use std::thread::JoinHandle;
 use tokio::sync::mpsc::Sender;
+use tracing::debug;
 
 const PREVIEW_MAX_WIDTH: i32 = 854;
 const PREVIEW_QUALITY: u8 = 88;
@@ -72,7 +73,7 @@ impl PreviewStream {
                     Ok(jpeg) => {
                         let _ = tx.try_send(jpeg);
                     }
-                    Err(err) => tracing::debug!(%err, "Skipped an enrollment preview frame"),
+                    Err(err) => debug!(%err, "Skipped an enrollment preview frame"),
                 }
             }
         });
@@ -91,7 +92,7 @@ impl PreviewStream {
             Ok(copy) => {
                 let _ = frames.try_send(copy);
             }
-            Err(err) => tracing::debug!(%err, "Skipped an enrollment preview frame"),
+            Err(err) => debug!(%err, "Skipped an enrollment preview frame"),
         }
     }
 }

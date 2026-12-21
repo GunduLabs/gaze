@@ -8,6 +8,7 @@ use crate::config::{
 };
 use crate::init::InitSystem;
 use serde::{Deserialize, Serialize};
+use tracing::warn;
 use zbus::proxy;
 use zbus::{OwnedVariant, Type, Variant};
 
@@ -624,7 +625,7 @@ pub fn benchmark_from_reply(
     let expected = <Vec<BenchmarkResult> as Type>::SIGNATURE;
     let actual = body.signature();
     if actual != expected {
-        tracing::warn!(
+        warn!(
             %actual,
             %expected,
             "daemon benchmark layout does not match this build; restart gazed"
@@ -664,7 +665,7 @@ pub fn config_from_property(raw: OwnedVariant) -> anyhow::Result<Option<Config>>
     let expected = <DbusConfig as Type>::SIGNATURE;
     let actual = raw.value_signature();
     if actual != expected {
-        tracing::warn!(
+        warn!(
             %actual,
             %expected,
             "daemon config layout does not match this build; restart gazed"

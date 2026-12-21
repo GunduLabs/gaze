@@ -7,6 +7,7 @@ use std::ffi::{CStr, CString};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
+use tracing::{debug, info, warn};
 
 #[derive(Debug)]
 pub struct RuntimeLibrary {
@@ -76,7 +77,7 @@ pub fn prepare_environment(config: &InferenceConfig) -> anyhow::Result<()> {
             let Err(error) = library_version(&acceleration::provider_runtime(provider)) else {
                 return Ok(());
             };
-            tracing::warn!(provider, error = %format!("{error:#}"), "Vendor runtime unusable; restarting without its library path");
+            warn!(provider, error = %format!("{error:#}"), "Vendor runtime unusable; restarting without its library path");
             let mut command = std::process::Command::new(std::env::current_exe()?);
             command
                 .args(std::env::args_os().skip(1))
@@ -100,7 +101,7 @@ pub fn prepare_environment(config: &InferenceConfig) -> anyhow::Result<()> {
     };
     let paths = paths.trim();
     if paths.is_empty() || !paths.split(':').all(|p| Path::new(p).is_absolute()) {
-        tracing::warn!(path = %file.display(), "Invalid vendor library directories; trying the runtime without them");
+        warn!(path = %file.display(), "Invalid vendor library directories; trying the runtime without them");
         return Ok(());
     }
     let mut search = paths.to_string();
@@ -239,7 +240,7 @@ pub fn initialize_runtime(config: &InferenceConfig) -> anyhow::Result<&'static R
                 .with_global_thread_pool(pool)
                 .with_logger(std::sync::Arc::new(
                     |level, category, _id, _location, message| {
-                        tracing::debug!(target: "ort", "[{category}] ({level:?}) {message}");
+                        debug!(target: "ort", "[{category}] ({level:?}) {message}");
                     },
                 ))
                 .build()?;
@@ -258,7 +259,7 @@ pub fn initialize_runtime(config: &InferenceConfig) -> anyhow::Result<&'static R
                 } else {
                     None
                 };
-                tracing::info!(path = %path.display(), %version, provider = active_provider, "Loaded ONNX Runtime");
+                info!(path = %path.display(), %version, provider = active_provider, "Loaded ONNX Runtime");
                 let runtime = RuntimeLibrary {
                     path,
                     version,

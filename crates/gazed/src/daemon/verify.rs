@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::*;
+use tracing::debug;
 
 #[derive(Default)]
 struct SpectrumBudget {
@@ -439,7 +440,7 @@ pub(super) fn eye_closed_probabilities(
         anyhow::anyhow!("eye-state check is enabled but the eye-state model is unavailable")
     })?;
     let probabilities = classifier.closed_probabilities(&rgb, [eyes[0], eyes[1]])?;
-    tracing::debug!(?probabilities, "Eye state probabilities");
+    debug!(?probabilities, "Eye state probabilities");
     Ok(probabilities)
 }
 
@@ -449,7 +450,7 @@ pub(super) fn frame_is_attentive(
     known_eye_probabilities: Option<[f32; 2]>,
 ) -> anyhow::Result<bool> {
     if !gaze_vision::face::is_front_facing(data.yaw, data.pitch) {
-        tracing::debug!(
+        debug!(
             yaw = data.yaw,
             pitch = data.pitch,
             "Attention check rejected frame: not front-facing"
@@ -461,7 +462,7 @@ pub(super) fn frame_is_attentive(
         None => eye_closed_probabilities(eye_state, data)?,
     };
     if crate::duress::any_eye_closed(probabilities, ATTENTION_CLOSED_THRESHOLD) {
-        tracing::debug!(
+        debug!(
             ?probabilities,
             threshold = ATTENTION_CLOSED_THRESHOLD,
             "Attention check rejected frame: eyes closed"
@@ -967,7 +968,7 @@ impl AuthDaemon {
                                 return;
                             }
                         };
-                        tracing::debug!("RGB camera opened successfully at: {}", rgb_device_clone);
+                        debug!("RGB camera opened successfully at: {}", rgb_device_clone);
                         let _ = tx.blocking_send(VerifyMsg::PhaseStarted(Spectrum::Rgb));
 
                         let mut checker = FaceChecker::new(detector_arc, &config_clone, Spectrum::Rgb, false)
@@ -1039,11 +1040,11 @@ impl AuthDaemon {
                             if checker.take_rotation_changed() {
                                 landmark_seq.clear();
                             }
-                            tracing::debug!("Processed RGB frame: status={:?}, embedding_extracted={}", status, embed_opt.is_some());
+                            debug!("Processed RGB frame: status={:?}, embedding_extracted={}", status, embed_opt.is_some());
 
                             if let Some(luma) = checker.rgb_face_luma() {
                                 let frame_kind = face_warmup.classify_mean_luma(luma.mean);
-                                tracing::debug!(
+                                debug!(
                                     mean_luma = luma.mean,
                                     ?frame_kind,
                                     "RGB face exposure"
@@ -1085,7 +1086,7 @@ impl AuthDaemon {
                                 };
                                 drop(db);
 
-                                tracing::debug!("RGB match scores: {:?}", scores);
+                                debug!("RGB match scores: {:?}", scores);
 
                                 let matched = scores.iter().any(|(_, _, _, passed, _)| *passed);
                                 if matched {
@@ -1168,7 +1169,7 @@ impl AuthDaemon {
                                         let confirmed_static = crate::liveness::confirmed_static(&motion);
                                         liveness_passed = model_pass && !confirmed_static;
 
-                                        tracing::debug!(
+                                        debug!(
                                             "Liveness checked: score={:?}, pass={}, motion={:?}, confirmed_static={}, overall={}",
                                             live_scores,
                                             model_pass,
@@ -1261,7 +1262,7 @@ impl AuthDaemon {
                                 return;
                             }
                         };
-                        tracing::debug!("IR camera opened successfully at: {}", ir_device_clone);
+                        debug!("IR camera opened successfully at: {}", ir_device_clone);
 
                         let _ = tx.blocking_send(VerifyMsg::PhaseStarted(Spectrum::Ir));
 
@@ -1290,7 +1291,7 @@ impl AuthDaemon {
                                 IrSample::Dark { luma } => (luma, None),
                             };
                             let frame_kind = dark_gate.classify_luma(luma);
-                            tracing::debug!(
+                            debug!(
                                 mean_luma = luma,
                                 threshold = config_clone.cameras.dark_luma_threshold,
                                 ?frame_kind,
@@ -1343,7 +1344,7 @@ impl AuthDaemon {
                             if checker.take_rotation_changed() {
                                 landmark_seq.clear();
                             }
-                            tracing::debug!("Processed IR frame: status={:?}, embedding_extracted={}", status, embed_opt.is_some());
+                            debug!("Processed IR frame: status={:?}, embedding_extracted={}", status, embed_opt.is_some());
 
                             let latest_embed = embed_opt.as_ref().map(|d| d.embedding.clone());
                             let status_sent = tx.try_send(VerifyMsg::Status(Spectrum::Ir, status, latest_embed, cam.fps())).is_ok();
@@ -1360,7 +1361,7 @@ impl AuthDaemon {
                                 };
                                 drop(db);
 
-                                tracing::debug!("IR match scores: {:?}", scores);
+                                debug!("IR match scores: {:?}", scores);
 
                                 let matched = scores.iter().any(|(_, _, _, passed, _)| *passed);
                                 if matched {
@@ -1451,7 +1452,7 @@ impl AuthDaemon {
                                             );
                                         }
 
-                                        tracing::debug!(
+                                        debug!(
                                             "Liveness checked (IR): scores={:?}, motion={:?}, overall={}",
                                             ir_live_scores,
                                             motion,

@@ -12,6 +12,7 @@ use gaze_core::init::InitSystem;
 use gtk4::glib;
 use gtk4::prelude::*;
 use libadwaita::prelude::*;
+use tracing::warn;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -931,7 +932,7 @@ pub fn build_window(app: &libadwaita::Application, username: &str) {
                 match connect_gaze().await {
                     Ok(proxy) => break Rc::new(proxy),
                     Err(err) => {
-                        tracing::warn!(%err, "Gaze daemon is not reachable yet");
+                        warn!(%err, "Gaze daemon is not reachable yet");
                         if !gaze_core::cpu::supports_inference() {
                             status_page.set_title(tr("Unsupported CPU"));
                             status_page

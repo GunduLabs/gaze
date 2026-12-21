@@ -8,6 +8,7 @@ use crate::ir::i2c::I2cEmitter;
 use std::collections::HashMap;
 use std::os::unix::io::AsRawFd;
 use std::sync::{Mutex, OnceLock};
+use tracing::warn;
 
 const SET_CUR: u8 = 0x01;
 const GET_CUR: u8 = 0x81;
@@ -236,7 +237,7 @@ fn cached_face_auth_profile(node: &str, vid: u16, pid: u16) -> Option<IrProfile>
             result
         }
         Err(e) => {
-            tracing::warn!("face-auth XU probe on {node} failed: {e:#}");
+            warn!("face-auth XU probe on {node} failed: {e:#}");
             None
         }
     }

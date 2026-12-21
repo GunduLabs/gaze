@@ -9,6 +9,7 @@ use gaze_core::dbus::{CaptureStatus, EnrollPrompt};
 use opencv::core::Mat;
 use opencv::prelude::*;
 use std::sync::{Mutex, MutexGuard};
+use tracing::{debug, warn};
 
 const MAX_FACE_SIZE_RATIO: f32 = 0.78;
 const ENROLL_POSE_STABILITY_WINDOW: usize = 2;
@@ -446,7 +447,7 @@ impl FaceChecker {
             Some(sensor) => sensor.unwrap_or(self.searched_rotation),
         };
         if rotation != self.applied_rotation {
-            tracing::debug!(degrees = rotation.degrees(), "rotating camera frames");
+            debug!(degrees = rotation.degrees(), "rotating camera frames");
             self.applied_rotation = rotation;
             self.rotation_changed = true;
         }
@@ -456,7 +457,7 @@ impl FaceChecker {
         match rotation.rotated(&frame) {
             Ok(rotated) => rotated,
             Err(err) => {
-                tracing::warn!("camera frame rotation failed: {err}");
+                warn!("camera frame rotation failed: {err}");
                 frame
             }
         }
@@ -488,7 +489,7 @@ impl FaceChecker {
                     self.applied_rotation = self.searched_rotation;
                     self.rotation_changed = true;
                     self.missed_faces = 0;
-                    tracing::debug!(
+                    debug!(
                         degrees = self.searched_rotation.degrees(),
                         "found a face in rotated camera frames"
                     );
@@ -535,7 +536,7 @@ impl FaceChecker {
         self.last_rgb_face_luma = None;
 
         if let Some(status) = Self::dark_gate(self.spectrum, self.dark_luma_threshold, frame) {
-            tracing::debug!(
+            debug!(
                 "frame too dark: luma={} threshold={}",
                 frame_mean_luma(frame).unwrap_or(0),
                 self.dark_luma_threshold
@@ -620,7 +621,7 @@ impl FaceChecker {
                         threshold: self.dark_luma_threshold,
                     });
 
-                    tracing::debug!("Luma: {luma} avg_luma: {avg_luma}");
+                    debug!("Luma: {luma} avg_luma: {avg_luma}");
 
                     if !is_current_frame_dark {
                         CaptureStatus::Usable
