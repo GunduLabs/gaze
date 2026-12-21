@@ -906,7 +906,7 @@ closed_threshold = 0.9
 hold_ms = 600
 ```
 
-Someone can hold your laptop up to your face, but they cannot make you type a password. With duress detection on, you can refuse a forced face unlock with your eyes: keep one eye (or both) closed while the camera sees you.
+Someone can hold your laptop up to your face, but they cannot make you type a password. With duress detection on, you can refuse a forced face unlock with your eyes: keep both eyes (or one) closed while the camera sees you.
 
 How it works:
 
@@ -927,6 +927,7 @@ Limits to be aware of:
 
 - Close your eye before the camera sees you. Any matched frame with both eyes open unlocks as usual.
 - Fingerprint and other password-free logins do not clear the lock; use the password or `gaze duress --clear` as described above.
+- Closing both eyes is more reliable than a wink, because Gaze only needs to see one of them shut. This matters most farther from the camera or when the image is dim, where each eye covers only a few pixels and a closed eye is more often read as open.
 - The classifier works on RGB and IR frames, but it is not perfect. Test it with `gaze test` before relying on it: a held wink should end in a lockout, and `gaze duress --clear` resets it. Running `gazed` with `RUST_LOG=debug` logs the per-eye scores.
 
 ## Recommended tuning workflow
