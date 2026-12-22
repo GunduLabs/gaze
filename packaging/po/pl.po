@@ -47,3 +47,9 @@ msgstr "Uwierzytelnianie twarzą"
 
 msgid "Gaze Settings"
 msgstr "Ustawienia Gaze"
+
+msgid "Manage KDE lock screen and login authentication for Gaze"
+msgstr "Zarządzaj uwierzytelnianiem Gaze na ekranie blokady i logowania KDE"
+
+msgid "Authentication is required to change Gaze face authentication on the KDE lock screen or login screen."
+msgstr "Wymagane jest uwierzytelnienie, aby zmienić uwierzytelnianie twarzą Gaze na ekranie blokady lub logowania KDE."

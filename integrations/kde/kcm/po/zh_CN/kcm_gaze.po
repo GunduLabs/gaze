@@ -502,3 +502,27 @@ msgstr "要删除“%1”吗？之后可以重新添加。"
 
 msgid "Rename Face"
 msgstr "重命名人脸"
+
+msgid "Enable face authentication (lock screen)"
+msgstr "启用人脸认证（锁屏）"
+
+msgid "Face authentication starts as soon as the lock screen appears"
+msgstr "锁屏出现后立即开始人脸认证"
+
+msgid "Enable face authentication at login"
+msgstr "登录时启用人脸认证"
+
+msgid "On most login screens, press Enter with the password field empty and look at the camera. KWallet stays locked unless KWallet unlock is set up"
+msgstr "在大多数登录界面，请将密码框留空并按 Enter 键，然后看向摄像头。如果未设置 KWallet 解锁，KWallet 将保持锁定"
+
+msgid "Lock Screen and Login"
+msgstr "锁屏和登录"
+
+msgid "Set up by hand in /etc/pam.d, so change it there"
+msgstr "已在 /etc/pam.d 中手动设置，请在该处更改"
+
+msgid "Install pkexec to change this setting here"
+msgstr "请安装 pkexec 以便在此更改该设置"
+
+msgid "Could not change face authentication: %1"
+msgstr "无法更改人脸认证：%1"

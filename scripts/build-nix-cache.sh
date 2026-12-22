@@ -5,7 +5,7 @@ set -euo pipefail
 
 out="${1:?usage: build-nix-cache.sh <output-dir>}"
 upstream="${NIX_UPSTREAM_CACHE:-https://cache.nixos.org}"
-packages=(gaze gaze-gui gaze-gnome-extension gaze-cinnamon-extension)
+packages=(gaze gaze-gui gaze-gnome-extension gaze-cinnamon-extension gaze-kcm)
 
 system="$(nix eval --raw --impure --expr builtins.currentSystem)"
 version="$(nix eval --raw ".#packages.$system.gaze.version")"

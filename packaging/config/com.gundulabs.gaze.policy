@@ -126,6 +126,7 @@
       <allow_inactive>auth_admin</allow_inactive>
       <allow_active>auth_admin_keep</allow_active>
     </defaults>
+    <annotate key="org.freedesktop.policykit.imply">com.gundulabs.gaze.manage-kde-pam</annotate>
   </action>
 
   <action id="com.gundulabs.gaze.manage-gdm-profile">
@@ -166,5 +167,46 @@
       <allow_inactive>auth_admin</allow_inactive>
       <allow_active>auth_admin_keep</allow_active>
     </defaults>
+  </action>
+
+  <action id="com.gundulabs.gaze.manage-kde-pam">
+    <description>Manage KDE lock screen and login authentication for Gaze</description>
+    <description xml:lang="cs">Spravovat ověřování Gaze na zamykací a přihlašovací obrazovce KDE</description>
+    <description xml:lang="de">Gaze-Authentifizierung für KDE-Sperrbildschirm und -Anmeldung verwalten</description>
+    <description xml:lang="es">Gestionar la autenticación de Gaze en el bloqueo y el inicio de sesión de KDE</description>
+    <description xml:lang="fr">Gérer l’authentification Gaze pour le verrouillage et la connexion KDE</description>
+    <description xml:lang="id">Kelola autentikasi layar kunci dan login KDE untuk Gaze</description>
+    <description xml:lang="it">Gestisci l’autenticazione di blocco e accesso KDE per Gaze</description>
+    <description xml:lang="ja">Gaze の KDE ロック画面とログインの認証を管理</description>
+    <description xml:lang="ko">Gaze의 KDE 잠금 화면 및 로그인 인증 관리</description>
+    <description xml:lang="pl">Zarządzaj uwierzytelnianiem Gaze na ekranie blokady i logowania KDE</description>
+    <description xml:lang="pt_BR">Gerenciar a autenticação da tela de bloqueio e do login do KDE para o Gaze</description>
+    <description xml:lang="ru">Управление аутентификацией Gaze на экране блокировки и при входе в KDE</description>
+    <description xml:lang="tr">Gaze için KDE kilit ekranı ve oturum açma kimlik doğrulamasını yönet</description>
+    <description xml:lang="vi">Quản lý xác thực màn hình khóa và đăng nhập KDE cho Gaze</description>
+    <description xml:lang="zh_CN">管理 Gaze 的 KDE 锁屏和登录认证</description>
+    <description xml:lang="zh_TW">管理 Gaze 的 KDE 鎖定畫面與登入驗證</description>
+    <message>Authentication is required to change Gaze face authentication on the KDE lock screen or login screen.</message>
+    <message xml:lang="cs">Pro změnu ověřování obličejem Gaze na zamykací nebo přihlašovací obrazovce KDE je vyžadováno ověření.</message>
+    <message xml:lang="de">Zum Ändern der Gaze-Gesichtsauthentifizierung auf dem KDE-Sperr- oder Anmeldebildschirm ist eine Authentifizierung erforderlich.</message>
+    <message xml:lang="es">Se requiere autenticación para cambiar la autenticación facial de Gaze en la pantalla de bloqueo o de inicio de sesión de KDE.</message>
+    <message xml:lang="fr">Une authentification est requise pour modifier l’authentification faciale de Gaze sur l’écran de verrouillage ou de connexion de KDE.</message>
+    <message xml:lang="id">Autentikasi diperlukan untuk mengubah autentikasi wajah Gaze di layar kunci atau layar login KDE.</message>
+    <message xml:lang="it">È richiesta l’autenticazione per modificare l’autenticazione facciale di Gaze nella schermata di blocco o di accesso di KDE.</message>
+    <message xml:lang="ja">KDE のロック画面またはログイン画面での Gaze の顔認証を変更するには、認証が必要です。</message>
+    <message xml:lang="ko">KDE 잠금 화면 또는 로그인 화면에서 Gaze 얼굴 인증을 변경하려면 인증이 필요합니다.</message>
+    <message xml:lang="pl">Wymagane jest uwierzytelnienie, aby zmienić uwierzytelnianie twarzą Gaze na ekranie blokady lub logowania KDE.</message>
+    <message xml:lang="pt_BR">É necessária autenticação para alterar a autenticação facial do Gaze na tela de bloqueio ou de login do KDE.</message>
+    <message xml:lang="ru">Для изменения аутентификации Gaze по лицу на экране блокировки или экране входа KDE требуется аутентификация.</message>
+    <message xml:lang="tr">KDE kilit ekranında veya oturum açma ekranında Gaze yüz kimlik doğrulamasını değiştirmek için kimlik doğrulaması gereklidir.</message>
+    <message xml:lang="vi">Cần xác thực để thay đổi xác thực khuôn mặt của Gaze trên màn hình khóa hoặc màn hình đăng nhập KDE.</message>
+    <message xml:lang="zh_CN">更改 KDE 锁屏或登录界面的 Gaze 人脸认证需要身份验证。</message>
+    <message xml:lang="zh_TW">變更 KDE 鎖定畫面或登入畫面的 Gaze 臉部驗證需要驗證。</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/gaze-kde-pam</annotate>
   </action>
 </policyconfig>

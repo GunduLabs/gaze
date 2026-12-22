@@ -7,4 +7,4 @@ case "${1:-}" in
 1 | 2 | upgrade | failed-upgrade | abort-upgrade | abort-install) exit 0 ;;
 esac
 
-rm -f /etc/gaze/lock-disabled /etc/gaze/login-enabled
+rm -f /etc/gaze/lock-disabled /etc/gaze/face-method /etc/gaze/login-enabled

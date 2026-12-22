@@ -501,3 +501,27 @@ msgstr "“%1”을(를) 삭제할까요? 나중에 다시 추가할 수 있습�
 
 msgid "Rename Face"
 msgstr "얼굴 이름 바꾸기"
+
+msgid "Enable face authentication (lock screen)"
+msgstr "얼굴 인증 사용(잠금 화면)"
+
+msgid "Face authentication starts as soon as the lock screen appears"
+msgstr "잠금 화면이 나타나면 바로 얼굴 인증을 시작합니다"
+
+msgid "Enable face authentication at login"
+msgstr "로그인 시 얼굴 인증 사용"
+
+msgid "On most login screens, press Enter with the password field empty and look at the camera. KWallet stays locked unless KWallet unlock is set up"
+msgstr "대부분의 로그인 화면에서는 암호 입력란을 비워 둔 채 Enter 키를 누르고 카메라를 바라보세요. KWallet 잠금 해제를 설정하지 않으면 KWallet은 잠긴 상태로 유지됩니다"
+
+msgid "Lock Screen and Login"
+msgstr "잠금 화면 및 로그인"
+
+msgid "Set up by hand in /etc/pam.d, so change it there"
+msgstr "/etc/pam.d에서 직접 설정되어 있으므로 그곳에서 변경하세요"
+
+msgid "Install pkexec to change this setting here"
+msgstr "여기에서 이 설정을 변경하려면 pkexec를 설치하세요"
+
+msgid "Could not change face authentication: %1"
+msgstr "얼굴 인증을 변경할 수 없습니다: %1"

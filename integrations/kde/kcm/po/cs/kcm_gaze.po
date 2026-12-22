@@ -503,3 +503,27 @@ msgstr "Smazat „%1“? Později jej můžete přidat znovu."
 
 msgid "Rename Face"
 msgstr "Přejmenovat obličej"
+
+msgid "Enable face authentication (lock screen)"
+msgstr "Povolit ověřování obličejem (zamykací obrazovka)"
+
+msgid "Face authentication starts as soon as the lock screen appears"
+msgstr "Ověřování obličejem se spustí, jakmile se objeví zamykací obrazovka"
+
+msgid "Enable face authentication at login"
+msgstr "Povolit ověřování obličejem při přihlášení"
+
+msgid "On most login screens, press Enter with the password field empty and look at the camera. KWallet stays locked unless KWallet unlock is set up"
+msgstr "Na většině přihlašovacích obrazovek stiskněte Enter s prázdným polem hesla a podívejte se do kamery. KWallet zůstane zamčený, pokud nenastavíte jeho odemykání"
+
+msgid "Lock Screen and Login"
+msgstr "Zamykací obrazovka a přihlášení"
+
+msgid "Set up by hand in /etc/pam.d, so change it there"
+msgstr "Nastaveno ručně v /etc/pam.d, změňte to tam"
+
+msgid "Install pkexec to change this setting here"
+msgstr "Chcete-li toto nastavení měnit zde, nainstalujte pkexec"
+
+msgid "Could not change face authentication: %1"
+msgstr "Ověřování obličejem se nepodařilo změnit: %1"

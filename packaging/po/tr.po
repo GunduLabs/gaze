@@ -47,3 +47,9 @@ msgstr "Yüz kimlik doğrulaması"
 
 msgid "Gaze Settings"
 msgstr "Gaze Ayarları"
+
+msgid "Manage KDE lock screen and login authentication for Gaze"
+msgstr "Gaze için KDE kilit ekranı ve oturum açma kimlik doğrulamasını yönet"
+
+msgid "Authentication is required to change Gaze face authentication on the KDE lock screen or login screen."
+msgstr "KDE kilit ekranında veya oturum açma ekranında Gaze yüz kimlik doğrulamasını değiştirmek için kimlik doğrulaması gereklidir."

@@ -46,6 +46,7 @@ ${KCM_DEPENDS}
 ${DEB_LIB_DEPENDS}
     recommends:
       - gaze
+      - pkexec
 ${KCM_RECOMMENDS}
   rpm:
     depends:

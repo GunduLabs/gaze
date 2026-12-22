@@ -471,6 +471,11 @@ async function environment(target, features, {reader = false, module = reader, p
             assert.equal(result.status, 0, `gaze-kde-pam ${args.join(' ')}\n${result.stdout}${result.stderr}`);
             return result.stdout;
         },
+        fail(...args) {
+            const result = spawnSync('sh', [helper, ...args], {env, encoding: 'utf8'});
+            assert.notEqual(result.status, 0);
+            return result.stderr;
+        },
         status: () => spawnSync('sh', [helper, 'status'], {env, encoding: 'utf8'}).stdout,
         warnings: () => spawnSync('sh', [helper, 'status'], {env, encoding: 'utf8'}).stderr,
         async wired() {
@@ -636,10 +641,69 @@ for (const target of Object.keys(targets)) {
             assert.doesNotMatch(env.warnings(), /runs Gaze too/);
         }, {plasma68: true});
 
+        scoped('enable-face moves Gaze to the Face method and back', async env => {
+            const before = await env.files();
+            env.run('enable');
+            const slotFiles = await env.files();
+            assert.match(env.run('enable-face'), /--key Face true/);
+            assert.deepEqual(await env.wired(), []);
+            assert.match(env.status(), /Face method: enabled/);
+            assert.doesNotMatch(env.warnings(), /runs Gaze too/);
+            const cases = [[{face: 'success'}, true], [{face: 'success', locked: true}, false],
+                [{face: 'success', nologin: true}, false], ...NON_MATCHES.map(face => [{face}, false])];
+            for (const [scenario, unlocks] of cases) {
+                const result = await env.authenticate('kde-face', scenario);
+                assert.equal(result.status === 'success', unlocks, JSON.stringify(scenario));
+                assert.equal(result.counted, false);
+                assert.equal(result.prompted, false);
+            }
+            const faceFiles = await env.files();
+            env.run('enable');
+            assert.deepEqual(await env.files(), faceFiles, 'an upgrade keeps the Face method');
+            assert.match(env.run('enable', '--force'), /--key Face false/);
+            assert.deepEqual(await env.files(), slotFiles);
+            env.run('enable-face');
+            env.run('disable');
+            assert.deepEqual(await env.files(), before);
+            env.run('enable');
+            assert.deepEqual(await env.files(), before, 'an upgrade respects disable');
+        }, {plasma68: true});
+
+        scoped('enable-face keeps a hand-written or optional-permit stack safe', async env => {
+            const written = '-auth [success=done default=die] pam_gaze.so\nauth required pam_deny.so\n';
+            await writeFile(join(env.etc, 'kde-face'), written);
+            env.run('enable-face');
+            env.run('disable');
+            assert.equal(await env.read('kde-face'), written);
+            await writeFile(join(env.etc, 'kde-face'), 'auth optional pam_permit.so\n');
+            env.run('enable-face');
+            for (const face of NON_MATCHES)
+                assert.notEqual((await env.authenticate('kde-face', {face})).status, 'success', face);
+        }, {plasma68: true});
+
+        scoped('enable-face changes nothing before Plasma 6.8', async env => {
+            env.run('enable');
+            const enabled = await env.files();
+            assert.match(env.fail('enable-face'), /needs Plasma 6[.]8/);
+            assert.deepEqual(await env.files(), enabled);
+        });
+
         scoped('a fingerprint module without a reader keeps the face slot', async env => {
             env.run('enable');
             assert.deepEqual(await env.wired(), ['kde-fingerprint']);
         }, {module: true});
+
+        scoped('query reports the state the settings page switches', async env => {
+            assert.equal(env.run('query'), 'lock-screen=off\nlogin=off\n');
+            env.run('enable');
+            assert.equal(env.run('query'), 'lock-screen=on\nlogin=off\n');
+            env.run('enable-login');
+            env.run('disable');
+            assert.equal(env.run('query'), 'lock-screen=off\nlogin=on\n');
+            env.run('disable-login');
+            await writeFile(join(env.etc, 'kde-fingerprint'), 'auth sufficient pam_gaze.so\n');
+            assert.equal(env.run('query'), 'lock-screen=manual\nlogin=off\n');
+        });
 
         scoped('login greeters accept a face or the password', async env => {
             const services = LOGIN.filter(env.exists);

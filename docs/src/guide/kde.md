@@ -49,6 +49,13 @@ until you press **Unlock** and authorize with your administrator password. The
 **Gaze Settings** launcher in the application menu opens the same page in its own
 window.
 
+**Lock Screen and Login** on its settings page turns face authentication on and off for
+the lock screen and the [login greeter](#login-greeter), the same as
+[`gaze-kde-pam`](#managing-it-by-hand). A switch is greyed out if you added the
+`pam_gaze` line to that PAM service yourself. On Fedora, Debian, and openSUSE, Gaze also
+runs in the shared authentication stack, so with a switch off a face can still be checked
+after you submit the password field.
+
 The page manages the faces of the user running it. Only one app can use the
 camera at a time, so adding or testing a face fails while `gaze-gui` or another
 client is enrolling, and a login or `sudo` prompt cancels it.
@@ -140,50 +147,37 @@ picked.
 ::: warning Use Plasma 6.8.4 or later
 Before 6.8.4, turning Face off again after a face unlock crashes the lock screen
 ([KDE bug 528042](https://bugs.kde.org/show_bug.cgi?id=528042)). On those versions,
-unlock once with your password before you remove `Face=true`.
+unlock once with your password before you turn Face off.
 :::
 
-To switch:
+To switch, move Gaze to `/etc/pam.d/kde-face`, then turn the method on for your own
+account:
 
-1. Take Gaze out of `kde-fingerprint`, which also keeps it out across upgrades.
-   Plasma runs that slot while Face is picked, so with Gaze in both, one is refused
-   the camera and stops for the rest of the lock.
+```bash
+sudo gaze-kde-pam enable-face
+kwriteconfig6 --file kscreenlockerrc --group Authenticators --key Face true
+```
 
-   ```bash
-   sudo gaze-kde-pam disable
-   ```
+Lock the screen and pick Face. The choice is kept across upgrades. `enable-face` also
+takes Gaze out of `kde-fingerprint`, because Plasma runs that slot while Face is picked
+and only one of them can have the camera. A `kde-face` file you wrote yourself is left
+alone. If you write one, do not copy `kde-smartcard`: on Arch it ends in an optional
+`pam_permit.so`, which unlocks the screen when the module above it steps aside.
 
-2. Create `/etc/pam.d/kde-face`:
-
-   ```
-   #%PAM-1.0
-   auth       requisite                    pam_nologin.so
-   -auth      requisite                    pam_faillock.so  preauth
-   -auth      [success=done default=die]   pam_gaze.so
-   auth       required                     pam_deny.so
-   account    required                     pam_permit.so
-   password   required                     pam_deny.so
-   session    required                     pam_permit.so
-   ```
-
-   Do not copy `kde-smartcard` instead. On Arch it ends in an optional `pam_permit.so`,
-   which unlocks the screen when the module above it steps aside.
-
-3. Turn the method on in `~/.config/kscreenlockerrc`:
-
-   ```ini
-   [Authenticators]
-   Face=true
-   ```
-
-4. Lock the screen and pick Face.
+On NixOS, set [`services.gaze.kde.faceMethod`](/guide/nixos#kde-plasma) instead of
+running `enable-face`.
 
 After a miss the lock screen shows "Unlocking failed" and starts Face again. It turns
 the method off until the next lock after a few misses in quick succession, or when Gaze
 cannot run at all: no enrolled face, `gazed` stopped, or
 `require_confirmation_lock_screen` on. Click Password to carry on.
 
-To go back, delete `/etc/pam.d/kde-face` and run `sudo gaze-kde-pam enable --force`.
+To go back:
+
+```bash
+kwriteconfig6 --file kscreenlockerrc --group Authenticators --key Face false
+sudo gaze-kde-pam enable --force
+```
 
 ### One attempt per lock
 
@@ -302,7 +296,7 @@ instructions tell you to press Enter on an empty field before you swipe. Neither
 method scans before you type, because neither one gets to decide when the greeter
 calls PAM.
 
-It is off by default. To turn it on:
+It is off by default. Turn it on from [System Settings](#system-settings), or run:
 
 ```bash
 sudo gaze-kde-pam enable-login
@@ -428,6 +422,7 @@ Use `gaze-kde-pam` to manage Gaze's KDE PAM integration:
 
 ```bash
 sudo gaze-kde-pam enable         # lock screen
+sudo gaze-kde-pam enable-face    # lock screen, as the Plasma 6.8 Face method
 sudo gaze-kde-pam disable
 sudo gaze-kde-pam enable-login   # login greeter (opt-in)
 sudo gaze-kde-pam disable-login
