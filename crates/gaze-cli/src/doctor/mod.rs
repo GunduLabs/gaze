@@ -15,8 +15,8 @@ use gaze_core::dbus::{
 };
 use gaze_core::desktop::{
     GDM_DCONF_PROFILE, GDM_FACE_OVERRIDE_PATH, GDM_HOME_DIRS, KDE_FACE_PAM_FILE,
-    KDE_SMARTCARD_PAM_FILE, PLASMALOGIN_FACE_PAM_FILE, dconf_bool, dconf_read_with_profile,
-    gdm_face_auth_from_dconf, gdm_greeter_config_dirs, gdm_user_db_read,
+    KDE_FINGERPRINT_PAM_FILE, KDE_SMARTCARD_PAM_FILE, PLASMALOGIN_FACE_PAM_FILE, dconf_bool,
+    dconf_read_with_profile, gdm_face_auth_from_dconf, gdm_greeter_config_dirs, gdm_user_db_read,
     kscreenlocker_starts_smartcard_slot,
 };
 use gaze_core::init::InitSystem;
@@ -312,8 +312,9 @@ pub async fn run(username: &str, benchmark: bool, output: Output) -> anyhow::Res
     check_kde_confirmation(
         &mut report,
         config,
-        read_pam_service(KDE_FACE_PAM_FILE).as_deref(),
+        read_pam_service(KDE_FINGERPRINT_PAM_FILE).as_deref(),
         read_pam_service(KDE_SMARTCARD_PAM_FILE).as_deref(),
+        read_pam_service(KDE_FACE_PAM_FILE).as_deref(),
         read_pam_service(PLASMALOGIN_FACE_PAM_FILE).as_deref(),
         &KDE_LOGIN_GREETER_SERVICES
             .into_iter()

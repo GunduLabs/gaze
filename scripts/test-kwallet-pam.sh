@@ -8,6 +8,7 @@ test_dir=$(mktemp -d)
 trap 'rm -rf -- "$test_dir"' EXIT
 export GAZE_KDE_PAM_FILE="$test_dir/pam/kde-fingerprint"
 export GAZE_KDE_SMARTCARD_PAM_FILE="$test_dir/pam/kde-smartcard"
+export GAZE_KDE_FACE_PAM_FILE="$test_dir/pam/kde-face"
 export GAZE_KDE_LOGIN_PAM_FILES="$test_dir/pam/sddm $test_dir/pam/plasmalogin"
 export GAZE_KDE_LOGIN_FACE_PAM_FILE="$test_dir/pam/plasmalogin-fingerprint"
 export GAZE_KDE_VENDOR_PAM_DIR="$test_dir/vendor"

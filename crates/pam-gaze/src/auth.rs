@@ -144,6 +144,10 @@ async fn within_setup_timeout<T>(
 
 const RETRY_BACKOFF: Duration = Duration::from_millis(500);
 
+/// Longer than the two seconds KScreenLocker counts as a quick failure, and short enough that
+/// the reason is on screen before its UI fades and cancels the scan.
+const DARK_WAIT: Duration = Duration::from_secs(3);
+
 #[derive(Debug, PartialEq, Eq)]
 enum Verdict {
     Reached(AuthOutcome, Option<gaze_core::dbus::CaptureStatus>),
@@ -155,13 +159,38 @@ enum Verdict {
 
 type Attempt<E> = Result<(AuthOutcome, Option<gaze_core::dbus::CaptureStatus>), E>;
 
-/// A dark frame is likely to remain dark; an empty frame may be only a brief delay. An idle
-/// camera means the daemon refused outright (duress lock, lid closed, no usable templates).
-fn worth_another_look(status: Option<gaze_core::dbus::CaptureStatus>) -> bool {
-    !matches!(
-        status,
-        Some(gaze_core::dbus::CaptureStatus::TooDark | gaze_core::dbus::CaptureStatus::Unused)
-    )
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum GiveUpRetry {
+    Never,
+    UnlessDark,
+    BrieflyDark,
+}
+
+impl GiveUpRetry {
+    fn for_service(service: Option<&str>) -> Self {
+        if service_restarts_at_once(service) {
+            Self::BrieflyDark
+        } else if service_retries_transient_give_up(service) {
+            Self::UnlessDark
+        } else {
+            Self::Never
+        }
+    }
+
+    /// A dark frame is likely to remain dark; an empty frame may be only a brief delay. An idle
+    /// camera means the daemon refused outright (duress lock, lid closed, no usable templates).
+    fn worth_another_look(
+        self,
+        status: Option<gaze_core::dbus::CaptureStatus>,
+        waited: Duration,
+    ) -> bool {
+        use gaze_core::dbus::CaptureStatus;
+        match status {
+            Some(CaptureStatus::Unused) => false,
+            Some(CaptureStatus::TooDark) => self == Self::BrieflyDark && waited < DARK_WAIT,
+            _ => self != Self::Never,
+        }
+    }
 }
 
 async fn verify_within(
@@ -171,7 +200,7 @@ async fn verify_within(
     budget: Duration,
     require_keyring: bool,
 ) -> Verdict {
-    let verdict = verify_until(budget, service_retries_transient_give_up(service), || {
+    let verdict = verify_until(budget, GiveUpRetry::for_service(service), || {
         authenticate_biometric_with_status_on(proxy, username, service, require_keyring)
     })
     .await;
@@ -184,12 +213,13 @@ async fn verify_within(
     verdict
 }
 
-async fn verify_until<F, Fut, E>(budget: Duration, retry: bool, mut attempt: F) -> Verdict
+async fn verify_until<F, Fut, E>(budget: Duration, retry: GiveUpRetry, mut attempt: F) -> Verdict
 where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = Attempt<E>>,
 {
-    let deadline = tokio::time::Instant::now() + budget;
+    let started = tokio::time::Instant::now();
+    let deadline = started + budget;
     let left = |deadline: tokio::time::Instant| {
         deadline.saturating_duration_since(tokio::time::Instant::now())
     };
@@ -207,7 +237,9 @@ where
         }
 
         match timeout(remaining, attempt()).await {
-            Ok(Ok((AuthOutcome::Unavailable, status))) if retry && worth_another_look(status) => {
+            Ok(Ok((AuthOutcome::Unavailable, status)))
+                if retry.worth_another_look(status, started.elapsed()) =>
+            {
                 given_up = Some(status);
                 // Saturating: underflow would panic across the PAM FFI boundary.
                 tokio::time::sleep(RETRY_BACKOFF.min(left(deadline))).await;
@@ -982,6 +1014,19 @@ unsafe fn do_authenticate_simultaneous(
 }
 
 pub unsafe fn do_authenticate(pamh: PamHandle, flags: c_int, options: PamOptions) -> c_int {
+    let result = unsafe { authenticate_in_scope(pamh, flags, options) };
+    settled_code(unsafe { get_pam_service(pamh) }.as_deref(), result)
+}
+
+fn settled_code(service: Option<&str>, result: c_int) -> c_int {
+    if result == PAM_IGNORE && service_must_not_ignore(service) {
+        PAM_AUTHINFO_UNAVAIL
+    } else {
+        result
+    }
+}
+
+unsafe fn authenticate_in_scope(pamh: PamHandle, flags: c_int, options: PamOptions) -> c_int {
     let service = unsafe { get_pam_service(pamh) };
     if face_auth_out_of_scope(
         service.as_deref(),
@@ -1009,12 +1054,13 @@ pub unsafe fn do_authenticate(pamh: PamHandle, flags: c_int, options: PamOptions
         return PAM_IGNORE;
     }
     // Retry entries keep their own first-pass logic and are meant to scan again.
-    let rescan = options.mode != PamMode::Retry;
-    if rescan && unsafe { scanned_in_this_pass(pamh) } {
+    let once_per_pass =
+        options.mode != PamMode::Retry && !service_restarts_at_once(service.as_deref());
+    if once_per_pass && unsafe { scanned_in_this_pass(pamh) } {
         return PAM_IGNORE;
     }
     let result = unsafe { authenticate_face(pamh, flags, options) };
-    if rescan && result != PAM_SUCCESS && result != PAM_IGNORE {
+    if once_per_pass && result != PAM_SUCCESS && result != PAM_IGNORE {
         unsafe { record_scan_finished(pamh) };
     }
     unsafe { track_duress_clear(pamh, result) };
@@ -1072,10 +1118,35 @@ mod tests {
     #[test]
     fn a_refusal_or_a_dark_frame_is_not_retried() {
         use gaze_core::dbus::CaptureStatus;
-        assert!(worth_another_look(Some(CaptureStatus::NoFace)));
-        assert!(worth_another_look(None));
-        assert!(!worth_another_look(Some(CaptureStatus::TooDark)));
-        assert!(!worth_another_look(Some(CaptureStatus::Unused)));
+        let slot = GiveUpRetry::for_service(Some(KDE_FINGERPRINT_PAM_SERVICE));
+        assert!(slot.worth_another_look(Some(CaptureStatus::NoFace), Duration::ZERO));
+        assert!(slot.worth_another_look(None, Duration::ZERO));
+        assert!(!slot.worth_another_look(Some(CaptureStatus::TooDark), Duration::ZERO));
+        assert!(!slot.worth_another_look(Some(CaptureStatus::Unused), Duration::ZERO));
+        assert!(!GiveUpRetry::for_service(Some("sudo")).worth_another_look(None, Duration::ZERO));
+    }
+
+    #[test]
+    fn the_kde_face_method_never_ignores_since_its_stack_could_unlock() {
+        assert_eq!(
+            settled_code(Some(KDE_FACE_PAM_SERVICE), PAM_IGNORE),
+            PAM_AUTHINFO_UNAVAIL
+        );
+        for code in [PAM_SUCCESS, PAM_AUTH_ERR, PAM_AUTHINFO_UNAVAIL] {
+            assert_eq!(settled_code(Some(KDE_FACE_PAM_SERVICE), code), code);
+        }
+        for service in [Some(KDE_FINGERPRINT_PAM_SERVICE), Some("sudo"), None] {
+            assert_eq!(settled_code(service, PAM_IGNORE), PAM_IGNORE, "{service:?}");
+        }
+    }
+
+    #[test]
+    fn the_kde_face_method_waits_out_darkness_but_not_a_refusal() {
+        use gaze_core::dbus::CaptureStatus;
+        let method = GiveUpRetry::for_service(Some(KDE_FACE_PAM_SERVICE));
+        assert!(method.worth_another_look(Some(CaptureStatus::TooDark), Duration::ZERO));
+        assert!(method.worth_another_look(Some(CaptureStatus::NoFace), Duration::ZERO));
+        assert!(!method.worth_another_look(Some(CaptureStatus::Unused), Duration::ZERO));
     }
 
     #[test]
@@ -1356,7 +1427,11 @@ mod tests {
             Verdict::Failed,
             Verdict::Reached(AuthOutcome::Unavailable, Some(CaptureStatus::Unused)),
         ];
-        for slot in [KDE_FACE_PAM_SERVICE, KDE_SMARTCARD_PAM_SERVICE] {
+        for slot in [
+            KDE_FINGERPRINT_PAM_SERVICE,
+            KDE_SMARTCARD_PAM_SERVICE,
+            KDE_FACE_PAM_SERVICE,
+        ] {
             for verdict in &clearable {
                 assert_eq!(
                     give_up_code(Some(slot), verdict),
@@ -1487,7 +1562,7 @@ mod tests {
     async fn a_refused_prompt_is_final_even_where_retrying_is_enabled() {
         let verdict = verify_until(
             Duration::from_secs(12),
-            true,
+            GiveUpRetry::UnlessDark,
             scripted(vec![
                 Ok((AuthOutcome::PasswordRequired, None)),
                 Ok((AuthOutcome::Match, None)),
@@ -1504,7 +1579,7 @@ mod tests {
     async fn a_match_is_returned_without_retrying() {
         let verdict = verify_until(
             Duration::from_secs(12),
-            true,
+            GiveUpRetry::UnlessDark,
             scripted(vec![Ok((AuthOutcome::Match, None))]),
         )
         .await;
@@ -1515,7 +1590,7 @@ mod tests {
     async fn a_no_match_is_final_even_where_retrying_is_enabled() {
         let verdict = verify_until(
             Duration::from_secs(12),
-            true,
+            GiveUpRetry::UnlessDark,
             scripted(vec![
                 Ok((AuthOutcome::NoMatch, None)),
                 Ok((AuthOutcome::Match, None)),
@@ -1529,7 +1604,7 @@ mod tests {
     async fn an_empty_frame_is_retried_until_a_face_arrives() {
         let verdict = verify_until(
             Duration::from_secs(12),
-            true,
+            GiveUpRetry::UnlessDark,
             scripted(vec![
                 Ok((AuthOutcome::Unavailable, Some(CaptureStatus::NoFace))),
                 Ok((AuthOutcome::Unavailable, Some(CaptureStatus::NoFace))),
@@ -1544,7 +1619,7 @@ mod tests {
     async fn darkness_is_not_retried() {
         let verdict = verify_until(
             Duration::from_secs(12),
-            true,
+            GiveUpRetry::UnlessDark,
             scripted(vec![
                 Ok((AuthOutcome::Unavailable, Some(CaptureStatus::TooDark))),
                 Ok((AuthOutcome::Match, None)),
@@ -1558,10 +1633,44 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn darkness_is_waited_out_for_the_kde_face_method() {
+        let verdict = verify_until(
+            Duration::from_secs(12),
+            GiveUpRetry::BrieflyDark,
+            scripted(vec![
+                Ok((AuthOutcome::Unavailable, Some(CaptureStatus::TooDark))),
+                Ok((AuthOutcome::Match, None)),
+            ]),
+        )
+        .await;
+        assert_eq!(verdict, Verdict::Reached(AuthOutcome::Match, None));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn lasting_darkness_is_reported_after_a_short_wait() {
+        let started = tokio::time::Instant::now();
+        let verdict = verify_until(
+            Duration::from_secs(12),
+            GiveUpRetry::BrieflyDark,
+            scripted(vec![Ok((
+                AuthOutcome::Unavailable,
+                Some(CaptureStatus::TooDark),
+            ))]),
+        )
+        .await;
+        assert_eq!(
+            verdict,
+            Verdict::Reached(AuthOutcome::Unavailable, Some(CaptureStatus::TooDark))
+        );
+        assert!(started.elapsed() >= DARK_WAIT);
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn a_give_up_is_returned_once_without_retrying() {
         let verdict = verify_until(
             Duration::from_secs(12),
-            false,
+            GiveUpRetry::Never,
             scripted(vec![
                 Ok((AuthOutcome::Unavailable, Some(CaptureStatus::NoFace))),
                 Ok((AuthOutcome::Match, None)),
@@ -1578,7 +1687,7 @@ mod tests {
     async fn retrying_stops_at_the_budget_and_reports_the_last_reason() {
         let verdict = verify_until(
             Duration::from_secs(12),
-            true,
+            GiveUpRetry::UnlessDark,
             scripted(vec![Ok((
                 AuthOutcome::Unavailable,
                 Some(CaptureStatus::NoFace),
@@ -1593,7 +1702,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_scan_that_never_returns_is_reported_as_exhausted() {
-        let verdict = verify_until(Duration::from_secs(12), true, || {
+        let verdict = verify_until(Duration::from_secs(12), GiveUpRetry::UnlessDark, || {
             std::future::pending::<Attempt<Unreachable>>()
         })
         .await;
@@ -1619,8 +1728,12 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn an_unreachable_daemon_is_not_retried() {
-        let verdict =
-            verify_until(Duration::from_secs(12), true, scripted(vec![Err("no bus")])).await;
+        let verdict = verify_until(
+            Duration::from_secs(12),
+            GiveUpRetry::UnlessDark,
+            scripted(vec![Err("no bus")]),
+        )
+        .await;
         assert_eq!(verdict, Verdict::Failed);
     }
 
@@ -1628,7 +1741,7 @@ mod tests {
     async fn a_zero_budget_does_not_scan_at_all() {
         let verdict = verify_until(
             Duration::ZERO,
-            true,
+            GiveUpRetry::UnlessDark,
             || -> std::future::Ready<Attempt<Unreachable>> {
                 panic!("must not attempt verification with no budget")
             },
