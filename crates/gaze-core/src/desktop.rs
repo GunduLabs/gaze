@@ -13,8 +13,9 @@ pub const GDM_DCONF_FACE_AUTH_KEY: &str =
 pub const GDM_FACE_OVERRIDE_PATH: &str = "/etc/dconf/db/gdm.d/99-gaze";
 pub const GDM_HOME_DIRS: [&str; 2] = ["/var/lib/gdm", "/var/lib/gdm3"];
 
-pub const KDE_FACE_PAM_FILE: &str = "/etc/pam.d/kde-fingerprint";
+pub const KDE_FINGERPRINT_PAM_FILE: &str = "/etc/pam.d/kde-fingerprint";
 pub const KDE_SMARTCARD_PAM_FILE: &str = "/etc/pam.d/kde-smartcard";
+pub const KDE_FACE_PAM_FILE: &str = "/etc/pam.d/kde-face";
 pub const PLASMALOGIN_FACE_PAM_FILE: &str = "/etc/pam.d/plasmalogin-fingerprint";
 
 /// `None` only when `dconf` itself could not answer. An unset key reads back as an empty
@@ -156,8 +157,9 @@ mod tests {
         let paths = [
             GDM_DCONF_PROFILE_PATH,
             GDM_FACE_OVERRIDE_PATH,
-            KDE_FACE_PAM_FILE,
+            KDE_FINGERPRINT_PAM_FILE,
             KDE_SMARTCARD_PAM_FILE,
+            KDE_FACE_PAM_FILE,
             PLASMALOGIN_FACE_PAM_FILE,
         ];
         for path in paths {

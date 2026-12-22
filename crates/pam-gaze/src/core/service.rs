@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::{
-    FACE_PAM_SERVICE, KDE_FACE_PAM_FILE, KDE_SMARTCARD_PAM_FILE, PLASMALOGIN_FACE_PAM_FILE,
+    FACE_PAM_SERVICE, KDE_FINGERPRINT_PAM_FILE, KDE_SMARTCARD_PAM_FILE, PLASMALOGIN_FACE_PAM_FILE,
     pam_service_name,
 };
 use gaze_core::desktop::kscreenlocker_starts_smartcard_slot;
@@ -53,7 +53,7 @@ pub fn face_auth_out_of_scope(service: Option<&str>, rhost: Option<&str>) -> boo
 
 /// Local services allowed to face-authenticate from a root PAM host.
 /// Unknown services may serve network clients without PAM_RHOST and must use passwords.
-const LOCAL_ROOT_SERVICES: [&str; 26] = [
+const LOCAL_ROOT_SERVICES: [&str; 27] = [
     "sudo",
     "sudo-i",
     "su",
@@ -70,8 +70,9 @@ const LOCAL_ROOT_SERVICES: [&str; 26] = [
     "gdm-password",
     "gdm-launch-environment",
     FACE_PAM_SERVICE,
-    KDE_FACE_PAM_SERVICE,
+    KDE_FINGERPRINT_PAM_SERVICE,
     KDE_SMARTCARD_PAM_SERVICE,
+    KDE_FACE_PAM_SERVICE,
     "kde",
     "plasmalogin",
     PLASMALOGIN_FACE_PAM_SERVICE,
@@ -116,9 +117,13 @@ pub fn service_defers_to_face_service(service: Option<&str>) -> bool {
 
 /// The two noninteractive slots KScreenLocker starts up front, either of which can hold Gaze.
 /// `kde-smartcard` is used when a fingerprint reader already owns `kde-fingerprint`.
-pub const KDE_FACE_PAM_SERVICE: &str = "kde-fingerprint";
+pub const KDE_FINGERPRINT_PAM_SERVICE: &str = "kde-fingerprint";
 
 pub const KDE_SMARTCARD_PAM_SERVICE: &str = "kde-smartcard";
+
+/// The Face unlock method of Plasma 6.8 and later, which replaces the password field while it
+/// is picked instead of running next to it.
+pub const KDE_FACE_PAM_SERVICE: &str = "kde-face";
 
 /// Plasma Login Manager's biometric helper, which runs alongside the password field instead
 /// of after it. Gaze is wired into it only on distros that ship the service.
@@ -140,11 +145,15 @@ pub(super) const OMARCHY_PASSWORD_SERVICE: &str = "omarchy-lock-password";
 
 pub(super) const OMARCHY_FINGERPRINT_SERVICE: &str = "omarchy-lock-fingerprint";
 
-fn is_kde_noninteractive_service(service: Option<&str>) -> bool {
+fn is_kde_up_front_slot(service: Option<&str>) -> bool {
     matches!(
         service,
-        Some(KDE_FACE_PAM_SERVICE | KDE_SMARTCARD_PAM_SERVICE)
+        Some(KDE_FINGERPRINT_PAM_SERVICE | KDE_SMARTCARD_PAM_SERVICE)
     )
+}
+
+fn is_kde_noninteractive_service(service: Option<&str>) -> bool {
+    is_kde_up_front_slot(service) || service == Some(KDE_FACE_PAM_SERVICE)
 }
 
 /// A slot the greeter starts by itself, with nothing to route a response back.
@@ -188,8 +197,8 @@ fn pam_service_contents(path: &str) -> Option<String> {
 /// Plasma runs several PAM services per unlock, and the password-side ones also reach Gaze.
 pub(super) fn face_slots_outranking(service: Option<&str>) -> &'static [&'static str] {
     match service {
-        Some(KDE_INTERACTIVE_SERVICE) => &[KDE_FACE_PAM_FILE, KDE_SMARTCARD_PAM_FILE],
-        Some(KDE_SMARTCARD_PAM_SERVICE) => &[KDE_FACE_PAM_FILE],
+        Some(KDE_INTERACTIVE_SERVICE) => &[KDE_FINGERPRINT_PAM_FILE, KDE_SMARTCARD_PAM_FILE],
+        Some(KDE_SMARTCARD_PAM_SERVICE) => &[KDE_FINGERPRINT_PAM_FILE],
         Some(PLASMALOGIN_INTERACTIVE_SERVICE) => &[PLASMALOGIN_FACE_PAM_FILE],
         Some(OMARCHY_PASSWORD_SERVICE | OMARCHY_FINGERPRINT_SERVICE) => &[OMARCHY_FACE_PAM_FILE],
         _ => &[],
@@ -211,12 +220,25 @@ pub fn service_cannot_be_prompted(service: Option<&str>) -> bool {
 
 /// The lock screen renders `PAM_ERROR_MSG` but discards `PAM_TEXT_INFO`.
 pub fn service_shows_only_error_messages(service: Option<&str>) -> bool {
-    is_kde_noninteractive_service(service)
+    is_kde_up_front_slot(service)
 }
 
 /// These greeters allow one `pam_authenticate` per arming, so retry inside it.
 pub fn service_retries_transient_give_up(service: Option<&str>) -> bool {
     is_unpromptable_slot(service)
+}
+
+/// KScreenLocker restarts a failed `kde-face` at once and disables the method after a few
+/// failures under two seconds apart. So Gaze spaces out dark frames itself, and must not take
+/// the restart for a second entry in the same stack.
+pub fn service_restarts_at_once(service: Option<&str>) -> bool {
+    service == Some(KDE_FACE_PAM_SERVICE)
+}
+
+/// KDE suggests copying `kde-smartcard` for this service, and Arch's ends in an optional
+/// `pam_permit`, so a module that steps aside there would unlock the screen.
+pub fn service_must_not_ignore(service: Option<&str>) -> bool {
+    service == Some(KDE_FACE_PAM_SERVICE)
 }
 
 pub fn service_retires_unavailable_slot(service: Option<&str>) -> bool {
@@ -256,7 +278,14 @@ mod tests {
 
     #[test]
     fn root_hosts_only_face_authenticate_known_local_services() {
-        for service in ["sudo", "polkit-1", "gdm-password", "sddm", "/etc/pam.d/su"] {
+        for service in [
+            "sudo",
+            "polkit-1",
+            "gdm-password",
+            "sddm",
+            "kde-face",
+            "/etc/pam.d/su",
+        ] {
             assert!(
                 root_service_is_local(Some(service), None, false),
                 "{service}"
@@ -337,12 +366,12 @@ mod tests {
         assert!(face_slots_outranking(Some(OMARCHY_FACE_PAM_SERVICE)).is_empty());
         assert_eq!(
             face_slots_outranking(Some("kde")),
-            [KDE_FACE_PAM_FILE, KDE_SMARTCARD_PAM_FILE],
+            [KDE_FINGERPRINT_PAM_FILE, KDE_SMARTCARD_PAM_FILE],
             "the password field must yield to either biometric slot"
         );
         assert_eq!(
             face_slots_outranking(Some(KDE_SMARTCARD_PAM_SERVICE)),
-            [KDE_FACE_PAM_FILE],
+            [KDE_FINGERPRINT_PAM_FILE],
             "the smartcard slot yields to the fingerprint slot, never the reverse"
         );
         assert_eq!(
@@ -351,6 +380,7 @@ mod tests {
             "one submit must not run face auth in both greeter helpers"
         );
         for service in [
+            Some(KDE_FINGERPRINT_PAM_SERVICE),
             Some(KDE_FACE_PAM_SERVICE),
             Some(PLASMALOGIN_FACE_PAM_SERVICE),
             // sddm has no up-front helper to yield to.
@@ -395,8 +425,9 @@ mod tests {
     #[test]
     fn only_greeter_started_slots_are_treated_as_unpromptable() {
         for slot in [
-            KDE_FACE_PAM_SERVICE,
+            KDE_FINGERPRINT_PAM_SERVICE,
             KDE_SMARTCARD_PAM_SERVICE,
+            KDE_FACE_PAM_SERVICE,
             PLASMALOGIN_FACE_PAM_SERVICE,
         ] {
             assert!(service_cannot_be_prompted(Some(slot)), "{slot}");
@@ -404,13 +435,21 @@ mod tests {
         }
 
         // Discarding info messages is a KScreenLocker theme quirk, not a PLM one.
-        for slot in [KDE_FACE_PAM_SERVICE, KDE_SMARTCARD_PAM_SERVICE] {
+        for slot in [KDE_FINGERPRINT_PAM_SERVICE, KDE_SMARTCARD_PAM_SERVICE] {
             assert!(service_shows_only_error_messages(Some(slot)), "{slot}");
             assert!(service_retires_unavailable_slot(Some(slot)), "{slot}");
         }
         assert!(!service_shows_only_error_messages(Some(
             PLASMALOGIN_FACE_PAM_SERVICE
         )));
+        assert!(!service_shows_only_error_messages(Some(
+            KDE_FACE_PAM_SERVICE
+        )));
+        assert!(service_retires_unavailable_slot(Some(KDE_FACE_PAM_SERVICE)));
+        assert!(service_must_not_ignore(Some(KDE_FACE_PAM_SERVICE)));
+        assert!(!service_must_not_ignore(Some(KDE_FINGERPRINT_PAM_SERVICE)));
+        assert!(service_restarts_at_once(Some(KDE_FACE_PAM_SERVICE)));
+        assert!(!service_restarts_at_once(Some(KDE_FINGERPRINT_PAM_SERVICE)));
         assert!(!service_retires_unavailable_slot(Some(
             PLASMALOGIN_FACE_PAM_SERVICE
         )));

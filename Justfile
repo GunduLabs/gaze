@@ -157,6 +157,21 @@ build-flatpak: prepare-flatpak-vendor
     mkdir -p dist/packages {{ quote(flatpak_repo_dir) }}
     flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
 
+    for attempt in 1 2 3 4; do \
+        flatpak-builder \
+            --download-only \
+            --force-clean \
+            --install-deps-from=flathub \
+            --state-dir={{ quote(flatpak_state_dir) }} \
+            --arch="$(flatpak --default-arch)" \
+            --user \
+            {{ quote(flatpak_build_dir) }} \
+            packaging/flatpak/com.gundulabs.Gaze.yaml && break; \
+        [ "$attempt" -lt 4 ] || exit 1; \
+        echo "Source download failed (attempt $attempt), retrying in $((attempt * 15))s" >&2; \
+        sleep $((attempt * 15)); \
+    done
+
     flatpak-builder \
         --force-clean \
         --disable-rofiles-fuse \

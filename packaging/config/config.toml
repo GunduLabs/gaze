@@ -79,7 +79,7 @@ abort_if_lid_closed = true
 # gazed restarts.
 abort_before_first_resume = false
 # Ask for an explicit confirmation after a face match on lock/login screens.
-# Note: the KDE biometric slots (kde-fingerprint, kde-smartcard,
+# Note: the KDE biometric slots (kde-fingerprint, kde-smartcard, kde-face,
 # plasmalogin-fingerprint) cannot be prompted because nothing routes a response
 # back. Requiring confirmation makes Gaze fall back to the password on those surfaces.
 # See `gaze doctor` and the KDE guide.
