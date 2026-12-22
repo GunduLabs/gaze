@@ -48,8 +48,11 @@ where
 
 // A typo such as `retyr` would otherwise run a different mode with nothing to explain why.
 fn log_unknown_option(arg: &str) {
-    let Ok(message) = CString::new(format!("pam_gaze: ignoring unknown module option '{arg}'"))
-    else {
+    log_warning(format!("pam_gaze: ignoring unknown module option '{arg}'"));
+}
+
+fn log_warning(message: String) {
+    let Ok(message) = CString::new(message) else {
         return;
     };
     unsafe {
@@ -92,6 +95,53 @@ unsafe fn confirm_via_polkit_dialog(pamh: PamHandle, is_internal: bool) -> c_int
     unsafe { confirm_graphical_polkit(pamh, &state, prompt_thread, is_internal) }
 }
 
+/// Bounds every daemon round trip before the scan, which has its own budget.
+const DAEMON_SETUP_TIMEOUT: Duration = Duration::from_secs(5);
+
+struct FaceSession {
+    config: gaze_core::config::Config,
+    proxy: GazeProxy<'static>,
+    is_internal: bool,
+}
+
+async fn open_face_session(username: &str, service: Option<&str>) -> Result<FaceSession, c_int> {
+    within_setup_timeout(async {
+        let (config, proxy) = setup_auth_env().await.ok_or(PAM_AUTHINFO_UNAVAIL)?;
+        if confirmation_requires_fallback(Some(&config.auth), service) {
+            return Err(PAM_IGNORE);
+        }
+
+        match enrollment_disposition(has_enrolled_faces_on(&proxy, username).await) {
+            EnrollmentDisposition::Ignore => return Err(PAM_IGNORE),
+            EnrollmentDisposition::Unavailable => return Err(PAM_AUTHINFO_UNAVAIL),
+            EnrollmentDisposition::Continue => {}
+        }
+
+        let pam_internal = gaze_core::dbus::get_pam_internal(&proxy).await;
+        let is_internal = service.is_some_and(|s| is_service_internal(s, &pam_internal));
+        Ok(FaceSession {
+            config,
+            proxy,
+            is_internal,
+        })
+    })
+    .await
+}
+
+async fn within_setup_timeout<T>(
+    setup: impl std::future::Future<Output = Result<T, c_int>>,
+) -> Result<T, c_int> {
+    timeout(DAEMON_SETUP_TIMEOUT, setup)
+        .await
+        .unwrap_or_else(|_| {
+            log_warning(format!(
+                "pam_gaze: gazed did not answer within {}s, skipping face authentication",
+                DAEMON_SETUP_TIMEOUT.as_secs()
+            ));
+            Err(PAM_AUTHINFO_UNAVAIL)
+        })
+}
+
 const RETRY_BACKOFF: Duration = Duration::from_millis(500);
 
 #[derive(Debug, PartialEq, Eq)]
@@ -129,7 +179,7 @@ async fn verify_within(
     // Running out of budget drops the attempt mid-flight, and its release guard would spawn
     // onto a runtime this call is about to drop. Give the daemon its camera back explicitly.
     if !matches!(verdict, Verdict::Reached(AuthOutcome::Match, _)) {
-        let _ = proxy.release().await;
+        release_claim(proxy).await;
     }
     verdict
 }
@@ -223,21 +273,11 @@ unsafe fn do_authenticate_sequential(pamh: PamHandle, flags: c_int, options: Pam
     let is_polkit = matches!(service, Some(ref s) if s == "polkit-1");
 
     let matched = rt.block_on(async {
-        let (config, proxy) = setup_auth_env().await.ok_or(PAM_AUTHINFO_UNAVAIL)?;
-        if confirmation_requires_fallback(Some(&config.auth), service.as_deref()) {
-            return Err(PAM_IGNORE);
-        }
-
-        match enrollment_disposition(has_enrolled_faces_on(&proxy, &username).await) {
-            EnrollmentDisposition::Ignore => return Err(PAM_IGNORE),
-            EnrollmentDisposition::Unavailable => return Err(PAM_AUTHINFO_UNAVAIL),
-            EnrollmentDisposition::Continue => {}
-        }
-
-        let pam_internal = gaze_core::dbus::get_pam_internal(&proxy).await;
-        let is_internal = service
-            .as_deref()
-            .is_some_and(|s| is_service_internal(s, &pam_internal));
+        let FaceSession {
+            config,
+            proxy,
+            is_internal,
+        } = open_face_session(&username, service.as_deref()).await?;
 
         let prompt = if is_internal {
             if is_polkit && !is_retry {
@@ -778,22 +818,14 @@ unsafe fn do_authenticate_simultaneous(
         Err(code) => return code,
     };
 
-    let Some((config, proxy)) = rt.block_on(setup_auth_env()) else {
-        return PAM_AUTHINFO_UNAVAIL;
+    let FaceSession {
+        config,
+        proxy,
+        is_internal,
+    } = match rt.block_on(open_face_session(&username, service.as_deref())) {
+        Ok(session) => session,
+        Err(code) => return code,
     };
-    if confirmation_requires_fallback(Some(&config.auth), service.as_deref()) {
-        return PAM_IGNORE;
-    }
-    match enrollment_disposition(rt.block_on(has_enrolled_faces_on(&proxy, &username))) {
-        EnrollmentDisposition::Ignore => return PAM_IGNORE,
-        EnrollmentDisposition::Unavailable => return PAM_AUTHINFO_UNAVAIL,
-        EnrollmentDisposition::Continue => {}
-    }
-
-    let pam_internal = rt.block_on(gaze_core::dbus::get_pam_internal(&proxy));
-    let is_internal = service
-        .as_deref()
-        .is_some_and(|s| is_service_internal(s, &pam_internal));
 
     let require_confirmation = confirmation_required(Some(&config.auth), service.as_deref());
     let auth = config.auth.clone();
@@ -891,7 +923,7 @@ unsafe fn do_authenticate_simultaneous(
     match select_res {
         SelectorResult::Password => {
             // The cancelled verifier's drop guard needs the runtime to run its release task.
-            let _ = rt.block_on(async { timeout(PROMPT_RETIRE_TIMEOUT, proxy.release()).await });
+            rt.block_on(release_claim(&proxy));
             unsafe { record_first_pass_verdict(pamh, FirstPassVerdict::Preempted) };
             let fallback = unsafe { wait_for_password_and_fallback(pamh, &state) };
             let _ = prompt_thread.join();
@@ -1566,6 +1598,23 @@ mod tests {
         })
         .await;
         assert_eq!(verdict, Verdict::Exhausted);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_hung_daemon_falls_back_before_the_scan() {
+        let start = tokio::time::Instant::now();
+        let result = within_setup_timeout(std::future::pending::<Result<(), c_int>>()).await;
+        assert_eq!(result, Err(PAM_AUTHINFO_UNAVAIL));
+        assert_eq!(start.elapsed(), DAEMON_SETUP_TIMEOUT);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_answer_within_the_setup_timeout_is_kept() {
+        assert_eq!(within_setup_timeout(async { Ok(1) }).await, Ok(1));
+        assert_eq!(
+            within_setup_timeout(async { Err::<(), _>(PAM_IGNORE) }).await,
+            Err(PAM_IGNORE)
+        );
     }
 
     #[tokio::test(start_paused = true)]
