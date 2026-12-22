@@ -434,13 +434,13 @@ pub(super) fn check_kde_lock_screen(
             report.warning(
                 NAME,
                 "kde-face and kde-fingerprint both run Gaze, and Plasma starts both while Face is picked, so one is refused the camera and stops for the rest of the lock",
-                format!("Keep one: run `sudo gaze-kde-pam disable` to use the Face method, or remove Gaze from {KDE_FACE_PAM_FILE}."),
+                format!("Keep one: run `sudo gaze-kde-pam enable-face` to use the Face method, or remove Gaze from {KDE_FACE_PAM_FILE}."),
             );
         } else if !face_method_on {
             report.warning(
                 NAME,
                 "kde-face runs Gaze, but the Face unlock method is not turned on, so the lock screen never offers it",
-                "Add `Face=true` under `[Authenticators]` in ~/.config/kscreenlockerrc.",
+                "Run `kwriteconfig6 --file kscreenlockerrc --group Authenticators --key Face true` without sudo.",
             );
         } else {
             report.pass(

@@ -47,3 +47,9 @@ msgstr "Autenticación facial"
 
 msgid "Gaze Settings"
 msgstr "Configuración de Gaze"
+
+msgid "Manage KDE lock screen and login authentication for Gaze"
+msgstr "Gestionar la autenticación de Gaze en el bloqueo y el inicio de sesión de KDE"
+
+msgid "Authentication is required to change Gaze face authentication on the KDE lock screen or login screen."
+msgstr "Se requiere autenticación para cambiar la autenticación facial de Gaze en la pantalla de bloqueo o de inicio de sesión de KDE."

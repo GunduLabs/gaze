@@ -30,6 +30,7 @@
         gaze-gui = final.callPackage ./packaging/nix/gui.nix { };
         gaze-gnome-extension = final.callPackage ./packaging/nix/gnome-extension.nix { };
         gaze-cinnamon-extension = final.callPackage ./packaging/nix/cinnamon-extension.nix { };
+        gaze-kcm = final.callPackage ./packaging/nix/kcm.nix { };
       };
 
       packages = forAllSystems (pkgs: rec {
@@ -37,6 +38,7 @@
         gaze-gui = pkgs.callPackage ./packaging/nix/gui.nix { };
         gaze-gnome-extension = pkgs.callPackage ./packaging/nix/gnome-extension.nix { };
         gaze-cinnamon-extension = pkgs.callPackage ./packaging/nix/cinnamon-extension.nix { };
+        gaze-kcm = pkgs.callPackage ./packaging/nix/kcm.nix { };
         default = gaze;
       });
 
@@ -52,6 +54,7 @@
               package = lib.mkDefault packages.gaze;
               gui.package = lib.mkDefault packages.gaze-gui;
               gnome.extensionPackage = lib.mkDefault packages.gaze-gnome-extension;
+              kde.settingsPackage = lib.mkDefault packages.gaze-kcm;
             };
           };
         default = gaze;
@@ -83,6 +86,7 @@
           gaze
           gaze-gui
           gaze-gnome-extension
+          gaze-kcm
           ;
       });
 

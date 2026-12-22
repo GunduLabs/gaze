@@ -482,7 +482,7 @@ jobs:
       - name: Evaluate flake packages
         run: |
           nix flake check --no-build
-          for a in gaze gaze-gui gaze-gnome-extension; do
+          for a in gaze gaze-gui gaze-gnome-extension gaze-kcm; do
             nix eval --raw ".#packages.x86_64-linux.$a.drvPath"
             echo
           done

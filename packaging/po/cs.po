@@ -47,3 +47,9 @@ msgstr "Ověřování obličejem"
 
 msgid "Gaze Settings"
 msgstr "Nastavení Gaze"
+
+msgid "Manage KDE lock screen and login authentication for Gaze"
+msgstr "Spravovat ověřování Gaze na zamykací a přihlašovací obrazovce KDE"
+
+msgid "Authentication is required to change Gaze face authentication on the KDE lock screen or login screen."
+msgstr "Pro změnu ověřování obličejem Gaze na zamykací nebo přihlašovací obrazovce KDE je vyžadováno ověření."

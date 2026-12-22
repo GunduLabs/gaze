@@ -47,3 +47,9 @@ msgstr "Xác thực khuôn mặt"
 
 msgid "Gaze Settings"
 msgstr "Cài đặt Gaze"
+
+msgid "Manage KDE lock screen and login authentication for Gaze"
+msgstr "Quản lý xác thực màn hình khóa và đăng nhập KDE cho Gaze"
+
+msgid "Authentication is required to change Gaze face authentication on the KDE lock screen or login screen."
+msgstr "Cần xác thực để thay đổi xác thực khuôn mặt của Gaze trên màn hình khóa hoặc màn hình đăng nhập KDE."
