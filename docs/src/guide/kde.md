@@ -124,6 +124,67 @@ On openSUSE and Gentoo the smartcard slot ships `pam_pkcs11 wait_for_card`, whic
 blocks with no timeout. Gaze runs above it, so face unlock is unaffected, but after
 a face non-match that module goes on holding the slot for the rest of the lock.
 
+### The Face unlock method
+
+Plasma 6.8 also has Face as an unlock method you pick on the lock screen, with a PAM
+service of its own, `kde-face`. Gaze stays in `kde-fingerprint` by default, because
+that slot needs no click and leaves the password field where it is. Face hides the
+password field while it is picked. The lock screen opens on whichever method last
+unlocked it, so Face starts by itself after a face unlock, but not after you unlock
+with a password.
+
+In return you get a Face button, Gaze's status messages on screen, and a fingerprint
+reader that keeps `kde-fingerprint` to itself, so both run at once while Face is
+picked.
+
+::: warning Use Plasma 6.8.4 or later
+Before 6.8.4, turning Face off again after a face unlock crashes the lock screen
+([KDE bug 528042](https://bugs.kde.org/show_bug.cgi?id=528042)). On those versions,
+unlock once with your password before you remove `Face=true`.
+:::
+
+To switch:
+
+1. Take Gaze out of `kde-fingerprint`, which also keeps it out across upgrades.
+   Plasma runs that slot while Face is picked, so with Gaze in both, one is refused
+   the camera and stops for the rest of the lock.
+
+   ```bash
+   sudo gaze-kde-pam disable
+   ```
+
+2. Create `/etc/pam.d/kde-face`:
+
+   ```
+   #%PAM-1.0
+   auth       requisite                    pam_nologin.so
+   -auth      requisite                    pam_faillock.so  preauth
+   -auth      [success=done default=die]   pam_gaze.so
+   auth       required                     pam_deny.so
+   account    required                     pam_permit.so
+   password   required                     pam_deny.so
+   session    required                     pam_permit.so
+   ```
+
+   Do not copy `kde-smartcard` instead. On Arch it ends in an optional `pam_permit.so`,
+   which unlocks the screen when the module above it steps aside.
+
+3. Turn the method on in `~/.config/kscreenlockerrc`:
+
+   ```ini
+   [Authenticators]
+   Face=true
+   ```
+
+4. Lock the screen and pick Face.
+
+After a miss the lock screen shows "Unlocking failed" and starts Face again. It turns
+the method off until the next lock after a few misses in quick succession, or when Gaze
+cannot run at all: no enrolled face, `gazed` stopped, or
+`require_confirmation_lock_screen` on. Click Password to carry on.
+
+To go back, delete `/etc/pam.d/kde-face` and run `sudo gaze-kde-pam enable --force`.
+
 ### One attempt per lock
 
 Before Plasma 6.8, the greeter gives a noninteractive slot a single
@@ -215,7 +276,8 @@ what has been recorded, and `faillock --reset` clears it.
 
 With `require_confirmation_lock_screen = true`, Gaze returns `PAM_IGNORE` in the
 KDE biometric slots (`kde-fingerprint`, `kde-smartcard`) and at the Plasma Login
-Manager or SDDM greeter. These services cannot present a confirmation prompt,
+Manager or SDDM greeter. In `kde-face` it returns `PAM_AUTHINFO_UNAVAIL`, so the lock
+screen marks Face as not working. These services cannot present a confirmation prompt,
 so Gaze does not scan or silently unlock without the consent you requested.
 Use your password instead; `gaze doctor` reports this fallback when the toggle
 is enabled for a wired KDE service.

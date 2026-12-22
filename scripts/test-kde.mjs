@@ -435,6 +435,7 @@ async function environment(target, features, {reader = false, module = reader, p
     const env = {...process.env,
         GAZE_KDE_PAM_FILE: join(etc, 'kde-fingerprint'),
         GAZE_KDE_SMARTCARD_PAM_FILE: join(etc, 'kde-smartcard'),
+        GAZE_KDE_FACE_PAM_FILE: join(etc, 'kde-face'),
         GAZE_KDE_LOGIN_PAM_FILES: LOGIN.map(name => join(etc, name)).join(' '),
         GAZE_KDE_LOGIN_FACE_PAM_FILE: join(etc, 'plasmalogin-fingerprint'),
         GAZE_KDE_VENDOR_PAM_DIR: vendor,
@@ -471,6 +472,7 @@ async function environment(target, features, {reader = false, module = reader, p
             return result.stdout;
         },
         status: () => spawnSync('sh', [helper, 'status'], {env, encoding: 'utf8'}).stdout,
+        warnings: () => spawnSync('sh', [helper, 'status'], {env, encoding: 'utf8'}).stderr,
         async wired() {
             const wired = [];
             for (const name of LOCK_SLOTS)
@@ -622,6 +624,17 @@ for (const target of Object.keys(targets)) {
             env.run('disable');
             assert.deepEqual(await env.files(), before);
         }, {reader: true});
+
+        scoped('status warns when the Face method and kde-fingerprint both run Gaze', async env => {
+            env.run('enable');
+            assert.doesNotMatch(env.status(), /Face method/);
+            await writeFile(join(env.etc, 'kde-face'), '-auth [success=done default=die] pam_gaze.so\nauth required pam_deny.so\n');
+            assert.match(env.status(), /Face method: enabled/);
+            assert.match(env.warnings(), /runs Gaze too/);
+            env.run('disable');
+            assert.match(env.status(), /Face method: enabled/);
+            assert.doesNotMatch(env.warnings(), /runs Gaze too/);
+        }, {plasma68: true});
 
         scoped('a fingerprint module without a reader keeps the face slot', async env => {
             env.run('enable');

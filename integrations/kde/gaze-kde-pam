@@ -7,6 +7,7 @@ set -eu
 # Plasma 6.8 and later start only the first.
 PAM_FILE=${GAZE_KDE_PAM_FILE:-/etc/pam.d/kde-fingerprint}
 SMARTCARD_PAM_FILE=${GAZE_KDE_SMARTCARD_PAM_FILE:-/etc/pam.d/kde-smartcard}
+FACE_PAM_FILE=${GAZE_KDE_FACE_PAM_FILE:-/etc/pam.d/kde-face}
 LIBEXEC_DIRS=${GAZE_KDE_LIBEXEC_DIRS:-/usr/libexec /usr/lib /usr/lib64 /usr/lib/*/libexec /usr/lib64/libexec}
 LOGIN_PAM_FILES=${GAZE_KDE_LOGIN_PAM_FILES-/etc/pam.d/plasmalogin /etc/pam.d/sddm}
 # Plasma Login Manager's up-front helper, where a distro ships one.
@@ -89,9 +90,9 @@ submit the login form (including Enter on an empty password field), exactly as a
 fingerprint reader does there, unless the greeter ships an up-front biometric
 service of its own, in which case enable-login uses that and needs no submit.
 
-Set GAZE_KDE_PAM_FILE, GAZE_KDE_SMARTCARD_PAM_FILE, GAZE_KDE_LOGIN_PAM_FILES,
-GAZE_KDE_LOGIN_FACE_PAM_FILE, GAZE_KDE_VENDOR_PAM_DIR or GAZE_KDE_STATE_DIR to
-operate on different files (used by tests).
+Set GAZE_KDE_PAM_FILE, GAZE_KDE_SMARTCARD_PAM_FILE, GAZE_KDE_FACE_PAM_FILE,
+GAZE_KDE_LOGIN_PAM_FILES, GAZE_KDE_LOGIN_FACE_PAM_FILE, GAZE_KDE_VENDOR_PAM_DIR or
+GAZE_KDE_STATE_DIR to operate on different files (used by tests).
 EOF
 }
 
@@ -726,6 +727,14 @@ status() {
 		printf 'warning: %s runs Gaze, but this Plasma only starts it once picked as the unlock method.\n' \
 			"$(effective_file "$SMARTCARD_PAM_FILE")" >&2
 		printf '         Run `sudo gaze-kde-pam enable` to move Gaze to %s.\n' "$PAM_FILE" >&2
+	fi
+	if ! smartcard_runs_up_front && has_gaze "$(effective_file "$FACE_PAM_FILE")"; then
+		printf 'lock screen Face method: enabled (%s)\n' "$(effective_file "$FACE_PAM_FILE")"
+		if has_gaze "$(effective_file "$PAM_FILE")"; then
+			printf 'warning: %s runs Gaze too, so one of them is refused the camera while Face is picked.\n' \
+				"$(effective_file "$PAM_FILE")" >&2
+			printf '         Run `sudo gaze-kde-pam disable` to keep only %s.\n' "$FACE_PAM_FILE" >&2
+		fi
 	fi
 
 	if slot_exists "$LOGIN_FACE_PAM_FILE"; then

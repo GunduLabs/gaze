@@ -10,6 +10,7 @@
 #include <unistd.h>
 
 static int prompted = 0;
+static int shows_info = 0;
 
 static int converse(int n, const struct pam_message **msg,
                     struct pam_response **resp, void *data) {
@@ -24,7 +25,9 @@ static int converse(int n, const struct pam_message **msg,
     const char *text = msg[i]->msg ? msg[i]->msg : "";
     switch (msg[i]->msg_style) {
     case PAM_TEXT_INFO:
-      printf("  [info    | not shown, sets hadPrompt] %s\n", text);
+      printf("  [info    | %s] %s\n",
+             shows_info ? "shown on the lock screen " : "not shown, sets hadPrompt",
+             text);
       break;
     case PAM_ERROR_MSG:
       printf("  [error   | shown on the lock screen ] %s\n", text);
@@ -55,6 +58,8 @@ int main(int argc, char **argv) {
   // A throwaway /etc/pam.d, so a slot can be driven against a freshly built
   // module without editing the one the real lock screen uses.
   const char *confdir = argc > 4 ? argv[4] : NULL;
+
+  shows_info = strcmp(service, "kde-face") == 0;
 
   if (rounds < 1) {
     fprintf(stderr, "rounds must be a positive number\n");
