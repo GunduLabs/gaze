@@ -712,10 +712,25 @@ Gaze manages these storage locations for you, so you do not need to configure th
 
 Models are auto-downloaded on first run if missing.
 
-Enrolled faces are stored by username, and Gaze records the UID of the account that owns them.
-If an account is deleted and a different account later gets the same name, Gaze deletes the old
-faces the first time the new account uses Gaze, so it never inherits them. Changing an account's
-UID has the same effect: enroll again afterwards.
+Enrolled faces and duress lockouts are stored by username, and Gaze records which account owns
+them. When a local account is removed from `/etc/passwd`, Gaze deletes both right away, so an
+account created later with the same name does not inherit them, even with the same UID or the same
+home directory. If `gazed` was not running, it catches up when it starts or when the account next
+uses Gaze. Renaming an account or changing its UID has the same effect: enroll again afterwards.
+Changing the password or moving the home directory does not.
+
+A new account with the same name and the same UID can still inherit the old faces when Gaze has no
+way to see the deletion:
+
+- The account was deleted and recreated while `gazed` was not running, and `/etc/passwd` was
+  changed again before it started. Gaze looks at the current file and at the backup
+  `/etc/passwd-`, which holds only the version before the last change.
+- The account was already recreated before you upgraded to a version of Gaze with this check.
+- The account is not in `/etc/passwd`, for example with LDAP, SSSD or systemd-homed. Gaze then
+  compares only the UID, because such accounts can also be missing while the network is down.
+
+In these cases run `sudo gaze clear-user --user <name>` before you delete the account, or before
+the new owner starts using it.
 
 ## Encrypt face templates with the TPM
 
@@ -839,7 +854,8 @@ max_templates = 2
 min_face_size_ratio = 0.25
 ```
 
-Increase `max_templates` if auth is unreliable in varied lighting.
+Increase `max_templates` if auth is unreliable in varied lighting. Set it to `0` to
+keep every capture set without a limit.
 
 `min_face_size_ratio` controls the smallest detected face accepted during enrollment,
 as a fraction of the frame's shorter side. The default `0.25` requires the face to
@@ -922,7 +938,8 @@ How it works:
 - A matched frame where either eye is closed never unlocks, and Gaze only unlocks after three matched frames in a row read both eyes open. A blink cannot let a coerced unlock through, and neither can a single frame where the classifier misreads a closed eye as open.
 - If an eye stays closed for `hold_ms`, Gaze rejects the attempt and locks face authentication for that user. While locked, face unlock reports itself as unavailable and falls straight through to the password prompt without touching the camera.
 - The lock is stored in `/var/lib/gaze/duress`, so a reboot or daemon restart does not clear it.
-- It clears after a successful login with your password on a service that runs as root, has `pam_gaze.so` in its auth stack, and establishes credentials afterwards: the login greeters (`gdm-password`, SDDM, LightDM, greetd), `login`, `sudo` and `su`. A fingerprint or other password-free login does not clear it, and neither do polkit prompts, which never establish credentials. Lock screens that run as you (hyprlock, swaylock, the KDE lock screen) cannot clear it, because the daemon cannot tell that a password was used there; unlock with your password and then run `sudo -v`, or log in again. Network logins such as SSH or IMAP do not clear it. You can also clear it with `gaze duress --clear`, which requires fresh administrator authentication.
+- Deleting your last face does not clear it, so enrolling a new face does not get around it either.
+- It clears after a successful login with your password on a service that runs as root, has `pam_gaze.so` in its auth stack, and establishes credentials afterwards: the login greeters (`gdm-password`, SDDM, LightDM, greetd), `login`, `sudo` and `su`. A fingerprint or other password-free login does not clear it, and neither do polkit prompts, which never establish credentials. Lock screens that run as you (hyprlock, swaylock, the KDE lock screen) cannot clear it, because the daemon cannot tell that a password was used there; unlock with your password and then run `sudo -v`, or log in again. Network logins such as SSH or IMAP do not clear it. You can also clear it with `gaze duress --clear`, which requires fresh administrator authentication. `gaze clear-user` clears it as well, and asks for the same fresh authentication while the lock is set. Deleting the account also removes it.
 
 Settings:
 

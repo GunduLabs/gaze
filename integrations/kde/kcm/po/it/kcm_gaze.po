@@ -84,6 +84,9 @@ msgstr "Avvio della registrazione…"
 msgid "Enrollment finished without saving."
 msgstr "La registrazione è terminata senza salvare."
 
+msgid "Lost contact with the Gaze daemon"
+msgstr "Connessione al servizio Gaze persa"
+
 msgid "%1 [%2s]"
 msgstr "%1 [%2s]"
 
@@ -288,8 +291,8 @@ msgstr "Registrazione"
 msgid "Maximum templates"
 msgstr "Numero massimo di modelli"
 
-msgid "Number of capture sets stored per face"
-msgstr "Numero di serie di acquisizioni salvate per volto"
+msgid "Number of capture sets stored per face. 0 means no limit"
+msgstr "Numero di serie di acquisizioni salvate per volto. 0 significa nessun limite"
 
 msgid "Minimum face size ratio"
 msgstr "Rapporto minimo della dimensione del volto"

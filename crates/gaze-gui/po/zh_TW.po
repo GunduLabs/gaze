@@ -468,8 +468,8 @@ msgstr "註冊"
 msgid "Maximum templates"
 msgstr "範本數量上限"
 
-msgid "Number of capture sets stored per face"
-msgstr "每個臉部儲存的擷取組數"
+msgid "Number of capture sets stored per face. 0 means no limit"
+msgstr "每個臉部儲存的擷取組數。0 表示不限制"
 
 msgid "Minimum face size ratio"
 msgstr "最小臉部大小比例"

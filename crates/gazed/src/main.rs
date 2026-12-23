@@ -442,6 +442,8 @@ async fn run(mut config: Config, mut config_file: Option<Vec<u8>>) -> anyhow::Re
         );
     }
 
+    daemon::watch_deleted_accounts(daemon.db.clone(), daemon.duress_lockout.clone());
+
     info!(elapsed = ?t_load.elapsed(), "Models & user DB loaded");
 
     let conn = Builder::system()

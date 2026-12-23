@@ -468,8 +468,8 @@ msgstr "Pendaftaran"
 msgid "Maximum templates"
 msgstr "Templat maksimum"
 
-msgid "Number of capture sets stored per face"
-msgstr "Jumlah set pengambilan gambar yang disimpan per wajah"
+msgid "Number of capture sets stored per face. 0 means no limit"
+msgstr "Jumlah set pengambilan gambar yang disimpan per wajah. 0 berarti tanpa batas"
 
 msgid "Minimum face size ratio"
 msgstr "Rasio ukuran wajah minimum"

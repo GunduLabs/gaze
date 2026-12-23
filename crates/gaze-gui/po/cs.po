@@ -468,8 +468,8 @@ msgstr "Registrace"
 msgid "Maximum templates"
 msgstr "Maximální počet šablon"
 
-msgid "Number of capture sets stored per face"
-msgstr "Počet sad snímků uložených pro každý obličej"
+msgid "Number of capture sets stored per face. 0 means no limit"
+msgstr "Počet sad snímků uložených pro každý obličej. 0 znamená bez omezení"
 
 msgid "Minimum face size ratio"
 msgstr "Minimální poměr velikosti obličeje"

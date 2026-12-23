@@ -99,6 +99,9 @@ msgstr "顔認証がタイムアウトしました。パスワードを入力し
 msgid "Face authentication unavailable. Please enter your password."
 msgstr "顔認証を利用できません。パスワードを入力してください。"
 
+msgid "Keyring unlock unavailable. Please enter your password."
+msgstr "キーリングのロックを解除できません。パスワードを入力してください。"
+
 msgid "Changing Gaze's settings or faces needs your password."
 msgstr "Gaze の設定や顔を変更するには、パスワードが必要です。"
 
