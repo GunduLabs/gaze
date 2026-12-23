@@ -283,14 +283,7 @@ ${SCRIPTLET_MAIN_POST}
 
 %preun
 %systemd_preun gazed.service
-%if 0%{?suse_version}
-# Remove enabled modules before definitions disappear on erase.
-# Upgrades must preserve the user's PAM mode.
-if [ "$1" -eq 0 ] && command -v pam-config >/dev/null 2>&1; then
-	pam-config -d --gaze >/dev/null 2>&1 || true
-	pam-config -d --gaze_grosshack >/dev/null 2>&1 || true
-fi
-%endif
+${SCRIPTLET_MAIN_PREUN}
 
 %postun
 %systemd_postun gazed.service

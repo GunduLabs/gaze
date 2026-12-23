@@ -14,11 +14,10 @@ gaze uninstall
 On supported Debian/Ubuntu, Fedora, openSUSE, and Arch package-manager installs,
 this command performs the full cleanup. It resets GNOME/GDM lock and login
 settings, removes system and per-user copies of the GNOME extension, reverts PAM,
-stops the daemon, removes packages (including AUR `-debug` split packages) and
-the repository, deletes `gazed` core dumps, and clears `/etc/gaze`,
-`/var/cache/gaze`, and `/var/lib/gaze`. On openSUSE, it also removes the
-`pam-config` entries, Tumbleweed repository, and signing key. Before making any
-changes, it shows you the plan and asks for confirmation.
+stops the daemon, removes packages (including AUR `-debug` split packages), the
+repository, and its signing key, deletes `gazed` core dumps, and clears `/etc/gaze`,
+`/var/cache/gaze`, and `/var/lib/gaze`. Before making any changes, it shows you
+the plan and asks for confirmation.
 
 Useful flags:
 
@@ -94,6 +93,13 @@ sudo dconf update
 
 ### Revert PAM configuration
 
+Removing the `gaze` package reverts the PAM changes Gaze made itself, so these
+commands are only needed to take Gaze out of PAM while keeping it installed, or
+if the package reported that it could not. On Fedora, removal switches back to
+the authselect profile and features you had before Gaze, unless you have
+selected another profile since. If you replaced the generated files in
+`/etc/pam.d` with your own, it leaves them alone and prints the command to run.
+
 ::: code-group
 
 ```bash [Debian/Ubuntu]
@@ -116,7 +122,15 @@ sudo pam-config --update 2>/dev/null || true
 ```
 
 ```bash [Arch Linux]
-sudo sed -i '/pam_gaze/d' /etc/pam.d/sudo
+# Gaze adds two lines: pam_gaze.so and the faillock gate above it.
+gaze_lines='/pam_gaze/d; /^-auth       requisite     pam_faillock\.so preauth$/d'
+sudo sed -i "$gaze_lines" /etc/pam.d/sudo
+if [ -f /etc/gaze/pam-arch.polkit-configured ]; then
+  # Gaze created this file, so polkit goes back to its packaged one.
+  sudo rm -f /etc/pam.d/polkit-1
+elif [ -f /etc/pam.d/polkit-1 ]; then
+  sudo sed -i "$gaze_lines" /etc/pam.d/polkit-1
+fi
 ```
 
 ```bash [Manual PAM setup]
@@ -223,7 +237,7 @@ flatpak remote-delete gundulabs
 
 ## Step 4: Remove leftover data
 
-Package removal does not delete user data, downloaded models, or configuration files that were modified. Remove these manually if you want a clean slate.
+Package removal does not delete user data, downloaded models, or configuration files that were modified. That includes `apt purge`, which keeps both `/etc/gaze` and `/var/lib/gaze`. Remove these manually if you want a clean slate.
 
 Refresh compiled GNOME settings after package removal if your package manager did not run the hook:
 

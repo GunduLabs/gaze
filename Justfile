@@ -802,6 +802,7 @@ srpm: _dist-packages _srpm-sources
     export ORT_VERSION="{{ ort_version }}"
     export CHANGELOG_DATE="$(date -u '+%a %b %d %Y')"
     export SCRIPTLET_MAIN_POST="$(cat packaging/scriptlets/postinst-rpm.sh)"
+    export SCRIPTLET_MAIN_PREUN="$(cat packaging/scriptlets/prerm-rpm.sh)"
     export SCRIPTLET_EXTENSION_POST="$(cat packaging/scriptlets/postinst-gnome-extension.sh)"
     export SCRIPTLET_EXTENSION_POSTUN="$(cat packaging/scriptlets/postrm-gnome-extension.sh)"
     export SCRIPTLET_OMARCHY_PREUN="$(cat packaging/scriptlets/prerm-omarchy.sh)"
@@ -814,7 +815,7 @@ srpm: _dist-packages _srpm-sources
 
     mkdir -p "{{ srpm_topdir }}/SPECS"
     spec="{{ srpm_topdir }}/SPECS/gaze.spec"
-    envsubst '$VERSION $PACKAGE_RELEASE $ORT_VERSION $CHANGELOG_DATE $SCRIPTLET_MAIN_POST $SCRIPTLET_EXTENSION_POST $SCRIPTLET_EXTENSION_POSTUN $SCRIPTLET_OMARCHY_PREUN $SCRIPTLET_OMARCHY_POST $SCRIPTLET_HYPRLOCK_POST $SCRIPTLET_HYPRLOCK_POSTUN $SCRIPTLET_KDE_POST $SCRIPTLET_KDE_PREUN $SCRIPTLET_KDE_POSTUN' \
+    envsubst '$VERSION $PACKAGE_RELEASE $ORT_VERSION $CHANGELOG_DATE $SCRIPTLET_MAIN_POST $SCRIPTLET_MAIN_PREUN $SCRIPTLET_EXTENSION_POST $SCRIPTLET_EXTENSION_POSTUN $SCRIPTLET_OMARCHY_PREUN $SCRIPTLET_OMARCHY_POST $SCRIPTLET_HYPRLOCK_POST $SCRIPTLET_HYPRLOCK_POSTUN $SCRIPTLET_KDE_POST $SCRIPTLET_KDE_PREUN $SCRIPTLET_KDE_POSTUN' \
         < packaging/rpm/gaze.spec.in > "$spec"
 
     {{ quote(rpmbuild) }} -bs "$spec" --define "_topdir $PWD/{{ srpm_topdir }}"
@@ -862,6 +863,7 @@ setup-hooks:
 test: prepare-ort prepare-opencv
     @{{ gui_notice }}
     {{ opencv_env }} cargo test --workspace {{ gui_exclude }} --release
+    bash scripts/test-install.sh
     bash scripts/test-keyring-pam.sh
     bash scripts/test-kwallet-pam.sh
 

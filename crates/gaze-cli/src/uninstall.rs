@@ -208,21 +208,21 @@ fn remove_suse_pam_configuration_cmd() -> String {
 
 const GUNDULABS_REPO_KEY_FINGERPRINT: &str = "505AC1C71AFEDBD5555235F6CB4FA24E5C1C7C98";
 
-// RPM key package versions use the final eight fingerprint characters.
-fn remove_zypper_repo_and_key_cmd() -> String {
-    // Match only the RPM key package derived from the Gundu Labs fingerprint.
-    let key_id = GUNDULABS_REPO_KEY_FINGERPRINT
-        .get(GUNDULABS_REPO_KEY_FINGERPRINT.len() - 8..)
-        .expect("Gundu Labs fingerprint must contain a key ID")
-        .to_ascii_lowercase();
+fn remove_rpm_repo_and_key_cmd(repo_file: &str) -> String {
+    // RPM names key packages after the whole fingerprint since version 6, and after its
+    // last eight characters before that.
+    let fingerprint = GUNDULABS_REPO_KEY_FINGERPRINT.to_ascii_lowercase();
+    let key_id = fingerprint
+        .get(fingerprint.len() - 8..)
+        .expect("Gundu Labs fingerprint must contain a key ID");
     format!(
-        "sudo rm -f /etc/zypp/repos.d/gundulabs.repo \\
+        "sudo rm -f {repo_file} \\
           /etc/pki/rpm-gpg/RPM-GPG-KEY-gundulabs; \\
           if command -v rpm >/dev/null 2>&1; then \\
             rpm -qa 'gpg-pubkey*' --qf '%{{NAME}}-%{{VERSION}}-%{{RELEASE}}\\n' 2>/dev/null | \\
             while IFS= read -r key_package; do \\
               case \"$key_package\" in \\
-                gpg-pubkey-{key_id}-*) sudo rpm -e \"$key_package\" 2>/dev/null || true ;; \\
+                gpg-pubkey-{fingerprint}-*|gpg-pubkey-{key_id}-*) sudo rpm -e \"$key_package\" 2>/dev/null || true ;; \\
               esac; \\
             done; \\
           fi"
@@ -263,7 +263,10 @@ fn append_package_manager_uninstall_steps(
                 remove_suse_pam_configuration_cmd(),
             ));
             plan.push(("Remove zypper packages", remove_zypper_packages_cmd()));
-            plan.push(("Remove zypper repo + key", remove_zypper_repo_and_key_cmd()));
+            plan.push((
+                "Remove zypper repo + key",
+                remove_rpm_repo_and_key_cmd("/etc/zypp/repos.d/gundulabs.repo"),
+            ));
         }
         PackageManager::Dnf => {
             plan.push((
@@ -274,9 +277,8 @@ fn append_package_manager_uninstall_steps(
                 ),
             ));
             plan.push((
-                "Remove dnf repo",
-                "sudo rm -f /etc/yum.repos.d/gundulabs.repo /etc/pki/rpm-gpg/RPM-GPG-KEY-gundulabs"
-                    .into(),
+                "Remove dnf repo + key",
+                remove_rpm_repo_and_key_cmd("/etc/yum.repos.d/gundulabs.repo"),
             ));
         }
         PackageManager::RpmOstree => {
@@ -340,6 +342,8 @@ fn detect_package_manager() -> Option<PackageManager> {
 }
 
 const RESTORE_OMARCHY_LOCK_STEP: &str = "Restore the stock Omarchy lock before removing Gaze";
+
+const RELOAD_SYSTEMD_CMD: &str = "sudo systemctl daemon-reload || true";
 
 fn build_uninstall_plan(keep_data: bool) -> Vec<(&'static str, String)> {
     let mut plan: Vec<(&'static str, String)> = Vec::new();
@@ -463,7 +467,7 @@ fn build_uninstall_plan(keep_data: bool) -> Vec<(&'static str, String)> {
     ));
     match init {
         InitSystem::Systemd => {
-            plan.push(("Reload systemd", "sudo systemctl daemon-reload".into()));
+            plan.push(("Reload systemd", RELOAD_SYSTEMD_CMD.into()));
         }
         InitSystem::Dinit => {
             plan.push(("Remove daemon log", format!("sudo rm -f {DINIT_LOG_PATH}")));
@@ -862,7 +866,9 @@ mod tests {
         let command = &plan[2].1;
         assert!(command.contains("/etc/zypp/repos.d/gundulabs.repo"));
         assert!(command.contains("/etc/pki/rpm-gpg/RPM-GPG-KEY-gundulabs"));
-        assert!(command.contains("gpg-pubkey-5c1c7c98-*)"));
+        assert!(command.contains(
+            "gpg-pubkey-505ac1c71afedbd5555235f6cb4fa24e5c1c7c98-*|gpg-pubkey-5c1c7c98-*)"
+        ));
         assert!(command.contains("sudo rpm -e \"$key_package\""));
         assert_eq!(
             GUNDULABS_REPO_KEY_FINGERPRINT,
@@ -881,6 +887,48 @@ mod tests {
             "invalid openSUSE repo/key cleanup shell command: {}",
             String::from_utf8_lossy(&output.stderr)
         );
+    }
+
+    #[test]
+    fn rpm_key_removal_only_touches_the_gundu_labs_key() {
+        let mut plan = Vec::new();
+        append_package_manager_uninstall_steps(&mut plan, PackageManager::Dnf);
+        let (_, command) = plan.last().unwrap();
+        for (installed, expected) in [
+            (
+                "gpg-pubkey-505ac1c71afedbd5555235f6cb4fa24e5c1c7c98-69a64ffe",
+                "erase gpg-pubkey-505ac1c71afedbd5555235f6cb4fa24e5c1c7c98-69a64ffe\n",
+            ),
+            (
+                "gpg-pubkey-5c1c7c98-69a64ffe",
+                "erase gpg-pubkey-5c1c7c98-69a64ffe\n",
+            ),
+            (
+                "gpg-pubkey-36f612dcf27f7d1a48a835e4dbfcf71c6d9f90a6-6786af3b",
+                "",
+            ),
+            ("gpg-pubkey-6d9f90a6-6786af3b", ""),
+        ] {
+            let script = format!(
+                "rpm() {{ [ \"$1\" = -e ] && echo \"erase $2\" || echo {installed}; }}; sudo() {{ [ \"$1\" = rm ] || \"$@\"; }}; {command}"
+            );
+            let output = std::process::Command::new("sh")
+                .args(["-c", &script])
+                .output()
+                .unwrap();
+            assert_eq!(String::from_utf8_lossy(&output.stdout), expected);
+        }
+    }
+
+    #[test]
+    fn failed_systemd_reload_does_not_make_removal_incomplete() {
+        let plan = vec![("Reload systemd", RELOAD_SYSTEMD_CMD.to_string())];
+        let result = execute_uninstall_plan(&Term::buffered_stdout(), &plan, |cmd| {
+            std::process::Command::new("sh")
+                .args(["-c", &format!("sudo() {{ return 1; }}; {cmd}")])
+                .status()
+        });
+        assert!(result.is_ok());
     }
 
     #[test]
@@ -997,7 +1045,10 @@ mod tests {
             ("pacman packages", remove_pacman_packages_cmd()),
             ("zypper packages", remove_zypper_packages_cmd()),
             ("suse pam", remove_suse_pam_configuration_cmd()),
-            ("zypper repo and key", remove_zypper_repo_and_key_cmd()),
+            (
+                "rpm repo and key",
+                remove_rpm_repo_and_key_cmd("/etc/yum.repos.d/gundulabs.repo"),
+            ),
         ] {
             is_valid_shell(&command).unwrap_or_else(|e| panic!("invalid {label} command: {e}"));
         }
