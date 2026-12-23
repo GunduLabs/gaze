@@ -18,14 +18,20 @@ stamp="$dest/.built"
 [ ! -f "$stamp" ] || exit 0
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-curl --proto '=https' --tlsv1.2 --fail --location --retry 3 \
-    "https://github.com/opencv/opencv/archive/refs/tags/$version.tar.gz" -o "$work/opencv.tar.gz"
-if ! echo "$sha256  $work/opencv.tar.gz" | sha256sum --check --status; then
-    echo "OpenCV $version source does not match its pinned SHA256" >&2
-    exit 1
+archive="${ORT_CACHE_DIR:-$work}/opencv-$version.tar.gz"
+verified() { echo "$sha256  $1" | sha256sum --check --status; }
+if [ ! -f "$archive" ] || ! verified "$archive"; then
+    curl --proto '=https' --tlsv1.2 --fail --location --retry 6 --retry-all-errors \
+        "https://github.com/opencv/opencv/archive/refs/tags/$version.tar.gz" -o "$work/download.tar.gz"
+    if ! verified "$work/download.tar.gz"; then
+        echo "OpenCV $version source does not match its pinned SHA256" >&2
+        exit 1
+    fi
+    mkdir -p "$(dirname "$archive")"
+    mv "$work/download.tar.gz" "$archive"
 fi
 mkdir "$work/src"
-tar --no-same-owner -xzf "$work/opencv.tar.gz" -C "$work/src" --strip-components=1
+tar --no-same-owner -xzf "$archive" -C "$work/src" --strip-components=1
 
 flags=(
     -DCMAKE_BUILD_TYPE=Release
