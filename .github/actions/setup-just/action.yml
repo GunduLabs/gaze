@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: 2026 Gundu Labs
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+name: Set up just
+description: Installs a just release from its download URL, which needs no GitHub API call.
+
+inputs:
+  just-version:
+    description: just release to install.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Install just
+      shell: sh
+      env:
+        JUST_VERSION: ${{ inputs.just-version }}
+      run: |
+        set -eu
+        case "$(uname -m)" in
+          x86_64) target="x86_64-unknown-linux-musl" ;;
+          aarch64|arm64) target="aarch64-unknown-linux-musl" ;;
+          *) echo "Unsupported just install architecture: $(uname -m)" >&2; exit 1 ;;
+        esac
+        url="https://github.com/casey/just/releases/download/${JUST_VERSION}"
+        archive="just-${JUST_VERSION}-${target}.tar.gz"
+        work="$(mktemp -d)"
+        curl --retry 6 --retry-all-errors --connect-timeout 20 -fsSL "$url/$archive" -o "$work/$archive"
+        curl --retry 6 --retry-all-errors --connect-timeout 20 -fsSL "$url/SHA256SUMS" -o "$work/SHA256SUMS"
+        (cd "$work" && grep "  ${archive}\$" SHA256SUMS | sha256sum -c -)
+        tar -xzf "$work/$archive" -C "$work" just
+        if [ "$(id -u)" -eq 0 ]; then
+          install -m 0755 "$work/just" /usr/local/bin/just
+        else
+          sudo install -m 0755 "$work/just" /usr/local/bin/just
+        fi
+        rm -rf "$work"
+        /usr/local/bin/just --version
