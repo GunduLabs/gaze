@@ -415,6 +415,20 @@ jobs:
           ${{ matrix.format == 'rpm' && 'tar' || 'sudo tar' }} -xzf "/tmp/$nfpm_archive" -C /usr/local/bin nfpm
           nfpm --version
 
+      - name: Identify runner OS
+        id: os
+        if: ${{ matrix.format == 'archlinux' }}
+        run: |
+          . /etc/os-release
+          echo "id=$ID-$VERSION_ID" >> "$GITHUB_OUTPUT"
+
+      - name: Restore static OpenCV
+        if: ${{ matrix.format == 'archlinux' }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/opencv-static
+          key: opencv-static-${{ steps.os.outputs.id }}-${{ runner.arch }}-${{ hashFiles('scripts/build-opencv.sh') }}
+
       - name: Build workspace
         if: ${{ matrix.format != 'srpm' }}
         env:
