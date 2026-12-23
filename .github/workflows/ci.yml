@@ -366,25 +366,18 @@ jobs:
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       - name: Install just
-        if: ${{ matrix.format == 'rpm' && matrix.distro != 'opensuse' }}
-        uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
+        if: ${{ matrix.format == 'rpm' }}
+        uses: ./.github/actions/setup-just
         with:
           just-version: ${{ env.JUST_VERSION }}
 
-      - name: Install Rust toolchain and just on openSUSE
+      - name: Install Rust toolchain on openSUSE
         if: ${{ matrix.distro == 'opensuse' }}
         run: |
           curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs \
             | sh -s -- -y --no-modify-path --profile minimal --default-toolchain stable
-          just_url="https://github.com/casey/just/releases/download/${JUST_VERSION}"
-          just_archive="just-${JUST_VERSION}-x86_64-unknown-linux-musl.tar.gz"
-          curl --retry 6 --retry-all-errors -fsSL "$just_url/$just_archive" -o "/tmp/$just_archive"
-          curl --retry 6 --retry-all-errors -fsSL "$just_url/SHA256SUMS" -o /tmp/just.sha256sums
-          (cd /tmp && grep "  ${just_archive}\$" just.sha256sums | sha256sum -c -)
-          tar -xzf "/tmp/$just_archive" -C /usr/local/bin just
           echo "PATH=$HOME/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" >>"$GITHUB_ENV"
           "$HOME/.cargo/bin/rustc" --version
-          just --version
 
       - name: Restore Rust cache
         if: ${{ matrix.format == 'rpm' }}
