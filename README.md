@@ -145,7 +145,7 @@ The repo is a Nix flake with packages (`gaze`, `gaze-gui`, `gaze-gnome-extension
 
 ```nix
 # flake.nix inputs
-inputs.gaze.url = "github:GunduLabs/gaze/v0.6.2";
+inputs.gaze.url = "github:GunduLabs/gaze/v0.7.0";
 
 # NixOS configuration
 imports = [ inputs.gaze.nixosModules.default ];
