@@ -421,6 +421,32 @@ impl PreparedConfig {
 }
 
 impl AuthDaemon {
+    /// A size of zero by zero means automatic; `None` keeps the stored size.
+    pub(super) async fn replace_config(
+        &self,
+        config: zbus::OwnedVariant,
+        unlock_gnome_keyring: bool,
+        unlock_kwallet: bool,
+        ir_frame_size: Option<(u32, u32)>,
+    ) -> fdo::Result<()> {
+        let mut config = gaze_core::dbus::config_update_from_property(config, unlock_gnome_keyring)
+            .map_err(|e| fdo::Error::InvalidArgs(e.to_string()))?;
+        config.storage.unlock_kwallet = unlock_kwallet;
+        config
+            .storage
+            .validate_keyring(&config.liveness)
+            .map_err(|e| fdo::Error::InvalidArgs(e.to_string()))?;
+        self.apply_config(move |current| {
+            config.cameras.set_ir_frame_size(match ir_frame_size {
+                Some(size) => (size != (0, 0)).then_some(size),
+                None => current.cameras.ir_frame_size(),
+            });
+            config.cameras.auto_rotate = current.cameras.auto_rotate;
+            Ok(config)
+        })
+        .await
+    }
+
     pub(super) async fn apply_config(
         &self,
         update: impl FnOnce(Config) -> fdo::Result<Config> + Send + 'static,

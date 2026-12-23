@@ -84,6 +84,9 @@ msgstr "Kayıt başlatılıyor…"
 msgid "Enrollment finished without saving."
 msgstr "Kayıt, kaydedilmeden sona erdi."
 
+msgid "Lost contact with the Gaze daemon"
+msgstr "Gaze hizmetiyle bağlantı kesildi"
+
 msgid "%1 [%2s]"
 msgstr "%1 [%2s]"
 
@@ -288,8 +291,8 @@ msgstr "Kayıt"
 msgid "Maximum templates"
 msgstr "En fazla şablon"
 
-msgid "Number of capture sets stored per face"
-msgstr "Yüz başına saklanan çekim kümesi sayısı"
+msgid "Number of capture sets stored per face. 0 means no limit"
+msgstr "Yüz başına saklanan çekim kümesi sayısı. 0 sınırsız anlamına gelir"
 
 msgid "Minimum face size ratio"
 msgstr "En küçük yüz boyutu oranı"

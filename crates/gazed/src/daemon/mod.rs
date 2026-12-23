@@ -21,7 +21,7 @@ use crate::liveness::{IrLivenessDetector, LivenessDetector};
 use crate::orientation::OrientationWatch;
 use crate::preview::PreviewStream;
 use crate::recognize::FaceRecognizer;
-use crate::users::{UserDatabase, UserDbError};
+use crate::users::{LocalAccounts, OwnerCheck, UserDatabase, UserDbError};
 use gaze_core::config::{CONFIG_PATH, Config};
 use gaze_core::dbus::{CaptureStatus, DbusConfig, EnrollPrompt, VerifyResult};
 use gaze_core::desktop::{
@@ -78,6 +78,7 @@ const VERIFY_NO_USABLE_TIMEOUT: Duration = Duration::from_secs(8);
 const VERIFY_SERIAL_RGB_BUDGET: Duration = Duration::from_secs(4);
 const LID_SLEEP_WAIT: Duration = Duration::from_secs(3);
 const SSH_PROC_CHAIN_MAX_DEPTH: usize = 16;
+const EXTENSION_LOG_INTERVAL: Duration = Duration::from_secs(10);
 
 /// Aborts the claim's timeout task once the last copy of the claim is gone.
 pub struct ClaimTimeout(tokio::task::AbortHandle);
@@ -210,6 +211,26 @@ fn forget_pam_internal_sender(
         !senders.is_empty()
     });
     removed
+}
+
+/// Extensions register again before every dialog, so only a changed status is worth logging,
+/// and flipping it back and forth must not flood the journal either.
+fn extension_status_is_news(uid: u32, active: bool, now: Instant) -> bool {
+    static LOGGED: std::sync::Mutex<Vec<(u32, bool, Instant)>> = std::sync::Mutex::new(Vec::new());
+    let mut logged = LOGGED.lock().unwrap_or_else(|error| error.into_inner());
+    match logged
+        .iter_mut()
+        .find(|(logged_uid, ..)| *logged_uid == uid)
+    {
+        Some((_, last, at)) => {
+            if *last == active || now.duration_since(*at) < EXTENSION_LOG_INTERVAL {
+                return false;
+            }
+            (*last, *at) = (active, now);
+        }
+        None => logged.push((uid, active, now)),
+    }
+    true
 }
 
 fn add_pam_internal_service(
@@ -625,6 +646,19 @@ mod tests {
     use std::sync::Arc;
     use tokio::sync::oneshot::error::TryRecvError;
     use tokio::sync::{Mutex, oneshot, watch};
+
+    #[test]
+    fn repeated_extension_registrations_are_logged_once() {
+        let uid = 4_000_000;
+        let start = Instant::now();
+        let after = |secs| start + Duration::from_secs(secs);
+        assert!(extension_status_is_news(uid, true, start));
+        assert!(!extension_status_is_news(uid, true, after(60)));
+        assert!(extension_status_is_news(uid, false, after(60)));
+        assert!(!extension_status_is_news(uid, true, after(61)));
+        assert!(extension_status_is_news(uid, true, after(75)));
+        assert!(extension_status_is_news(uid + 1, true, after(75)));
+    }
 
     #[test]
     fn ir_models_are_needed_only_for_a_configured_ir_source() {

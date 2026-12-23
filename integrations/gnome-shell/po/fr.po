@@ -99,6 +99,9 @@ msgstr "Le délai d’authentification faciale a expiré. Veuillez saisir votre 
 msgid "Face authentication unavailable. Please enter your password."
 msgstr "Authentification faciale indisponible. Veuillez saisir votre mot de passe."
 
+msgid "Keyring unlock unavailable. Please enter your password."
+msgstr "Déverrouillage du trousseau indisponible. Veuillez saisir votre mot de passe."
+
 msgid "Changing Gaze's settings or faces needs your password."
 msgstr "Votre mot de passe est nécessaire pour modifier les paramètres ou les visages de Gaze."
 

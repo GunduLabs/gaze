@@ -15,8 +15,8 @@ ExecStart=/usr/bin/gazed
 TimeoutStartSec=30min
 Restart=on-failure
 RestartSec=5
-# 78 is gaze_core::cpu::EXIT_UNSUPPORTED_CPU (no AVX2) and 77 is gazed's template-storage
-# block (no TPM, or untrusted templates): restarting can only reproduce either exit.
+# 78 is gaze_core::cpu::EXIT_UNSUPPORTED_CPU (no AVX2) and 77 is gazed waiting for a repair
+# (malformed config, no TPM, unusable key or templates): restarting only reproduces either.
 RestartPreventExitStatus=78 77
 StateDirectory=gaze
 StateDirectoryMode=0700

@@ -84,6 +84,9 @@ msgstr "Начинается регистрация…"
 msgid "Enrollment finished without saving."
 msgstr "Регистрация завершилась без сохранения."
 
+msgid "Lost contact with the Gaze daemon"
+msgstr "Потеряна связь со службой Gaze"
+
 msgid "%1 [%2s]"
 msgstr "%1 [%2s]"
 
@@ -288,8 +291,8 @@ msgstr "Регистрация"
 msgid "Maximum templates"
 msgstr "Максимум шаблонов"
 
-msgid "Number of capture sets stored per face"
-msgstr "Количество наборов снимков, хранимых для каждого лица"
+msgid "Number of capture sets stored per face. 0 means no limit"
+msgstr "Количество наборов снимков, хранимых для каждого лица. 0 — без ограничений"
 
 msgid "Minimum face size ratio"
 msgstr "Минимальный относительный размер лица"

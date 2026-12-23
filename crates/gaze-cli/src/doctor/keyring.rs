@@ -132,7 +132,16 @@ pub(super) fn gdm_face_stack_passes_the_token(contents: &str) -> bool {
                 if deny.1 != "requisite" || deny.2 != "pam_deny.so" {
                     return false;
                 }
-                &after_gaze[1..]
+                match after_gaze.get(1) {
+                    Some(entry)
+                        if entry.1 == "required"
+                            && entry.2 == "pam_faillock.so"
+                            && faillock_mode(entry.3, "authsucc") =>
+                    {
+                        &after_gaze[2..]
+                    }
+                    _ => &after_gaze[1..],
+                }
             } else if control.split_ascii_whitespace().eq([
                 "[success=2",
                 "auth_err=ignore",
@@ -292,6 +301,33 @@ pub(super) fn report_keyring_off(report: &mut Report, oo7_stays_locked_at_face_l
     }
 }
 
+fn counts_rejected_faces(contents: &str) -> bool {
+    contents.lines().filter_map(pam_entry).any(|entry| {
+        entry.0 == "auth"
+            && entry.2 == "pam_faillock.so"
+            && entry.3.split_ascii_whitespace().any(|o| o == "authfail")
+    })
+}
+
+pub(super) fn check_face_lockout(report: &mut Report) {
+    let path = format!("/etc/pam.d/{GDM_FACE_PAM_SERVICE}");
+    if read_pam_service(&path).is_some_and(|contents| counts_rejected_faces(&contents)) {
+        report.warning(
+            "Face lockout",
+            format!(
+                "{path} counts rejected faces in pam_faillock, so someone else at the camera can \
+                 lock out your correct password"
+            ),
+            format!(
+                "This edited file was kept on upgrade. Replace it with the packaged stack (look \
+                 for {path}.rpmnew, .pacnew or .dpkg-dist), or delete its \
+                 `pam_faillock.so authfail` line and change the pam_gaze.so control to \
+                 `[success=1 default=ignore]`."
+            ),
+        );
+    }
+}
+
 pub(super) fn check_keyring(report: &mut Report, username: &str, config: Option<&Config>) {
     let Some(config) = config else {
         return;
@@ -358,9 +394,9 @@ pub(super) fn check_keyring(report: &mut Report, username: &str, config: Option<
                 format!(
                     "This file is preserved across upgrades. Replace it with the packaged stack \
                      (look for /etc/pam.d/{GDM_FACE_PAM_SERVICE}.rpmnew, .pacnew or .dpkg-dist), \
-                     or restore the packaged faillock preauth/authfail/authsucc gates. Gaze uses \
-                     `[success=2 auth_err=ignore default=1]`, followed by \
-                     `auth [default=die] pam_faillock.so authfail`, `auth requisite pam_deny.so`, \
+                     or restore the packaged auth lines. Gaze uses \
+                     `auth requisite pam_faillock.so preauth`, \
+                     `auth [success=1 default=ignore] pam_gaze.so`, `auth requisite pam_deny.so`, \
                      `auth required pam_faillock.so authsucc`, then \
                      `-auth optional pam_gnome_keyring.so use_authtok` and \
                      `-auth optional pam_oo7.so`, plus \
@@ -762,6 +798,23 @@ mod tests {
     }
 
     #[test]
+    fn a_stack_that_counts_rejected_faces_is_recognized() {
+        for template in ["gdm-face", "gdm-face.arch", "gdm-face.deb", "gdm-face.suse"] {
+            let path =
+                concat!(env!("CARGO_MANIFEST_DIR"), "/../../packaging/pam/").to_string() + template;
+            let contents = std::fs::read_to_string(&path).expect(template);
+            assert!(contents.contains("pam_faillock.so preauth"), "{template}");
+            assert!(!counts_rejected_faces(&contents), "{template}");
+        }
+        assert!(counts_rejected_faces(
+            "auth [default=die] /usr/lib/security/pam_faillock.so authfail deny=3"
+        ));
+        assert!(!counts_rejected_faces(
+            "# auth [default=die] pam_faillock.so authfail"
+        ));
+    }
+
+    #[test]
     fn faillock_handoffs_require_the_correct_jumps_and_gates() {
         let valid = "auth [success=2 auth_err=ignore default=1] /usr/lib/security/pam_gaze.so\n\
             auth [default=die] pam_faillock.so authfail deny=3\n\
@@ -811,6 +864,14 @@ mod tests {
         assert!(gdm_face_stack_passes_the_token(valid));
         assert!(gdm_face_stack_passes_the_token(
             &valid.replace("auth required pam_permit.so\n", "")
+        ));
+        let clears_failures = valid.replace(
+            "auth required pam_permit.so\n",
+            "auth required pam_faillock.so authsucc\nauth required pam_permit.so\n",
+        );
+        assert!(gdm_face_stack_passes_the_token(&clears_failures));
+        assert!(!gdm_face_stack_passes_the_token(
+            &clears_failures.replace("authsucc", "authfail")
         ));
         for broken in [
             valid.replace(

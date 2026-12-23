@@ -6,7 +6,8 @@ use crate::dialog::config::show_config_dialog;
 use crate::i18n::{tr, trf};
 use gaze_core::dbus::{
     CaptureStatus, DaemonState, GazeProxy, connect_gaze, dbus_error_message,
-    dbus_is_file_not_found, dbus_is_not_activatable, gazed_unit_state_on, load_config_from_daemon,
+    dbus_is_file_not_found, dbus_is_not_activatable, gazed_unit_state_on, load_cameras_from_daemon,
+    load_config_from_daemon,
 };
 use gaze_core::init::InitSystem;
 use gtk4::glib;
@@ -75,6 +76,15 @@ fn add_toast(window: &libadwaita::ApplicationWindow, text: impl AsRef<str>) -> l
         overlay.add_toast(toast.clone());
     }
     toast
+}
+
+pub(crate) fn close_on_escape(window: &libadwaita::Window) {
+    let shortcuts = gtk4::ShortcutController::new();
+    shortcuts.add_shortcut(gtk4::Shortcut::new(
+        gtk4::ShortcutTrigger::parse_string("Escape"),
+        Some(gtk4::NamedAction::new("window.close")),
+    ));
+    window.add_controller(shortcuts);
 }
 
 pub(crate) fn show_error(window: &libadwaita::ApplicationWindow, title: &str, detail: &str) {
@@ -297,7 +307,7 @@ impl StatusView {
     fn set_child(&self, child: Option<&impl IsA<gtk4::Widget>>) {
         self.slot.set_child(child);
         self.slot
-            .set_visible(child.is_some_and(|child| child.as_ref().is_visible()));
+            .set_visible(child.is_some_and(|child| child.as_ref().get_visible()));
     }
 
     fn set_action_visible(&self, visible: bool) {
@@ -430,8 +440,8 @@ async fn begin_face_capture(
         futures::future::Either::Right(_) => false,
     };
 
-    let camera = match load_config_from_daemon(proxy).await {
-        Ok(cfg) => capture::CameraSetup::from_config(&cfg.cameras),
+    let camera = match load_cameras_from_daemon(proxy).await {
+        Ok(cameras) => capture::CameraSetup::from_config(&cameras),
         Err(_) => capture::CameraSetup::fallback(),
     };
     let feed = capture::prepare_camera_feed(&camera);
@@ -789,6 +799,8 @@ pub fn build_window(app: &libadwaita::Application, username: &str) {
 
                     let mut diagnostics = proxy.receive_verify_diagnostic().await.ok();
 
+                    let cameras = load_cameras_from_daemon(&proxy).await.unwrap_or_default();
+
                     if proxy.verify_start("any").await.is_err() {
                         let _ = proxy.release().await;
                         finish(tr("Could not start recognition. Run gaze doctor and check that a usable face profile is enrolled."), TestOutcome::Failed);
@@ -800,7 +812,6 @@ pub fn build_window(app: &libadwaita::Application, username: &str) {
 
                     // Without a deadline of its own the button stays stuck for as long as the
                     // daemon withholds a verdict.
-                    let cameras = gaze_core::config::Config::load().unwrap_or_default().cameras;
                     let deadline =
                         glib::timeout_future(gaze_core::dbus::verify_client_timeout(&cameras));
                     let mut deadline = std::pin::pin!(deadline);

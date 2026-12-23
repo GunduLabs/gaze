@@ -451,7 +451,7 @@ in
             TimeoutStartSec = "30min";
             Restart = "on-failure";
             RestartSec = 5;
-            # 78 is gaze_core::cpu::EXIT_UNSUPPORTED_CPU (no AVX2), 77 a template-storage block.
+            # 78 is gaze_core::cpu::EXIT_UNSUPPORTED_CPU (no AVX2), 77 needs a repair first.
             RestartPreventExitStatus = "78 77";
             StateDirectory = "gaze";
             StateDirectoryMode = "0700";
@@ -649,8 +649,7 @@ in
         security.pam.services."gdm-face".text = ''
           auth       required                     pam_env.so
           auth       requisite                    ${pamPackage}/lib/security/pam_faillock.so preauth
-          auth       [success=2 auth_err=ignore default=1] ${cfg.package}/lib/security/pam_gaze.so
-          auth       [default=die]                 ${pamPackage}/lib/security/pam_faillock.so authfail
+          auth       [success=1 default=ignore]    ${cfg.package}/lib/security/pam_gaze.so
           auth       requisite                    pam_deny.so
           auth       required                     ${pamPackage}/lib/security/pam_faillock.so authsucc
           auth       required                     pam_permit.so
