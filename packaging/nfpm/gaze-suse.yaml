@@ -16,6 +16,21 @@ homepage: "https://gaze.gundulabs.com"
 license: "GPL-3.0-or-later"
 
 contents:
+  - dst: "/etc/gaze"
+    type: "dir"
+    packager: rpm
+  - dst: "/usr/lib/gaze"
+    type: "dir"
+    packager: rpm
+  - dst: "/usr/share/gaze"
+    type: "dir"
+    packager: rpm
+  - dst: "/usr/share/licenses/gaze"
+    type: "dir"
+    packager: rpm
+  - dst: "/usr/share/licenses/gaze/onnxruntime"
+    type: "dir"
+    packager: rpm
   - src: "target/release/onnxruntime-LICENSE"
     dst: "/usr/share/licenses/gaze/onnxruntime/LICENSE"
     file_info:

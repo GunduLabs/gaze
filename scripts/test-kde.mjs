@@ -449,6 +449,11 @@ async function environment(target, features, {reader = false, module = reader, p
     const busctl = join(root, 'busctl');
     await writeFile(busctl, `#!/bin/sh\necho '${reader ? 'ao 1 "/net/reactivated/Fprint/Device/0"' : 'ao 0'}'\n`, {mode: 0o755});
     for (const module of modules) await writeFile(join(security, module), '');
+    // Leaves a partial file behind, as a full disk does.
+    const brokenCopy = join(root, 'broken-copy');
+    await mkdir(brokenCopy);
+    await writeFile(join(brokenCopy, 'cp'), '#!/bin/sh\nfor last; do :; done\n' +
+        'case "$last" in */"$FAIL_COPY") : >"$last"; exit 1 ;; esac\nPATH=${PATH#*:} exec cp "$@"\n', {mode: 0o755});
     const env = {...process.env,
         GAZE_KDE_PAM_FILE: join(etc, 'kde-fingerprint'),
         GAZE_KDE_SMARTCARD_PAM_FILE: join(etc, 'kde-smartcard'),
@@ -488,8 +493,9 @@ async function environment(target, features, {reader = false, module = reader, p
             assert.equal(result.status, 0, `gaze-kde-pam ${args.join(' ')}\n${result.stdout}${result.stderr}`);
             return result.stdout;
         },
-        fail(...args) {
-            const result = spawnSync('sh', [helper, ...args], {env, encoding: 'utf8'});
+        fail(command, {failCopy} = {}) {
+            const PATH = failCopy ? `${brokenCopy}:${process.env.PATH}` : process.env.PATH;
+            const result = spawnSync('sh', [helper, command], {env: {...env, PATH, FAIL_COPY: failCopy}, encoding: 'utf8'});
             assert.notEqual(result.status, 0);
             return result.stderr;
         },
@@ -748,6 +754,41 @@ for (const target of Object.keys(targets)) {
             env.run('enable-login');
             env.run('disable-login');
             assert.deepEqual(await env.files(), before);
+        });
+
+        scoped('disable-login fails when a login stack still runs Gaze', async env => {
+            env.run('enable-login');
+            const service = LOGIN.find(env.exists);
+            const file = join(env.etc, service);
+            const enabled = await readFile(file, 'utf8');
+            await writeFile(file, enabled.replaceAll(`${END}\n`, ''));
+            assert.match(env.fail('disable-login'), /face login is still on/);
+            await writeFile(file, enabled);
+            env.run('disable-login');
+            assert.equal(env.run('query'), 'lock-screen=off\nlogin=off\n');
+        });
+
+        scoped('a failed enable-login leaves every login stack and the opt-in as they were', async env => {
+            const broken = LOGIN.findLast(env.exists);
+            await rm(join(env.etc, broken), {force: true});
+            await rm(join(env.vendor, broken), {force: true});
+            await writeFile(join(env.vendor, broken), 'session required pam_permit.so\n');
+            const before = await env.files();
+            assert.match(env.fail('enable-login'), /Face login was left off/);
+            assert.deepEqual(await env.files(), before);
+            env.run('enable');
+            assert.match(env.run('query'), /login=off/);
+        });
+
+        scoped('enable-login fails when a login stack cannot be copied', async env => {
+            const broken = LOGIN.findLast(env.exists);
+            await rm(join(env.etc, broken), {force: true});
+            await rm(join(env.vendor, broken), {force: true});
+            await writeFile(join(env.vendor, broken), 'auth required pam_unix.so\n');
+            const before = await env.files();
+            assert.match(env.fail('enable-login', {failCopy: broken}), /Could not copy/);
+            assert.deepEqual(await env.files(), before);
+            assert.match(env.run('query'), /login=off/);
         });
     }
 }

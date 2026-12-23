@@ -479,10 +479,16 @@ ensure_local_copy() {
 	[ -f "$(vendor_file "$slot")" ] || return 0
 
 	mkdir -p "$(dirname "$slot")"
-	cp -p "$(vendor_file "$slot")" "$slot" || return 1
+	cp -p "$(vendor_file "$slot")" "$slot" || {
+		# A partial copy would shadow the intact vendor stack.
+		rm -f "$slot"
+		printf 'Could not copy %s to %s.\n' "$(vendor_file "$slot")" "$slot" >&2
+		return 1
+	}
 	mkdir -p "$STATE_DIR" 2>/dev/null || true
 	: >"$(created_flag "$slot")" 2>/dev/null || true
 	file_sum "$(vendor_file "$slot")" >"$(vendor_sum_flag "$slot")" 2>/dev/null || true
+	record_installed "$slot"
 	printf 'Copied %s to %s so the vendor stack is not shadowed.\n' \
 		"$(vendor_file "$slot")" "$slot"
 }
@@ -724,19 +730,22 @@ enable_login() {
 		return 1
 	fi
 
-	mkdir -p "$STATE_DIR" 2>/dev/null || true
-	: >"$(login_flag)" 2>/dev/null || true
-
 	login_failed=0
 	enable_login_face || login_failed=1
 
 	login_targets | {
 		targets_failed=0
 		while read -r service; do
-			ensure_local_copy "$service" || continue
+			ensure_local_copy "$service" || {
+				targets_failed=1
+				continue
+			}
 			effective=$(effective_file "$service")
 			if grep -qF "$BEGIN_MARKER" "$effective"; then
-				remove_block "$service" || exit 1
+				remove_block "$service" || {
+					targets_failed=1
+					continue
+				}
 			fi
 			if has_gaze "$effective"; then
 				printf 'Gaze is already referenced by %s.\n' "$effective"
@@ -755,8 +764,15 @@ enable_login() {
 
 	if [ "$login_failed" -eq 1 ]; then
 		printf 'Gaze could not be added to every KDE login stack; see the messages above.\n' >&2
+		# An earlier opt-in stays recorded so the next upgrade retries it.
+		if [ ! -f "$(login_flag)" ] && unwire_login; then
+			printf 'Face login was left off.\n' >&2
+		fi
 		return 1
 	fi
+
+	mkdir -p "$STATE_DIR" 2>/dev/null || true
+	: >"$(login_flag)" 2>/dev/null || true
 
 	if slot_exists "$LOGIN_FACE_PAM_FILE"; then
 		cat <<'EOF'
@@ -782,15 +798,22 @@ Without enrollment, KWallet stays locked until you unlock it in the session.
 EOF
 }
 
+unwire_login() {
+	unwire_failed=0
+	for service in $LOGIN_PAM_FILES $LOGIN_FACE_PAM_FILE; do
+		[ -f "$service" ] || continue
+		unwire_slot "$service" 'from the KDE login greeter' || [ $? -eq "$NOTHING_TO_REMOVE" ] || unwire_failed=1
+	done
+	[ "$unwire_failed" -eq 0 ] && return 0
+	printf 'Gaze could not be removed from every KDE login stack, so face login is still on; see the messages above.\n' >&2
+	return 1
+}
+
 disable_login() {
 	require_root disable-login || return 1
 
 	rm -f "$(login_flag)"
-
-	for service in $LOGIN_PAM_FILES $LOGIN_FACE_PAM_FILE; do
-		[ -f "$service" ] || continue
-		unwire_slot "$service" 'from the KDE login greeter' || true
-	done
+	unwire_login
 }
 
 wiring_state() {
