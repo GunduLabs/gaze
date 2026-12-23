@@ -84,6 +84,9 @@ msgstr "등록을 시작하는 중…"
 msgid "Enrollment finished without saving."
 msgstr "저장하지 않고 등록이 종료되었습니다."
 
+msgid "Lost contact with the Gaze daemon"
+msgstr "Gaze 데몬과의 연결이 끊어졌습니다"
+
 msgid "%1 [%2s]"
 msgstr "%1 [%2s]"
 
@@ -288,8 +291,8 @@ msgstr "등록"
 msgid "Maximum templates"
 msgstr "최대 템플릿 수"
 
-msgid "Number of capture sets stored per face"
-msgstr "얼굴별로 저장할 촬영 세트 수"
+msgid "Number of capture sets stored per face. 0 means no limit"
+msgstr "얼굴별로 저장할 촬영 세트 수. 0은 제한 없음을 의미합니다"
 
 msgid "Minimum face size ratio"
 msgstr "최소 얼굴 크기 비율"

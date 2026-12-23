@@ -468,8 +468,8 @@ msgstr "登録"
 msgid "Maximum templates"
 msgstr "テンプレートの最大数"
 
-msgid "Number of capture sets stored per face"
-msgstr "顔ごとに保存する撮影セットの数"
+msgid "Number of capture sets stored per face. 0 means no limit"
+msgstr "顔ごとに保存する撮影セットの数。0 は無制限です"
 
 msgid "Minimum face size ratio"
 msgstr "顔の最小サイズ比"

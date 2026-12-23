@@ -468,8 +468,8 @@ msgstr "Đăng ký"
 msgid "Maximum templates"
 msgstr "Số mẫu tối đa"
 
-msgid "Number of capture sets stored per face"
-msgstr "Số bộ ảnh chụp được lưu cho mỗi khuôn mặt"
+msgid "Number of capture sets stored per face. 0 means no limit"
+msgstr "Số bộ ảnh chụp được lưu cho mỗi khuôn mặt. 0 nghĩa là không giới hạn"
 
 msgid "Minimum face size ratio"
 msgstr "Tỷ lệ kích thước khuôn mặt tối thiểu"

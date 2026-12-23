@@ -22,7 +22,8 @@ K_PLUGIN_CLASS_WITH_JSON(GazeKcm, "kcm_gaze.json")
 
 namespace
 {
-constexpr int TestTimeoutMs = 20000;
+// Used when the daemon predates VerifyTimeoutMs.
+constexpr int DefaultTestTimeoutMs = 20000;
 constexpr int TestResultMs = 4000;
 
 QString enrollPrompt(const QString &id)
@@ -131,7 +132,6 @@ GazeKcm::GazeKcm(QObject *parent, const KPluginMetaData &data)
     bus.connect(GazeBus::Service, GazeBus::Path, GazeBus::Service, QStringLiteral("VerifyDiagnostic"), this, SLOT(onVerifyDiagnostic(QDBusMessage)));
 
     m_testTimeout.setSingleShot(true);
-    m_testTimeout.setInterval(TestTimeoutMs);
     connect(&m_testTimeout, &QTimer::timeout, this, [this] {
         if (m_testState != QLatin1String("running")) {
             return;
@@ -148,7 +148,8 @@ GazeKcm::GazeKcm(QObject *parent, const KPluginMetaData &data)
         Q_EMIT testChanged();
     });
 
-    auto *watcher = new QDBusServiceWatcher(QString(GazeBus::Service), bus, QDBusServiceWatcher::WatchForRegistration, this);
+    auto *watcher = new QDBusServiceWatcher(QString(GazeBus::Service), bus, QDBusServiceWatcher::WatchForRegistration | QDBusServiceWatcher::WatchForUnregistration, this);
+    connect(watcher, &QDBusServiceWatcher::serviceUnregistered, this, &GazeKcm::serviceLost);
     connect(watcher, &QDBusServiceWatcher::serviceRegistered, this, [this] {
         refresh();
         m_settings.load();
@@ -286,6 +287,16 @@ void GazeKcm::finishEnroll(const QString &state, const QString &prompt)
     refresh();
 }
 
+void GazeKcm::serviceLost()
+{
+    const QString lost = i18n("Lost contact with the Gaze daemon");
+    if (m_enrollState == QLatin1String("running")) {
+        finishEnroll(QStringLiteral("failed"), lost);
+    } else if (m_testState == QLatin1String("running")) {
+        finishTest(QStringLiteral("failed"), lost);
+    }
+}
+
 void GazeKcm::startEnroll(const QString &name)
 {
     if (busy()) {
@@ -396,9 +407,24 @@ void GazeKcm::testFace()
     m_testDiagnostic.clear();
     m_testState = QStringLiteral("running");
     Q_EMIT testChanged();
+    call(QStringLiteral("VerifyTimeoutMs"), {}, [this](const QDBusMessage &reply) {
+        if (m_testState != QLatin1String("running")) {
+            return;
+        }
+        const bool known = reply.type() != QDBusMessage::ErrorMessage;
+        m_testTimeout.setInterval(known ? int(reply.arguments().value(0).toUInt()) : DefaultTestTimeoutMs);
+        startTest();
+    });
+}
+
+void GazeKcm::startTest()
+{
     claimAnd(
         QStringLiteral("VerifyStart"), {QStringLiteral("any")},
         [this](const QString &error) {
+            if (m_testState != QLatin1String("running")) {
+                return;
+            }
             setError(error);
             finishTest(QStringLiteral("failed"));
         },

@@ -84,6 +84,9 @@ msgstr "正在開始註冊…"
 msgid "Enrollment finished without saving."
 msgstr "註冊已結束，但未儲存。"
 
+msgid "Lost contact with the Gaze daemon"
+msgstr "與 Gaze 服務失去連線"
+
 msgid "%1 [%2s]"
 msgstr "%1 [%2s]"
 
@@ -288,8 +291,8 @@ msgstr "註冊"
 msgid "Maximum templates"
 msgstr "範本數量上限"
 
-msgid "Number of capture sets stored per face"
-msgstr "每個臉部儲存的擷取組數"
+msgid "Number of capture sets stored per face. 0 means no limit"
+msgstr "每個臉部儲存的擷取組數。0 表示不限制"
 
 msgid "Minimum face size ratio"
 msgstr "最小臉部大小比例"

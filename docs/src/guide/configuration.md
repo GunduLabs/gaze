@@ -831,7 +831,8 @@ max_templates = 2
 min_face_size_ratio = 0.25
 ```
 
-Increase `max_templates` if auth is unreliable in varied lighting.
+Increase `max_templates` if auth is unreliable in varied lighting. Set it to `0` to
+keep every capture set without a limit.
 
 `min_face_size_ratio` controls the smallest detected face accepted during enrollment,
 as a fraction of the frame's shorter side. The default `0.25` requires the face to
