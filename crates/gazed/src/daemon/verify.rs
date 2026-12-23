@@ -539,10 +539,16 @@ impl AuthDaemon {
         pam_service: Option<String>,
         require_keyring: bool,
     ) -> fdo::Result<()> {
-        if Self::face_barred_for_admin_prompt(pam_service.as_deref()) {
-            return Err(fdo::Error::AccessDenied(
-                gaze_core::dbus::FACE_BARRED_FOR_ADMIN_PROMPT.into(),
-            ));
+        if Self::is_polkit_service(pam_service.as_deref()) {
+            let agent_uid = Self::caller_pid(&header)
+                .await
+                .ok()
+                .and_then(|pid| Self::polkit_agent_uid_at(std::path::Path::new("/proc"), pid));
+            if Self::face_barred_for_admin_prompt(agent_uid) {
+                return Err(fdo::Error::AccessDenied(
+                    gaze_core::dbus::FACE_BARRED_FOR_ADMIN_PROMPT.into(),
+                ));
+            }
         }
         let claim = self.check_claim(&header).await?;
         let (caller_uid, target_uid) = Self::ensure_claim_camera_access(&header, &claim).await?;

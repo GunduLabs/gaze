@@ -99,6 +99,9 @@ msgstr "臉部驗證逾時。請輸入密碼。"
 msgid "Face authentication unavailable. Please enter your password."
 msgstr "無法使用臉部驗證。請輸入密碼。"
 
+msgid "Keyring unlock unavailable. Please enter your password."
+msgstr "無法解鎖鑰匙圈。請輸入密碼。"
+
 msgid "Changing Gaze's settings or faces needs your password."
 msgstr "變更 Gaze 的設定或臉部需要您的密碼。"
 

@@ -99,6 +99,9 @@ msgstr "Yüz kimlik doğrulaması zaman aşımına uğradı. Lütfen parolanız�
 msgid "Face authentication unavailable. Please enter your password."
 msgstr "Yüz kimlik doğrulaması kullanılamıyor. Lütfen parolanızı girin."
 
+msgid "Keyring unlock unavailable. Please enter your password."
+msgstr "Anahtarlık kilidi açılamıyor. Lütfen parolanızı girin."
+
 msgid "Changing Gaze's settings or faces needs your password."
 msgstr "Gaze ayarlarını veya yüzlerini değiştirmek için parolanız gerekiyor."
 

@@ -322,6 +322,7 @@ pub async fn run(username: &str, benchmark: bool, output: Output) -> anyhow::Res
             .collect::<Vec<_>>(),
     );
     check_tpm(&mut report, config);
+    check_face_lockout(&mut report);
     check_keyring(&mut report, username, config);
     check_kwallet(&mut report, username, config);
     check_greeter_keyring_selinux(&mut report, config);
