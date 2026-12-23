@@ -5,6 +5,7 @@ mod configure;
 mod doctor;
 mod faces;
 mod keyring;
+mod output;
 mod polkit;
 mod selinux;
 mod setup;
@@ -26,6 +27,7 @@ use gaze_core::dbus::{
     apply_config_with_keyring_to_daemon, connect_gaze, daemon_unavailable_hint, dbus_error_message,
     dbus_is_access_denied, dbus_is_not_activatable, load_config_with_keyring_from_daemon,
 };
+use output::PlainOutput;
 use std::{future::Future, time::Duration};
 use tui::{AuthScreen, BusyScreen, EnrollScreen, Tone, TuiAction, TuiTerminal};
 use uninstall::{handle_uninstall, which};
@@ -193,7 +195,7 @@ fn reexec_as_root(name: &str) -> anyhow::Result<()> {
         .args(std::env::args_os().skip(1));
 
     let status = cmd.status()?;
-    std::process::exit(status.code().unwrap_or(1));
+    exit(status.code().unwrap_or(1));
 }
 
 fn capture_tone(status: CaptureStatus) -> Tone {
@@ -239,9 +241,19 @@ fn user_exists(name: &str) -> bool {
     matches!(nix::unistd::User::from_name(name), Ok(Some(_)))
 }
 
-fn exit_with_error(message: &str) -> ! {
+fn print_error(message: &str) {
     let _ = Term::stderr().write_line(&format!("{} {message}", style("✗").red().bold()));
-    std::process::exit(1);
+}
+
+fn exit_with_error(message: &str) -> ! {
+    print_error(message);
+    exit(1);
+}
+
+// `process::exit` runs no destructors, so the agent has to be stopped by hand.
+fn exit(code: i32) -> ! {
+    polkit::stop_agent();
+    std::process::exit(code);
 }
 
 fn interactive_terminal() -> bool {
@@ -462,7 +474,7 @@ async fn handle_enroll(
     is_refine: bool,
     next_steps: bool,
 ) -> anyhow::Result<()> {
-    let term = Term::stdout();
+    let term = PlainOutput::stdout();
 
     // The password prompt must finish before the capture screen takes over the terminal.
     if let Err(err) = proxy.authorize_enrollment().await {
@@ -609,7 +621,7 @@ async fn handle_enroll(
             "\n{} Enrollment cancelled",
             style("✗").red().bold()
         ))?;
-        std::process::exit(130);
+        exit(130);
     }
     if is_completed {
         term.write_line(&format!(
@@ -627,9 +639,26 @@ async fn handle_enroll(
             style("✗").red().bold(),
             current_enroll_msg
         ))?;
-        std::process::exit(1);
+        exit(1);
     }
     Ok(())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TestOutcome {
+    Recognized,
+    Failed,
+    Cancelled,
+}
+
+impl TestOutcome {
+    fn exit_code(self) -> i32 {
+        match self {
+            Self::Recognized => 0,
+            Self::Failed => 1,
+            Self::Cancelled => 130,
+        }
+    }
 }
 
 async fn handle_test(
@@ -638,15 +667,14 @@ async fn handle_test(
     silent: bool,
     verbose: bool,
     next_steps: bool,
-) -> anyhow::Result<()> {
-    let term = Term::stdout();
+) -> anyhow::Result<TestOutcome> {
+    let term = PlainOutput::stdout();
 
     let has_faces = match proxy.list_faces(user).await {
         Ok(faces) => !faces.is_empty(),
         Err(ref e) if gaze_core::dbus::dbus_is_file_not_found(e) => false,
-        Err(_) if silent => std::process::exit(1),
         Err(e) => {
-            exit_with_error(&describe_dbus_error(proxy, "Failed to read enrolled faces", &e).await)
+            anyhow::bail!(describe_dbus_error(proxy, "Failed to read enrolled faces", &e).await)
         }
     };
     if !has_faces {
@@ -658,16 +686,13 @@ async fn handle_test(
                 style(format!("gaze add-face {}default", user_flag(user))).bold()
             ))?;
         }
-        std::process::exit(1);
+        return Ok(TestOutcome::Failed);
     }
 
     let start = std::time::Instant::now();
 
     if let Err(err) = proxy.claim(user).await {
-        if silent {
-            std::process::exit(1);
-        }
-        exit_with_error(&describe_dbus_error(proxy, "Failed to claim device", &err).await);
+        anyhow::bail!(describe_dbus_error(proxy, "Failed to claim device", &err).await);
     }
 
     let mut status_stream = proxy.receive_verify_status().await?;
@@ -688,10 +713,7 @@ async fn handle_test(
     if let Err(e) = proxy.verify_start("any").await {
         drop(terminal);
         let _ = proxy.release().await;
-        if silent {
-            std::process::exit(1);
-        }
-        exit_with_error(&describe_dbus_error(proxy, "Could not start the face scan", &e).await);
+        anyhow::bail!(describe_dbus_error(proxy, "Could not start the face scan", &e).await);
     }
 
     let mut status_msg = format!("Scanning face for {user}...");
@@ -771,7 +793,7 @@ async fn handle_test(
     if cancelled {
         let _ = proxy.verify_stop().await;
         let _ = proxy.release().await;
-        std::process::exit(130);
+        return Ok(TestOutcome::Cancelled);
     }
 
     if timed_out {
@@ -784,22 +806,22 @@ async fn handle_test(
                 start.elapsed().as_millis()
             ))?;
         }
-        std::process::exit(1);
+        return Ok(TestOutcome::Failed);
     }
 
     if !silent && verbose {
         for message in &diagnostics {
-            println!("{message}");
+            term.write_line(message)?;
         }
         if !diagnostics.is_empty() {
-            println!();
+            term.write_line("")?;
         }
     }
 
     let mut authenticated = false;
     if let Some((result, faces, rgb_status, ir_status)) = verify_result {
         if !silent && verbose && !faces.is_empty() {
-            println!(
+            term.write_line(&format!(
                 "\n{:<20} {:>10} {:>8} {:>8} {:>10} {:>8} {:>8}",
                 style("Face").bold(),
                 style("RGB Sim").bold(),
@@ -808,8 +830,8 @@ async fn handle_test(
                 style("IR Sim").bold(),
                 style("IR %").bold(),
                 style("IR Pass").bold()
-            );
-            println!("{}", style("-".repeat(78)).dim());
+            ))?;
+            term.write_line(&style("-".repeat(78)).dim().to_string())?;
             for (name, rgb_sim, rgb_pct, rgb_passed, ir_sim, ir_pct, ir_passed) in &faces {
                 let rgb_check = if *rgb_passed {
                     style("✓").green()
@@ -825,7 +847,7 @@ async fn handle_test(
                 } else {
                     style("✗").red()
                 };
-                println!(
+                term.write_line(&format!(
                     "{:<20} {:>10} {:>8} {:>8} {:>10} {:>8} {:>8}",
                     style(name).cyan(),
                     if rgb_status == CaptureStatus::Unused {
@@ -850,18 +872,18 @@ async fn handle_test(
                         format!("{ir_pct:.1}%")
                     },
                     ir_check
-                );
+                ))?;
             }
-            println!();
+            term.write_line("")?;
         }
         if !silent && verbose {
-            println!(
+            term.write_line(&format!(
                 "{} RGB: {} | IR: {}",
                 style("Status:").bold(),
                 style(capture_result_label(rgb_status)).cyan(),
                 style(capture_result_label(ir_status)).cyan()
-            );
-            println!();
+            ))?;
+            term.write_line("")?;
         }
 
         if result == VerifyResult::VerifyMatch {
@@ -891,9 +913,9 @@ async fn handle_test(
     }
 
     if authenticated && !silent && !verbose && next_steps {
-        println!(
-            "Recognition passed. Run gaze doctor to check lock screen and login integration; use --verbose for metrics."
-        );
+        term.write_line(
+            "Recognition passed. Run gaze doctor to check lock screen and login integration; use --verbose for metrics.",
+        )?;
     }
     if !authenticated && !silent {
         if !verbose {
@@ -913,10 +935,11 @@ async fn handle_test(
     }
 
     let _ = proxy.release().await;
-    if !authenticated {
-        std::process::exit(1);
-    }
-    Ok(())
+    Ok(if authenticated {
+        TestOutcome::Recognized
+    } else {
+        TestOutcome::Failed
+    })
 }
 
 fn main() {
@@ -959,7 +982,7 @@ async fn run() -> anyhow::Result<()> {
         && !user_exists(name)
     {
         if silent_auth {
-            std::process::exit(1);
+            exit(1);
         }
         exit_with_error(&format!("unknown user '{name}'"));
     }
@@ -981,10 +1004,10 @@ async fn run() -> anyhow::Result<()> {
             let username = user.clone().unwrap_or_else(get_current_user);
             if *forget {
                 gaze_security::keyring::forget_for(backend, &username)?;
-                println!(
+                PlainOutput::stdout().write_line(&format!(
                     "Stored {} credential removed for {username}.",
                     backend.name()
-                );
+                ))?;
             } else {
                 keyring::enroll(&username, &Config::load()?, backend)?;
             }
@@ -994,7 +1017,13 @@ async fn run() -> anyhow::Result<()> {
             yes,
             keep_data,
             dry_run,
-        } => return handle_uninstall(*yes, *keep_data, *dry_run),
+        } => {
+            let result = handle_uninstall(*yes, *keep_data, *dry_run);
+            if *dry_run && result.as_ref().is_err_and(output::is_closed_pipe) {
+                return Ok(());
+            }
+            return result;
+        }
         Commands::Doctor {
             verbose,
             user,
@@ -1019,7 +1048,7 @@ async fn run() -> anyhow::Result<()> {
             };
             let healthy = doctor::run(&username, *benchmark, output).await?;
             if !healthy {
-                std::process::exit(1);
+                exit(1);
             }
             return Ok(());
         }
@@ -1028,7 +1057,7 @@ async fn run() -> anyhow::Result<()> {
 
     let proxy = match connect_gaze().await {
         Ok(proxy) => proxy,
-        Err(_) if silent_auth => std::process::exit(1),
+        Err(_) if silent_auth => exit(1),
         Err(e) => {
             let daemon_missing =
                 dbus_is_not_activatable(&e) || e.to_string().contains("NameHasNoOwner");
@@ -1056,9 +1085,12 @@ async fn run() -> anyhow::Result<()> {
             )
             .await;
             if silent && result.is_err() {
-                std::process::exit(1);
+                exit(1);
             }
-            result?;
+            let code = result?.exit_code();
+            if code != 0 {
+                exit(code);
+            }
         }
         Commands::AddFace { user, face, camera } => {
             handle_enroll(
@@ -1121,26 +1153,31 @@ async fn run() -> anyhow::Result<()> {
                         None => return Err(err),
                     },
                 };
+            let term = PlainOutput::stdout();
             match action {
-                Some(ConfigAction::Get { key }) => println!("{}", config.get_key(&key)?),
+                Some(ConfigAction::Get { key }) => term.write_line(&config.get_key(&key)?)?,
                 Some(ConfigAction::Set { key, value }) => {
                     let updated = config.with_key(&key, &value)?;
+                    let camera_warning = configure::check_camera_setting(&key, &updated)?;
                     let saved = if keyring_supported.gnome || keyring_supported.kwallet {
                         apply_config_with_keyring_to_daemon(&proxy, &updated).await
                     } else {
                         apply_config_to_daemon(&proxy, &updated).await
                     };
                     saved.map_err(|e| anyhow::anyhow!("Failed to save configuration: {e}"))?;
-                    configure::print_apply_notes(&config, &updated);
-                    println!("{key} = {}", updated.get_stored_key(&key)?);
+                    configure::print_apply_notes(&config, &updated)?;
+                    if let Some(warning) = camera_warning {
+                        eprintln!("{} {warning}", style("!").yellow().bold());
+                    }
+                    term.write_line(&format!("{key} = {}", updated.get_stored_key(&key)?))?;
                     if updated.preset_overrides(&key) {
-                        println!(
+                        term.write_line(&format!(
                             "security.level is \"{}\", which picks this value itself; yours applies once security.level is \"custom\".",
                             updated.security.level
-                        );
+                        ))?;
                     }
                 }
-                None if show => print!("{}", config_show_text(&config)?),
+                None if show => term.write_str(&config_show_text(&config)?)?,
                 None => {
                     // Asking up front keeps a refused password from discarding every answer.
                     if let Err(err) = proxy.authorize_settings().await {
@@ -1256,6 +1293,13 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn only_a_recognized_face_test_exits_successfully() {
+        assert_eq!(TestOutcome::Recognized.exit_code(), 0);
+        assert_eq!(TestOutcome::Failed.exit_code(), 1);
+        assert_eq!(TestOutcome::Cancelled.exit_code(), 130);
     }
 
     #[test]

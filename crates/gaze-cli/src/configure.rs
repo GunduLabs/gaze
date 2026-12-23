@@ -13,6 +13,7 @@ use gaze_core::config::{
 use gaze_core::dbus::{GazeProxy, apply_config_to_daemon, apply_config_with_keyring_to_daemon};
 use gaze_vision::camera::CameraChoice;
 
+use crate::output::PlainOutput;
 use crate::{get_current_user, keyring};
 use std::collections::{BTreeMap, BTreeSet};
 use toml_edit::TableLike;
@@ -118,19 +119,46 @@ pub fn change_summary(before: &Config, after: &Config) -> anyhow::Result<Vec<Str
         .collect())
 }
 
-pub fn print_apply_notes(before: &Config, after: &Config) {
+pub fn print_apply_notes(before: &Config, after: &Config) -> std::io::Result<()> {
+    let term = PlainOutput::stdout();
     if before.security.recognizer() != after.security.recognizer() {
-        println!(
+        term.write_line(
             "After applying this model change, re-enroll existing profiles with gaze refine-face PROFILE before relying on face unlock. Old captures remain on disk but cannot match with the new recognition model."
-        );
+        )?;
     }
     if before.inference.execution_provider != after.inference.execution_provider
         || before.inference.device != after.inference.device
     {
-        println!(
+        term.write_line(
             "After applying this acceleration change, gazed restarts by itself if the new provider needs a different runtime. Then run gaze doctor --benchmark to check the effective provider; CPU fallback may still be active."
-        );
+        )?;
     }
+    Ok(())
+}
+
+/// Rejects a value that names no camera source. Returns a warning for one that is saved but that
+/// the daemon will refuse to capture from.
+pub fn check_camera_setting(key: &str, config: &Config) -> anyhow::Result<Option<String>> {
+    let sources: Vec<&str> = match key {
+        "cameras.rgb" => config.cameras.rgb.iter().collect(),
+        "cameras.ir" => Some(config.cameras.ir.trim())
+            .filter(|source| !source.is_empty())
+            .into_iter()
+            .collect(),
+        _ => return Ok(None),
+    };
+    for source in &sources {
+        gaze_vision::camera::validate_source(source)
+            .map_err(|e| anyhow::anyhow!("invalid value for `{key}`: {e}"))?;
+    }
+    Ok(sources
+        .into_iter()
+        .find(|source| !gaze_vision::camera::is_privileged_source(source))
+        .map(|source| {
+            format!(
+                "Face authentication cannot capture from {source:?}. Use /dev/video<n>, usb:VVVV:PPPP, libcamera:<name>, or pipewiresrc target-object=<target>."
+            )
+        }))
 }
 
 fn wrap_words(text: &str, width: usize) -> Vec<String> {
@@ -244,7 +272,7 @@ pub async fn run_config_wizard(
                 for change in changes {
                     term.write_line(&format!("  {change}"))?;
                 }
-                print_apply_notes(&original, &config);
+                print_apply_notes(&original, &config)?;
                 if !Confirm::with_theme(&theme)
                     .with_prompt("Apply these changes")
                     .default(false)
@@ -718,28 +746,28 @@ fn edit_camera_tuning(theme: &ColorfulTheme, config: &mut Config) -> anyhow::Res
         .default(config.cameras.dark_luma_threshold)
         .interact_text()?;
 
+    edit_ir_tuning(theme, config)
+}
+
+fn edit_ir_tuning(theme: &ColorfulTheme, config: &mut Config) -> anyhow::Result<()> {
     if config.cameras.ir.is_empty() {
         config.cameras.emitter_enabled = false;
-        config.cameras.parallel_capture = "never".to_string();
-    } else {
-        config.cameras.emitter_enabled = Confirm::with_theme(theme)
-            .with_prompt("Force IR emitter override (only use if emitter stays off automatically)")
-            .default(config.cameras.emitter_enabled)
-            .pick()?;
+        return Ok(());
+    }
 
-        if config.cameras.rgb.is_empty() {
-            config.cameras.parallel_capture = "never".to_string();
-        } else {
-            let capture_idx = Select::with_theme(theme)
-                .with_prompt(
-                    "Capture RGB and IR at the same time (faster, but some webcams cannot)",
-                )
-                .items(gaze_core::config::PARALLEL_CAPTURE_LABELS.as_slice())
-                .default(config.cameras.parallel_capture_index() as usize)
-                .pick()?;
-            config.cameras.parallel_capture =
-                gaze_core::config::CameraConfig::parallel_capture_from_index(capture_idx);
-        }
+    config.cameras.emitter_enabled = Confirm::with_theme(theme)
+        .with_prompt("Force IR emitter override (only use if emitter stays off automatically)")
+        .default(config.cameras.emitter_enabled)
+        .pick()?;
+
+    if !config.cameras.rgb.is_empty() {
+        let capture_idx = Select::with_theme(theme)
+            .with_prompt("Capture RGB and IR at the same time (faster, but some webcams cannot)")
+            .items(gaze_core::config::PARALLEL_CAPTURE_LABELS.as_slice())
+            .default(config.cameras.parallel_capture_index() as usize)
+            .pick()?;
+        config.cameras.parallel_capture =
+            gaze_core::config::CameraConfig::parallel_capture_from_index(capture_idx);
     }
 
     Ok(())
@@ -767,6 +795,69 @@ fn enroll_keyring(config: &Config, backend: gaze_security::keyring::Backend) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tuning_without_an_ir_camera_keeps_the_parallel_capture_mode() {
+        for mode in gaze_core::config::PARALLEL_CAPTURE_OPTIONS {
+            let mut config = Config::default();
+            config.cameras.parallel_capture = mode.to_string();
+            config.cameras.emitter_enabled = true;
+            edit_ir_tuning(&ColorfulTheme::default(), &mut config).unwrap();
+            assert_eq!(config.cameras.parallel_capture, mode);
+            assert!(!config.cameras.emitter_enabled);
+        }
+    }
+
+    #[test]
+    fn camera_settings_must_name_a_camera_source() {
+        let check = |key: &str, value: &str| {
+            check_camera_setting(key, &Config::default().with_key(key, value).unwrap())
+        };
+        for key in ["cameras.rgb", "cameras.ir"] {
+            for value in [
+                "",
+                "primary",
+                "/dev/video93",
+                "usb:046d:085e",
+                "libcamera:\\_SB_.PC00.LNK1",
+                "pipewiresrc target-object=v4l2_input.pci-0000_00_14.0",
+            ] {
+                assert_eq!(check(key, value).unwrap(), None, "{key} {value:?}");
+            }
+            for value in [
+                "banana",
+                "/dev/videoX",
+                "usb:banana",
+                "libcamera:",
+                "/dev/null",
+            ] {
+                let error = check(key, value).unwrap_err().to_string();
+                assert!(error.contains(key), "{error}");
+            }
+            assert!(
+                check(key, "/dev/v4l/by-id/usb-cam-index0")
+                    .unwrap()
+                    .is_some()
+            );
+        }
+        assert_eq!(
+            check("cameras.rgb", r#"["usb:046d:081b", "primary"]"#).unwrap(),
+            None
+        );
+        assert_eq!(check("cameras.rgb", "[]").unwrap(), None);
+        assert!(check("cameras.rgb", r#"["primary", "banana"]"#).is_err());
+        assert!(check("cameras.ir", r#"["/dev/video2"]"#).is_err());
+    }
+
+    #[test]
+    fn an_unusable_camera_already_saved_does_not_block_other_settings() {
+        let mut config = Config::default();
+        config.cameras.rgb = "banana".into();
+        assert_eq!(
+            check_camera_setting("liveness.enabled", &config).unwrap(),
+            None
+        );
+    }
 
     #[test]
     fn wrap_words_breaks_only_between_words() {
