@@ -298,6 +298,29 @@ pub(super) fn classify_source(source: &str, want_color: bool) -> anyhow::Result<
     Ok(SourceElement::Element(source.to_string()))
 }
 
+/// Checks the form of a source only, so a camera that is unplugged right now still passes.
+pub fn validate_source(source: &str) -> anyhow::Result<()> {
+    let SourceElement::Element(element) = classify_source(source, true)? else {
+        return Ok(());
+    };
+    let name = element.split_whitespace().next().unwrap_or_default();
+    anyhow::ensure!(
+        name.ends_with("src") || element.contains('!') || element.starts_with("/dev/v4l/"),
+        "{source:?} is not a camera source; use \"primary\", \"/dev/video<n>\", \"usb:VVVV:PPPP\", \"libcamera:<name>\", or a GStreamer source"
+    );
+    Ok(())
+}
+
+/// Whether the daemon accepts this form of source, which rules out custom pipelines.
+pub fn is_privileged_source(source: &str) -> bool {
+    let source = source.trim();
+    source == DEFAULT_RGB_CAMERA
+        || parse_usb_spec(source).is_some()
+        || is_video_node(source)
+        || parse_libcamera_spec(source).is_some()
+        || v4l2_fallback_for(source) != V4l2Fallback::None
+}
+
 /// Parse a `usb:VVVV:PPPP` spec (hex VID:PID) into its numeric ids.
 pub fn parse_usb_spec(source: &str) -> Option<(u16, u16)> {
     let (vid, pid) = source.trim().strip_prefix("usb:")?.split_once(':')?;
@@ -1083,6 +1106,21 @@ pub(super) fn node_from_pipewire_target(target: &str, want_color: bool) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn custom_pipelines_are_valid_sources_but_not_privileged_ones() {
+        for source in [
+            "v4l2src device=/dev/video0",
+            "videotestsrc ! videoconvert",
+            "pipewiresrc path=42",
+        ] {
+            validate_source(source).unwrap();
+            assert!(!is_privileged_source(source), "{source}");
+        }
+        assert!(is_privileged_source("pipewiresrc"));
+        assert!(is_privileged_source(" /dev/video0 "));
+        assert!(!is_privileged_source("/dev/video"));
+    }
 
     fn node(path: &str, color: bool) -> (String, bool) {
         (path.to_string(), color)

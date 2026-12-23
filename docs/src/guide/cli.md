@@ -80,7 +80,7 @@ When filing a bug, run:
 gaze doctor --report
 ```
 
-It writes a `gaze-report-<time>.txt` file to the current directory (or the temporary directory if that is not writable), readable only by you; under `sudo` it belongs to the user who ran `sudo`, not root. The file holds the doctor results, Gaze version, OS release, kernel, desktop session, installed Gaze packages, every PAM line that mentions Gaze, the `gazed` service status and its last 200 journal lines, and `/etc/gaze/config.toml`. Your user name and host name are replaced with `<user>` and `<host>` when they contain at least three characters and are not `root`; shorter names and `root` remain visible. Read it before attaching it to an issue.
+It writes a `gaze-report-<time>.txt` file to the current directory (or the temporary directory if that is not writable), readable only by you; under `sudo` it belongs to the user who ran `sudo`, not root. The file holds the doctor results, Gaze version, OS release, kernel, desktop session, installed Gaze packages, every PAM line that mentions Gaze, the `gazed` service status and its last 200 journal lines, and `/etc/gaze/config.toml`. Your user name and host name are replaced with `<user>` and `<host>`, as is the owner of every `/home` path and the host in every journal line. `root` and the OS release fields stay as they are. A name that is also an ordinary word in the report (a single letter, `is`, `gaze`, or your distribution's ID) is only replaced where it is used as a name, such as in a path or after `user`. Read the file before attaching it to an issue.
 
 `gaze doctor` shows errors and warnings first. Add `--verbose` to include successful checks and instructions for optional features. `--benchmark` includes full results.
 
@@ -242,6 +242,8 @@ See the [uninstallation guide](/guide/uninstallation) if you'd rather run the st
 ## Guided setup
 
 Run `gaze setup` to check your camera, enroll, test recognition, and check desktop integration. Follow any reboot instruction from the installer first.
+
+If the face test does not pass, you can try it again or continue to the desktop integration check. `gaze setup` exits with status `0` only when both the face test and that check pass.
 
 ## Interactive configuration
 

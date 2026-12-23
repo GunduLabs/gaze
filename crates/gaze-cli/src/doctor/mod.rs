@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Gundu Labs
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use crate::output::PlainOutput;
 use crate::selinux::{self, ModuleState};
 use console::{Term, style};
 use gaze_core::config::{
@@ -264,7 +265,7 @@ impl Report {
     }
 
     fn print(&self) -> anyhow::Result<()> {
-        Term::stdout().write_str(&self.render())?;
+        PlainOutput::stdout().write_str(&self.render())?;
         Ok(())
     }
 
@@ -337,16 +338,16 @@ pub async fn run(username: &str, benchmark: bool, output: Output) -> anyhow::Res
     .await;
 
     match output {
-        Output::Human => Term::stdout().write_str(&report.render_details(false))?,
+        Output::Human => PlainOutput::stdout().write_str(&report.render_details(false))?,
         Output::Full => report.print()?,
-        Output::Json => println!("{}", report.to_json()),
+        Output::Json => PlainOutput::stdout().write_line(&report.to_json())?,
         Output::Report => {
             report.print()?;
             let path = report::write(&report, username)?;
-            println!(
+            PlainOutput::stdout().write_line(&format!(
                 "Wrote {}. Check it, then attach it to a new issue: https://github.com/GunduLabs/gaze/issues/new/choose",
                 path.display()
-            );
+            ))?;
         }
     }
     Ok(report.is_healthy())

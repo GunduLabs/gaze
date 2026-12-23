@@ -284,7 +284,8 @@ keep their behavior. An empty list (like `rgb = ""`) disables RGB; omitting the
 key still defaults to `"primary"`.
 
 Set the list in the config file or with
-`gaze config set cameras.rgb '["usb:046d:081b", "primary"]'`. The CLI wizard and
+`gaze config set cameras.rgb '["usb:046d:081b", "primary"]'`. It refuses values that
+name no camera source, but accepts a camera that is unplugged right now. The CLI wizard and
 GUI settings preserve an existing list when changing unrelated settings;
 selecting a different RGB camera replaces it with a single source. With
 `parallel_capture = "auto"`, RGB and IR only run concurrently if every RGB
@@ -640,7 +641,7 @@ With simultaneous mode (`pam_gaze.so simultaneous`):
 - If face verification succeeds before you finish entering your password:
   - In a text-based (TTY) environment, it cancels the password prompt and asks for text confirmation ("Press Enter to confirm, Esc to cancel").
   - In a graphical Polkit environment:
-    - On **GNOME and Cinnamon** (with the Gaze Extension active), it hides the password field, focuses the "Authenticate" button, and lets you confirm by pressing Enter or clicking the button. If the extension is inactive, it bypasses confirmation entirely to avoid locking you out.
+    - On **GNOME and Cinnamon** (with the Gaze Extension active), it hides the password field, focuses the "Authenticate" button, and lets you confirm by pressing Enter or clicking the button. If the extension is inactive, confirmation is still required. The desktop dialog normally does not accept an empty password, so type your password instead; Gaze passes it to the rest of the PAM stack.
     - On **KDE Plasma & LXQt**, it prompts you to press "OK" to confirm.
     - On **Hyprland**, it prompts you to press "Authenticate" to confirm.
     - On other graphical environments, it prompts you to press "Enter" to confirm.
