@@ -84,6 +84,9 @@ msgstr "Đang bắt đầu đăng ký…"
 msgid "Enrollment finished without saving."
 msgstr "Đăng ký kết thúc mà không lưu."
 
+msgid "Lost contact with the Gaze daemon"
+msgstr "Mất kết nối với dịch vụ Gaze"
+
 msgid "%1 [%2s]"
 msgstr "%1 [%2s]"
 
@@ -288,8 +291,8 @@ msgstr "Đăng ký"
 msgid "Maximum templates"
 msgstr "Số mẫu tối đa"
 
-msgid "Number of capture sets stored per face"
-msgstr "Số bộ ảnh chụp được lưu cho mỗi khuôn mặt"
+msgid "Number of capture sets stored per face. 0 means no limit"
+msgstr "Số bộ ảnh chụp được lưu cho mỗi khuôn mặt. 0 nghĩa là không giới hạn"
 
 msgid "Minimum face size ratio"
 msgstr "Tỷ lệ kích thước khuôn mặt tối thiểu"
@@ -501,3 +504,27 @@ msgstr "Xóa “%1”? Bạn có thể thêm lại sau."
 
 msgid "Rename Face"
 msgstr "Đổi tên khuôn mặt"
+
+msgid "Enable face authentication (lock screen)"
+msgstr "Bật xác thực khuôn mặt (màn hình khóa)"
+
+msgid "Face authentication starts as soon as the lock screen appears"
+msgstr "Xác thực khuôn mặt bắt đầu ngay khi màn hình khóa xuất hiện"
+
+msgid "Enable face authentication at login"
+msgstr "Bật xác thực khuôn mặt khi đăng nhập"
+
+msgid "On most login screens, press Enter with the password field empty and look at the camera. KWallet stays locked unless KWallet unlock is set up"
+msgstr "Trên hầu hết màn hình đăng nhập, hãy nhấn Enter khi ô mật khẩu còn trống rồi nhìn vào camera. KWallet vẫn bị khóa nếu chưa thiết lập mở khóa KWallet"
+
+msgid "Lock Screen and Login"
+msgstr "Màn hình khóa và đăng nhập"
+
+msgid "Set up by hand in /etc/pam.d, so change it there"
+msgstr "Được thiết lập thủ công trong /etc/pam.d, hãy thay đổi ở đó"
+
+msgid "Install pkexec to change this setting here"
+msgstr "Cài đặt pkexec để thay đổi thiết lập này tại đây"
+
+msgid "Could not change face authentication: %1"
+msgstr "Không thể thay đổi xác thực khuôn mặt: %1"

@@ -51,9 +51,18 @@ journalctl -u gazed -n 200 --no-pager
 
 That command shows the most recent daemon log messages.
 
+Temporary problems, such as no network while the models download, are retried every five
+seconds. Problems that only you can fix stop the daemon with exit status 77 instead, and
+it stays stopped until you start it again:
+
+- `cannot load /etc/gaze/config.toml` means the file is not valid. The log names the line.
+- A template encryption or TPM key error is covered in the next two sections.
+
+After the fix, run `sudo systemctl restart gazed`. Password login works throughout.
+
 ### Daemon exits when template encryption is enabled
 
-If `gazed` refuses to start and the logs show a message like *"template encryption is enabled ([storage] encrypt_templates) but no usable TPM is available"*, the daemon is failing closed on purpose. Encryption is enabled by default for new or omitted storage settings; it will not silently store biometric data unencrypted. Stores enrolled before an upgrade on machines without a TPM are kept working automatically, so this only affects new installations or an explicit `encrypt_templates = true`. systemd does not restart the daemon after this exit.
+If `gazed` refuses to start and the logs show a message like *"template encryption is enabled ([storage] encrypt_templates) but this machine has no TPM"* or *"but its TPM-sealed key is not available"*, the daemon is failing closed on purpose. Encryption is enabled by default for new or omitted storage settings; it will not silently store biometric data unencrypted. Stores enrolled before an upgrade on machines without a TPM are kept working automatically, so this only affects new installations or an explicit `encrypt_templates = true`. The daemon is not restarted automatically when the TPM is missing, the key files are damaged, or the TPM rejects the key. A TPM that is present but busy is retried.
 
 ```bash
 journalctl -u gazed -n 50 --no-pager
@@ -707,7 +716,7 @@ To restore mail service before updating, disable Gaze in the shared stack with
 
 ### Gaze's own settings ask for a password instead of your face
 
-This is expected. The **Unlock** button in the GUI, face enrollment, and the GDM login switch in the GNOME extension all open a Gaze admin prompt, and `gazed` refuses face authentication for it. The prompt reads "Changing Gaze's settings or faces needs your password."
+This is expected. The **Unlock** button in the GUI and on the KDE System Settings page, face enrollment, and the GDM login switch in the GNOME extension all open a Gaze admin prompt, and `gazed` refuses face authentication for it. The prompt reads "Changing Gaze's settings or faces needs your password."
 
 This stops a face match from changing Gaze itself, for example by enrolling another face. Other polkit prompts, such as `pkexec`, still use face authentication unless a Gaze prompt is open at the same time.
 

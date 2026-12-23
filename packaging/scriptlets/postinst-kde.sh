@@ -10,6 +10,11 @@ else
 	gaze_kde_status=1
 fi
 
+# After an explicit disable, enable only reports that face unlock stays off.
+if [ "$gaze_kde_status" -eq 0 ] && [ -e /etc/gaze/lock-disabled ]; then
+	exit 0
+fi
+
 if [ "$gaze_kde_status" -eq 0 ]; then
 	cat <<'EOF'
 

@@ -84,6 +84,9 @@ msgstr "Kayıt başlatılıyor…"
 msgid "Enrollment finished without saving."
 msgstr "Kayıt, kaydedilmeden sona erdi."
 
+msgid "Lost contact with the Gaze daemon"
+msgstr "Gaze hizmetiyle bağlantı kesildi"
+
 msgid "%1 [%2s]"
 msgstr "%1 [%2s]"
 
@@ -288,8 +291,8 @@ msgstr "Kayıt"
 msgid "Maximum templates"
 msgstr "En fazla şablon"
 
-msgid "Number of capture sets stored per face"
-msgstr "Yüz başına saklanan çekim kümesi sayısı"
+msgid "Number of capture sets stored per face. 0 means no limit"
+msgstr "Yüz başına saklanan çekim kümesi sayısı. 0 sınırsız anlamına gelir"
 
 msgid "Minimum face size ratio"
 msgstr "En küçük yüz boyutu oranı"
@@ -502,3 +505,27 @@ msgstr "“%1” silinsin mi? Daha sonra yeniden ekleyebilirsiniz."
 
 msgid "Rename Face"
 msgstr "Yüzü Yeniden Adlandır"
+
+msgid "Enable face authentication (lock screen)"
+msgstr "Yüz kimlik doğrulamasını etkinleştir (kilit ekranı)"
+
+msgid "Face authentication starts as soon as the lock screen appears"
+msgstr "Yüz kimlik doğrulaması, kilit ekranı görünür görünmez başlar"
+
+msgid "Enable face authentication at login"
+msgstr "Oturum açarken yüz kimlik doğrulamasını etkinleştir"
+
+msgid "On most login screens, press Enter with the password field empty and look at the camera. KWallet stays locked unless KWallet unlock is set up"
+msgstr "Çoğu oturum açma ekranında parola alanı boşken Enter tuşuna basın ve kameraya bakın. KWallet kilidini açma ayarlanmadıysa KWallet kilitli kalır"
+
+msgid "Lock Screen and Login"
+msgstr "Kilit Ekranı ve Oturum Açma"
+
+msgid "Set up by hand in /etc/pam.d, so change it there"
+msgstr "/etc/pam.d içinde elle ayarlanmış, oradan değiştirin"
+
+msgid "Install pkexec to change this setting here"
+msgstr "Bu ayarı buradan değiştirmek için pkexec yükleyin"
+
+msgid "Could not change face authentication: %1"
+msgstr "Yüz kimlik doğrulaması değiştirilemedi: %1"

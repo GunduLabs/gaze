@@ -47,3 +47,9 @@ msgstr "臉部驗證"
 
 msgid "Gaze Settings"
 msgstr "Gaze 設定"
+
+msgid "Manage KDE lock screen and login authentication for Gaze"
+msgstr "管理 Gaze 的 KDE 鎖定畫面與登入驗證"
+
+msgid "Authentication is required to change Gaze face authentication on the KDE lock screen or login screen."
+msgstr "變更 KDE 鎖定畫面或登入畫面的 Gaze 臉部驗證需要驗證。"

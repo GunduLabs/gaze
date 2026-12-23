@@ -84,6 +84,9 @@ msgstr "Iniciando el registro…"
 msgid "Enrollment finished without saving."
 msgstr "El registro terminó sin guardar."
 
+msgid "Lost contact with the Gaze daemon"
+msgstr "Se perdió la conexión con el servicio de Gaze"
+
 msgid "%1 [%2s]"
 msgstr "%1 [%2s]"
 
@@ -288,8 +291,8 @@ msgstr "Registro"
 msgid "Maximum templates"
 msgstr "Máximo de plantillas"
 
-msgid "Number of capture sets stored per face"
-msgstr "Número de conjuntos de capturas guardados por rostro"
+msgid "Number of capture sets stored per face. 0 means no limit"
+msgstr "Número de conjuntos de capturas guardados por rostro. 0 significa sin límite"
 
 msgid "Minimum face size ratio"
 msgstr "Proporción mínima del tamaño del rostro"
@@ -502,3 +505,27 @@ msgstr "¿Eliminar «%1»? Podrá volver a añadirlo más adelante."
 
 msgid "Rename Face"
 msgstr "Cambiar nombre del rostro"
+
+msgid "Enable face authentication (lock screen)"
+msgstr "Activar la autenticación facial (pantalla de bloqueo)"
+
+msgid "Face authentication starts as soon as the lock screen appears"
+msgstr "La autenticación facial empieza en cuanto aparece la pantalla de bloqueo"
+
+msgid "Enable face authentication at login"
+msgstr "Activar la autenticación facial al iniciar sesión"
+
+msgid "On most login screens, press Enter with the password field empty and look at the camera. KWallet stays locked unless KWallet unlock is set up"
+msgstr "En la mayoría de las pantallas de inicio de sesión, pulse Intro con el campo de contraseña vacío y mire a la cámara. KWallet sigue bloqueado si no se ha configurado su desbloqueo"
+
+msgid "Lock Screen and Login"
+msgstr "Pantalla de bloqueo e inicio de sesión"
+
+msgid "Set up by hand in /etc/pam.d, so change it there"
+msgstr "Configurado a mano en /etc/pam.d; cámbielo allí"
+
+msgid "Install pkexec to change this setting here"
+msgstr "Instale pkexec para cambiar este ajuste aquí"
+
+msgid "Could not change face authentication: %1"
+msgstr "No se pudo cambiar la autenticación facial: %1"

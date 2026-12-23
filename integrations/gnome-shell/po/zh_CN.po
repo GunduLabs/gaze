@@ -100,6 +100,9 @@ msgstr "人脸认证超时。请输入密码。"
 msgid "Face authentication unavailable. Please enter your password."
 msgstr "人脸认证不可用。请输入密码。"
 
+msgid "Keyring unlock unavailable. Please enter your password."
+msgstr "无法解锁密钥环。请输入密码。"
+
 msgid "Changing Gaze's settings or faces needs your password."
 msgstr "更改 Gaze 的设置或人脸需要你的密码。"
 

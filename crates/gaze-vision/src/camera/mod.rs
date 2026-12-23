@@ -1243,8 +1243,8 @@ mod tests {
     fn a_failing_stream_keeps_the_reason_it_ended() {
         // A failing element pushes EOS as well as posting the error, so the reason survives
         // only if the bus is read first.
-        let mut camera =
-            Camera::open("videotestsrc ! identity error-after=3").expect("identity pipeline");
+        let mut camera = Camera::open("videotestsrc is-live=true ! identity error-after=5")
+            .expect("identity pipeline");
         let stop = AtomicBool::new(false);
         while camera.next_interruptible(&stop).is_some() {}
 
@@ -1302,8 +1302,9 @@ mod tests {
     #[test]
     fn iterator_ends_after_eos() {
         let mut camera = Camera::open("videotestsrc num-buffers=2").expect("videotestsrc pipeline");
-        assert!(camera.next().is_some());
-        assert!(camera.next().is_some());
+        // The sink keeps only the newest frame, so the first may be dropped before it is read.
+        let frames = camera.by_ref().take(3).count();
+        assert!((1..=2).contains(&frames), "read {frames} frames");
         assert!(camera.next().is_none(), "iterator must end at EOS");
     }
 

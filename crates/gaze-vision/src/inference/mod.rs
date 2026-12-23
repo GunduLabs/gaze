@@ -151,14 +151,49 @@ fn cache_dir(
     let root = std::env::var_os("XDG_CACHE_HOME")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| std::path::PathBuf::from("/var/cache/gaze"));
-    let dir = root
-        .join("inference")
-        .join(provider)
-        .join(hex::encode(namespace))
-        .join(model.sha256());
+    let provider_dir = root.join("inference").join(provider);
+    let namespace_dir = provider_dir.join(hex::encode(namespace));
+    let dir = namespace_dir.join(model.sha256());
     std::fs::create_dir_all(&dir)
         .with_context(|| format!("cannot create inference cache {}", dir.display()))?;
+    if let Err(error) = prune_stale_caches(&provider_dir, &namespace_dir) {
+        warn!(path = %provider_dir.display(), %error, "Could not clean up old inference caches");
+    }
     Ok(dir)
+}
+
+// Enough for a machine that switches between a few installed kernels without recompiling.
+const KEPT_CACHE_NAMESPACES: usize = 3;
+
+fn prune_stale_caches(provider_dir: &Path, current: &Path) -> std::io::Result<()> {
+    if !std::fs::symlink_metadata(provider_dir)?.is_dir() {
+        return Ok(());
+    }
+    // Loading an existing cache does not change its mtime, so record the use here.
+    std::fs::File::open(current)?.set_modified(std::time::SystemTime::now())?;
+    let mut others = Vec::new();
+    for entry in std::fs::read_dir(provider_dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        let is_namespace = entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| name.len() == 64 && name.bytes().all(|b| b.is_ascii_hexdigit()));
+        if is_namespace && path != current && entry.file_type()?.is_dir() {
+            others.push((entry.metadata()?.modified()?, path));
+        }
+    }
+    others.sort();
+    others.truncate(others.len().saturating_sub(KEPT_CACHE_NAMESPACES - 1));
+    for (_, path) in others {
+        match std::fs::remove_dir_all(&path) {
+            Ok(()) => info!(path = %path.display(), "Removed an old inference cache"),
+            Err(error) => {
+                warn!(path = %path.display(), %error, "Could not remove an old inference cache");
+            }
+        }
+    }
+    Ok(())
 }
 
 fn build_accelerated_session(
@@ -340,7 +375,7 @@ fn model_input_size(model_path: &Path) -> Option<usize> {
     let name = model_path.file_name().and_then(|s| s.to_str());
     match name {
         Some("det_500m.onnx" | "det_10g.onnx") => Some(320),
-        Some("w600k_mbf.onnx" | "w600k_r50.onnx") => Some(112),
+        Some("w600k_mbf.onnx" | "w600k_r50.onnx" | "flir_ir_liveness.onnx") => Some(112),
         Some("minifasnet_v2.onnx") => Some(80),
         Some("open_closed_eye.onnx") => Some(32),
         _ => None,
@@ -454,6 +489,89 @@ mod tests {
                 &proto_message(2, &proto_message(1, &proto_message(2, &shape))),
             ),
         )
+    }
+
+    fn cache_namespace(provider_dir: &Path, id: u8, age_days: u64) -> PathBuf {
+        let dir = provider_dir.join(hex::encode([id; 32]));
+        std::fs::create_dir_all(dir.join("model")).unwrap();
+        std::fs::write(dir.join("model/blob"), b"compiled").unwrap();
+        let used = std::time::SystemTime::now() - std::time::Duration::from_secs(age_days * 86_400);
+        std::fs::File::open(&dir)
+            .unwrap()
+            .set_modified(used)
+            .unwrap();
+        dir
+    }
+
+    #[test]
+    fn only_the_oldest_unused_caches_are_removed() {
+        let temp = tempfile::tempdir().unwrap();
+        let provider = temp.path().join("openvino");
+        let current = cache_namespace(&provider, 1, 90);
+        let recent = [
+            cache_namespace(&provider, 2, 1),
+            cache_namespace(&provider, 3, 2),
+        ];
+        let stale = [
+            cache_namespace(&provider, 4, 3),
+            cache_namespace(&provider, 5, 60),
+        ];
+
+        prune_stale_caches(&provider, &current).unwrap();
+
+        assert!(current.join("model/blob").exists());
+        assert!(recent.iter().all(|dir| dir.join("model/blob").exists()));
+        assert!(stale.iter().all(|dir| !dir.exists()));
+
+        prune_stale_caches(&provider, &recent[1]).unwrap();
+        assert!(current.exists(), "using a cache must refresh its age");
+    }
+
+    #[test]
+    fn cache_cleanup_leaves_symlinks_and_unrelated_entries_alone() {
+        use std::os::unix::fs::symlink;
+        let temp = tempfile::tempdir().unwrap();
+        let provider = temp.path().join("openvino");
+        let current = cache_namespace(&provider, 1, 0);
+        for id in 2..=3 {
+            cache_namespace(&provider, id, 1);
+        }
+        let stale = cache_namespace(&provider, 4, 9);
+        let outside = temp.path().join("outside");
+        std::fs::create_dir(&outside).unwrap();
+        std::fs::write(outside.join("keep"), b"").unwrap();
+        symlink(&outside, stale.join("model/link")).unwrap();
+        symlink(&outside, provider.join(hex::encode([9u8; 32]))).unwrap();
+        std::fs::create_dir(provider.join("notes")).unwrap();
+
+        prune_stale_caches(&provider, &current).unwrap();
+
+        assert!(!stale.exists());
+        assert!(outside.join("keep").exists());
+        assert!(provider.join(hex::encode([9u8; 32])).is_symlink());
+        assert!(provider.join("notes").exists());
+
+        let linked = temp.path().join("linked");
+        cache_namespace(&provider, 5, 30);
+        symlink(&provider, &linked).unwrap();
+        prune_stale_caches(&linked, &linked.join(hex::encode([1u8; 32]))).unwrap();
+        assert!(provider.join(hex::encode([5u8; 32])).exists());
+    }
+
+    #[test]
+    fn every_model_gazed_loads_is_warmed_up_with_its_input_size() {
+        for (name, size) in [
+            ("det_500m.onnx", 320),
+            ("det_10g.onnx", 320),
+            ("w600k_mbf.onnx", 112),
+            ("w600k_r50.onnx", 112),
+            ("minifasnet_v2.onnx", 80),
+            ("flir_ir_liveness.onnx", 112),
+            ("open_closed_eye.onnx", 32),
+        ] {
+            let path = Path::new("/var/cache/gaze").join(name);
+            assert_eq!(model_input_size(&path), Some(size), "{name}");
+        }
     }
 
     #[test]

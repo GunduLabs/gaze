@@ -84,6 +84,9 @@ msgstr "登録を開始中…"
 msgid "Enrollment finished without saving."
 msgstr "保存されずに登録が終了しました。"
 
+msgid "Lost contact with the Gaze daemon"
+msgstr "Gaze デーモンとの接続が切れました"
+
 msgid "%1 [%2s]"
 msgstr "%1 [%2s]"
 
@@ -288,8 +291,8 @@ msgstr "登録"
 msgid "Maximum templates"
 msgstr "テンプレートの最大数"
 
-msgid "Number of capture sets stored per face"
-msgstr "顔ごとに保存する撮影セットの数"
+msgid "Number of capture sets stored per face. 0 means no limit"
+msgstr "顔ごとに保存する撮影セットの数。0 は無制限です"
 
 msgid "Minimum face size ratio"
 msgstr "顔の最小サイズ比"
@@ -501,3 +504,27 @@ msgstr "「%1」を削除しますか？後でもう一度追加できます。"
 
 msgid "Rename Face"
 msgstr "顔の名前を変更"
+
+msgid "Enable face authentication (lock screen)"
+msgstr "顔認証を有効にする (ロック画面)"
+
+msgid "Face authentication starts as soon as the lock screen appears"
+msgstr "ロック画面が表示されるとすぐに顔認証が始まります"
+
+msgid "Enable face authentication at login"
+msgstr "ログイン時に顔認証を有効にする"
+
+msgid "On most login screens, press Enter with the password field empty and look at the camera. KWallet stays locked unless KWallet unlock is set up"
+msgstr "ほとんどのログイン画面では、パスワード欄を空のまま Enter キーを押してカメラを見ます。KWallet のロック解除を設定していない場合、KWallet はロックされたままです"
+
+msgid "Lock Screen and Login"
+msgstr "ロック画面とログイン"
+
+msgid "Set up by hand in /etc/pam.d, so change it there"
+msgstr "/etc/pam.d で手動設定されているため、そちらで変更してください"
+
+msgid "Install pkexec to change this setting here"
+msgstr "ここでこの設定を変更するには pkexec をインストールしてください"
+
+msgid "Could not change face authentication: %1"
+msgstr "顔認証を変更できませんでした: %1"

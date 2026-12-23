@@ -289,15 +289,24 @@ jobs:
         run: |
           export ZYPP_MEDIA_CURL_IPRESOLVE=4
           zypper --non-interactive modifyrepo --disable repo-openh264 || true
+          use_mirror() {
+            echo "Switching to $1"
+            sed -i "s#^baseurl=.*/\(update/tumbleweed\|tumbleweed/repo\)#baseurl=$1/\1#" \
+              /etc/zypp/repos.d/repo-oss.repo \
+              /etc/zypp/repos.d/repo-non-oss.repo \
+              /etc/zypp/repos.d/repo-update.repo
+            zypper --non-interactive refresh || true
+          }
           retry() {
             for attempt in 1 2 3; do
               if "$@"; then
                 return 0
               fi
               echo "::warning::'$*' failed (attempt $attempt/3)"
-              if [ "$attempt" -lt 3 ]; then
-                sleep $((attempt * 15))
-              fi
+              case "$attempt" in
+                1) use_mirror https://ftp.fau.de/opensuse ;;
+                2) use_mirror https://ftp.gwdg.de/pub/opensuse ;;
+              esac
             done
             echo "::error::'$*' failed after 3 attempts"
             return 1
@@ -357,25 +366,18 @@ jobs:
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       - name: Install just
-        if: ${{ matrix.format == 'rpm' && matrix.distro != 'opensuse' }}
-        uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
+        if: ${{ matrix.format == 'rpm' }}
+        uses: ./.github/actions/setup-just
         with:
           just-version: ${{ env.JUST_VERSION }}
 
-      - name: Install Rust toolchain and just on openSUSE
+      - name: Install Rust toolchain on openSUSE
         if: ${{ matrix.distro == 'opensuse' }}
         run: |
           curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs \
             | sh -s -- -y --no-modify-path --profile minimal --default-toolchain stable
-          just_url="https://github.com/casey/just/releases/download/${JUST_VERSION}"
-          just_archive="just-${JUST_VERSION}-x86_64-unknown-linux-musl.tar.gz"
-          curl -fsSL "$just_url/$just_archive" -o "/tmp/$just_archive"
-          curl -fsSL "$just_url/SHA256SUMS" -o /tmp/just.sha256sums
-          (cd /tmp && grep "  ${just_archive}\$" just.sha256sums | sha256sum -c -)
-          tar -xzf "/tmp/$just_archive" -C /usr/local/bin just
           echo "PATH=$HOME/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" >>"$GITHUB_ENV"
           "$HOME/.cargo/bin/rustc" --version
-          just --version
 
       - name: Restore Rust cache
         if: ${{ matrix.format == 'rpm' }}
@@ -400,11 +402,25 @@ jobs:
           nfpm_version="${NFPM_VERSION#v}"
           nfpm_url="https://github.com/goreleaser/nfpm/releases/download/${NFPM_VERSION}"
           nfpm_archive="nfpm_${nfpm_version}_Linux_x86_64.tar.gz"
-          curl -fsSL "$nfpm_url/$nfpm_archive" -o "/tmp/$nfpm_archive"
-          curl -fsSL "$nfpm_url/checksums.txt" -o /tmp/nfpm.sha256sums
+          curl --retry 6 --retry-all-errors -fsSL "$nfpm_url/$nfpm_archive" -o "/tmp/$nfpm_archive"
+          curl --retry 6 --retry-all-errors -fsSL "$nfpm_url/checksums.txt" -o /tmp/nfpm.sha256sums
           (cd /tmp && grep "  ${nfpm_archive}\$" nfpm.sha256sums | sha256sum -c -)
           ${{ matrix.format == 'rpm' && 'tar' || 'sudo tar' }} -xzf "/tmp/$nfpm_archive" -C /usr/local/bin nfpm
           nfpm --version
+
+      - name: Identify runner OS
+        id: os
+        if: ${{ matrix.format == 'archlinux' }}
+        run: |
+          . /etc/os-release
+          echo "id=$ID-$VERSION_ID" >> "$GITHUB_OUTPUT"
+
+      - name: Restore static OpenCV
+        if: ${{ matrix.format == 'archlinux' }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/opencv-static
+          key: opencv-static-${{ steps.os.outputs.id }}-${{ runner.arch }}-${{ hashFiles('scripts/build-opencv.sh') }}
 
       - name: Build workspace
         if: ${{ matrix.format != 'srpm' }}
@@ -482,7 +498,7 @@ jobs:
       - name: Evaluate flake packages
         run: |
           nix flake check --no-build
-          for a in gaze gaze-gui gaze-gnome-extension; do
+          for a in gaze gaze-gui gaze-gnome-extension gaze-kcm; do
             nix eval --raw ".#packages.x86_64-linux.$a.drvPath"
             echo
           done

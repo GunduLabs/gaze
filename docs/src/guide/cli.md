@@ -51,6 +51,7 @@ It checks:
 - PAM module installation, permissions, and active PAM stack references
 - GNOME, KDE, or hyprlock integration when running those desktops (on KDE it reports which biometric slot runs Gaze, and whether the login greeter scans before you type or on submit)
 - TPM availability when encrypted template storage is enabled
+- whether an edited `/etc/pam.d/gdm-face` still counts rejected faces toward an account lockout
 - GNOME Keyring unlock: whether it is on, whether its prerequisites are met, whether `/etc/pam.d/gdm-face` still passes the token, and whether the user has a credential enrolled
 
 Every warning or error includes a suggested next step. Errors that can prevent Gaze from working make the command exit with status `1`; warnings are advisory and leave the exit status at `0`.
@@ -79,7 +80,7 @@ When filing a bug, run:
 gaze doctor --report
 ```
 
-It writes a `gaze-report-<time>.txt` file to the current directory (or the temporary directory if that is not writable), readable only by you; under `sudo` it belongs to the user who ran `sudo`, not root. The file holds the doctor results, Gaze version, OS release, kernel, desktop session, installed Gaze packages, every PAM line that mentions Gaze, the `gazed` service status and its last 200 journal lines, and `/etc/gaze/config.toml`. Your user name and host name are replaced with `<user>` and `<host>` when they contain at least three characters and are not `root`; shorter names and `root` remain visible. Read it before attaching it to an issue.
+It writes a `gaze-report-<time>.txt` file to the current directory (or the temporary directory if that is not writable), readable only by you; under `sudo` it belongs to the user who ran `sudo`, not root. The file holds the doctor results, Gaze version, OS release, kernel, desktop session, installed Gaze packages, every PAM line that mentions Gaze, the `gazed` service status and its last 200 journal lines, and `/etc/gaze/config.toml`. Your user name and host name are replaced with `<user>` and `<host>`, as is the owner of every `/home` path and the host in every journal line. `root` and the OS release fields stay as they are. A name that is also an ordinary word in the report (a single letter, `is`, `gaze`, or your distribution's ID) is only replaced where it is used as a name, such as in a path or after `user`. Read the file before attaching it to an issue.
 
 `gaze doctor` shows errors and warnings first. Add `--verbose` to include successful checks and instructions for optional features. `--benchmark` includes full results.
 
@@ -184,7 +185,7 @@ An RGB-only machine therefore shows a green `[RGB]` and a grey `[IR]`, not a fai
 gaze clear-user
 ```
 
-This permanently removes all enrolled faces and any stored GNOME Keyring or KWallet credential for the current user. It asks for confirmation first; pass `--yes` to skip the prompt in scripts. Without a terminal and without `--yes`, it refuses.
+This permanently removes all enrolled faces, any duress lockout, and any stored GNOME Keyring or KWallet credential for the current user. It asks for confirmation first; pass `--yes` to skip the prompt in scripts. Without a terminal and without `--yes`, it refuses. While a duress lockout is set, it also needs the fresh administrator authentication that `gaze duress --clear` asks for.
 
 ## Check or clear a duress lockout
 
@@ -241,6 +242,8 @@ See the [uninstallation guide](/guide/uninstallation) if you'd rather run the st
 ## Guided setup
 
 Run `gaze setup` to check your camera, enroll, test recognition, and check desktop integration. Follow any reboot instruction from the installer first.
+
+If the face test does not pass, you can try it again or continue to the desktop integration check. `gaze setup` exits with status `0` only when both the face test and that check pass.
 
 ## Interactive configuration
 

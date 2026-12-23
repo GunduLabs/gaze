@@ -84,6 +84,9 @@ msgstr "Начинается регистрация…"
 msgid "Enrollment finished without saving."
 msgstr "Регистрация завершилась без сохранения."
 
+msgid "Lost contact with the Gaze daemon"
+msgstr "Потеряна связь со службой Gaze"
+
 msgid "%1 [%2s]"
 msgstr "%1 [%2s]"
 
@@ -288,8 +291,8 @@ msgstr "Регистрация"
 msgid "Maximum templates"
 msgstr "Максимум шаблонов"
 
-msgid "Number of capture sets stored per face"
-msgstr "Количество наборов снимков, хранимых для каждого лица"
+msgid "Number of capture sets stored per face. 0 means no limit"
+msgstr "Количество наборов снимков, хранимых для каждого лица. 0 — без ограничений"
 
 msgid "Minimum face size ratio"
 msgstr "Минимальный относительный размер лица"
@@ -503,3 +506,27 @@ msgstr "Удалить «%1»? Позже его можно будет доба�
 
 msgid "Rename Face"
 msgstr "Переименовать лицо"
+
+msgid "Enable face authentication (lock screen)"
+msgstr "Включить аутентификацию по лицу (экран блокировки)"
+
+msgid "Face authentication starts as soon as the lock screen appears"
+msgstr "Аутентификация по лицу начинается, как только появляется экран блокировки"
+
+msgid "Enable face authentication at login"
+msgstr "Включить аутентификацию по лицу при входе"
+
+msgid "On most login screens, press Enter with the password field empty and look at the camera. KWallet stays locked unless KWallet unlock is set up"
+msgstr "На большинстве экранов входа нажмите Enter при пустом поле пароля и посмотрите в камеру. KWallet останется заблокированным, если его разблокировка не настроена"
+
+msgid "Lock Screen and Login"
+msgstr "Экран блокировки и вход"
+
+msgid "Set up by hand in /etc/pam.d, so change it there"
+msgstr "Настроено вручную в /etc/pam.d, изменяйте там"
+
+msgid "Install pkexec to change this setting here"
+msgstr "Установите pkexec, чтобы менять этот параметр здесь"
+
+msgid "Could not change face authentication: %1"
+msgstr "Не удалось изменить аутентификацию по лицу: %1"

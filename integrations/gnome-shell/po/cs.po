@@ -99,6 +99,9 @@ msgstr "Čas na ověření obličejem vypršel. Zadejte heslo."
 msgid "Face authentication unavailable. Please enter your password."
 msgstr "Ověření obličejem není dostupné. Zadejte heslo."
 
+msgid "Keyring unlock unavailable. Please enter your password."
+msgstr "Odemknutí klíčenky není dostupné. Zadejte heslo."
+
 msgid "Changing Gaze's settings or faces needs your password."
 msgstr "Ke změně nastavení nebo obličejů Gaze je potřeba vaše heslo."
 

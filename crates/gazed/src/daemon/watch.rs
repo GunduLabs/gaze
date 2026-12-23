@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Gundu Labs
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use super::access::reconcile_account;
 use super::*;
+use nix::sys::inotify::{AddWatchFlags, InitFlags, Inotify};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use tracing::debug;
 
@@ -285,6 +287,95 @@ pub(super) enum SleepHold {
     LidClosed,
 }
 
+fn forget_deleted_accounts(
+    db: &mut UserDatabase,
+    duress_lockout: &DuressLockout,
+    accounts: &LocalAccounts,
+) -> Result<(), UserDbError> {
+    for username in db.deleted_accounts(accounts)? {
+        if let Err(error) = duress_lockout.clear(&username) {
+            warn!(username, %error, "Could not clear a deleted account's duress lockout");
+        }
+        db.forget_account(&username)?;
+        info!(username, "Account deleted, removed its face templates");
+    }
+    Ok(())
+}
+
+/// Records from older versions lack the time that dates a later deletion.
+fn date_owner_records(
+    db: &mut UserDatabase,
+    duress_lockout: &DuressLockout,
+    resolved: &[(String, u32)],
+    accounts: &LocalAccounts,
+) {
+    for (username, uid) in resolved {
+        // A directory account can shadow a local one that has the same name and another UID.
+        if accounts.local_uid(username) == Some(*uid)
+            && let Err(error) = reconcile_account(db, duress_lockout, username, *uid, accounts)
+        {
+            warn!(username, %error, "Could not record the owner of these face templates");
+        }
+    }
+}
+
+/// Forget accounts deleted while the daemon was stopped, then keep watching for deletions.
+pub fn watch_deleted_accounts(db: Arc<Mutex<UserDatabase>>, duress_lockout: Arc<DuressLockout>) {
+    let inotify = Inotify::init(InitFlags::IN_CLOEXEC).and_then(|inotify| {
+        let changes = AddWatchFlags::IN_MOVED_TO | AddWatchFlags::IN_CLOSE_WRITE;
+        inotify.add_watch("/etc", changes).map(|_| inotify)
+    });
+    std::thread::spawn(move || {
+        // Always read the accounts under the lock, so the list is newer than every record.
+        let forget_deleted = || {
+            let mut store = db.blocking_lock();
+            let accounts = LocalAccounts::read();
+            if let Err(error) = forget_deleted_accounts(&mut store, &duress_lockout, &accounts) {
+                warn!(%error, "Could not remove the face templates of deleted accounts");
+            }
+            store.enrolled_users()
+        };
+        // Resolving names can wait on the network, so do it without the lock.
+        let resolved: Vec<_> = forget_deleted()
+            .into_iter()
+            .filter_map(|username| {
+                let uid = AuthDaemon::username_uid(&username).ok()?;
+                Some((username, uid))
+            })
+            .collect();
+        let mut store = db.blocking_lock();
+        let accounts = LocalAccounts::read();
+        date_owner_records(&mut store, &duress_lockout, &resolved, &accounts);
+        drop(store);
+
+        let inotify = match inotify {
+            Ok(inotify) => inotify,
+            Err(error) => {
+                warn!(%error, "Cannot watch for deleted accounts");
+                return;
+            }
+        };
+        loop {
+            match inotify.read_events() {
+                Ok(events) => {
+                    if !events
+                        .iter()
+                        .any(|event| event.name.as_deref() == Some("passwd".as_ref()))
+                    {
+                        continue;
+                    }
+                    forget_deleted();
+                }
+                Err(nix::errno::Errno::EINTR) => {}
+                Err(error) => {
+                    warn!(%error, "Stopped watching for deleted accounts");
+                    return;
+                }
+            }
+        }
+    });
+}
+
 /// Subscribe to NameOwnerChanged, resolving only once the match rule is installed. Call it
 /// before requesting the well-known name, or a sender vanishing in between strands the claim.
 pub async fn subscribe_claim_owners(
@@ -433,6 +524,65 @@ mod tests {
             map.insert("LockedHint".to_string(), value);
         }
         map
+    }
+
+    #[test]
+    fn a_deleted_or_recreated_account_leaves_no_faces_or_duress_lockout() {
+        let temp = tempfile::tempdir().unwrap();
+        let users = temp.path().join("users");
+        let passwd = temp.path().join("passwd");
+        let backup = temp.path().join("passwd-");
+        let mut db = UserDatabase::new(users.to_str().unwrap(), 4).unwrap();
+        let duress = DuressLockout::new(temp.path().join("duress"));
+        let accounts = |names: &[&str]| {
+            let lines: String = names
+                .iter()
+                .map(|name| format!("{name}:x:1500:1500::/:/bin/sh\n"))
+                .collect();
+            std::fs::write(&passwd, lines).unwrap();
+            LocalAccounts::read_from(&passwd, &backup)
+        };
+        for name in ["bob", "eve"] {
+            let face = vec![(Array1::from_vec(vec![1.0, 0.0]), Spectrum::Rgb)];
+            db.add_template(name, "face", "1", face).unwrap();
+            duress.lock(name).unwrap();
+        }
+        let both = accounts(&["root", "bob", "eve"]);
+        for name in ["bob", "eve"] {
+            reconcile_account(&mut db, &duress, name, 1500, &both).unwrap();
+        }
+        forget_deleted_accounts(&mut db, &duress, &both).unwrap();
+        assert!(duress.is_locked("bob") && duress.is_locked("eve"));
+
+        forget_deleted_accounts(&mut db, &duress, &accounts(&["root", "eve"])).unwrap();
+        assert!(!duress.is_locked("bob") && duress.is_locked("eve"));
+        assert_eq!(db.enrolled_users(), ["eve"]);
+
+        reconcile_account(&mut db, &duress, "eve", 1600, &both).unwrap();
+        assert!(!duress.is_locked("eve"));
+        assert!(db.enrolled_users().is_empty());
+    }
+
+    #[test]
+    fn a_directory_account_that_shadows_a_local_one_keeps_its_faces() {
+        let temp = tempfile::tempdir().unwrap();
+        let users = temp.path().join("users");
+        let passwd = temp.path().join("passwd");
+        std::fs::write(
+            &passwd,
+            "root:x:0:0::/:/bin/sh\nbob:x:1500:1500::/:/bin/sh\n",
+        )
+        .unwrap();
+        let accounts = LocalAccounts::read_from(&passwd, &temp.path().join("passwd-"));
+        let mut db = UserDatabase::new(users.to_str().unwrap(), 4).unwrap();
+        let duress = DuressLockout::new(temp.path().join("duress"));
+        let face = vec![(Array1::from_vec(vec![1.0, 0.0]), Spectrum::Rgb)];
+        db.add_template("bob", "face", "1", face).unwrap();
+        for _ in 0..2 {
+            reconcile_account(&mut db, &duress, "bob", 70_000, &accounts).unwrap();
+            date_owner_records(&mut db, &duress, &[("bob".into(), 70_000)], &accounts);
+        }
+        assert_eq!(db.enrolled_users(), ["bob"]);
     }
 
     #[test]

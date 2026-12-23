@@ -63,7 +63,7 @@ Q_SIGNALS:
 private:
     void call(const QString &method, const QVariantList &args, GazeBus::Reply done);
     void setError(const QString &error);
-    void checkAuthorization(bool interactive);
+    void checkAuthorization();
     bool editPending() const;
     void apply();
     void seedCustomSecurity();

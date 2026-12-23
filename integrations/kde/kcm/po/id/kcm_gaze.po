@@ -84,6 +84,9 @@ msgstr "Memulai pendaftaran…"
 msgid "Enrollment finished without saving."
 msgstr "Pendaftaran selesai tanpa menyimpan."
 
+msgid "Lost contact with the Gaze daemon"
+msgstr "Koneksi dengan layanan Gaze terputus"
+
 msgid "%1 [%2s]"
 msgstr "%1 [%2s]"
 
@@ -288,8 +291,8 @@ msgstr "Pendaftaran"
 msgid "Maximum templates"
 msgstr "Templat maksimum"
 
-msgid "Number of capture sets stored per face"
-msgstr "Jumlah set pengambilan gambar yang disimpan per wajah"
+msgid "Number of capture sets stored per face. 0 means no limit"
+msgstr "Jumlah set pengambilan gambar yang disimpan per wajah. 0 berarti tanpa batas"
 
 msgid "Minimum face size ratio"
 msgstr "Rasio ukuran wajah minimum"
@@ -501,3 +504,27 @@ msgstr "Hapus “%1”? Anda dapat menambahkannya lagi nanti."
 
 msgid "Rename Face"
 msgstr "Ganti Nama Wajah"
+
+msgid "Enable face authentication (lock screen)"
+msgstr "Aktifkan autentikasi wajah (layar kunci)"
+
+msgid "Face authentication starts as soon as the lock screen appears"
+msgstr "Autentikasi wajah dimulai begitu layar kunci muncul"
+
+msgid "Enable face authentication at login"
+msgstr "Aktifkan autentikasi wajah saat login"
+
+msgid "On most login screens, press Enter with the password field empty and look at the camera. KWallet stays locked unless KWallet unlock is set up"
+msgstr "Di sebagian besar layar login, tekan Enter saat kolom kata sandi kosong lalu lihat ke kamera. KWallet tetap terkunci kecuali pembukaan KWallet telah disiapkan"
+
+msgid "Lock Screen and Login"
+msgstr "Layar Kunci dan Login"
+
+msgid "Set up by hand in /etc/pam.d, so change it there"
+msgstr "Diatur secara manual di /etc/pam.d, jadi ubah di sana"
+
+msgid "Install pkexec to change this setting here"
+msgstr "Pasang pkexec untuk mengubah pengaturan ini di sini"
+
+msgid "Could not change face authentication: %1"
+msgstr "Tidak dapat mengubah autentikasi wajah: %1"

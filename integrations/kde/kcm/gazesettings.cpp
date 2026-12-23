@@ -144,7 +144,7 @@ void GazeSettings::onPropertiesChanged(const QString &interface, const QVariantM
 void GazeSettings::onAuthorityChanged()
 {
     if (m_unlocked) {
-        checkAuthorization(false);
+        checkAuthorization();
     }
 }
 
@@ -228,14 +228,22 @@ void GazeSettings::load()
     });
 }
 
+// gazed opens the prompt, because it refuses face authentication only for prompts it opened itself.
 void GazeSettings::unlock()
 {
-    checkAuthorization(true);
+    call(QStringLiteral("AuthorizeSettings"), {}, [this](const QDBusMessage &reply) {
+        if (reply.type() == QDBusMessage::ErrorMessage) {
+            if (reply.errorName() != QLatin1String("org.freedesktop.DBus.Error.AccessDenied")) {
+                setError(GazeBus::errorText(reply));
+            }
+            return;
+        }
+        checkAuthorization();
+    });
 }
 
-void GazeSettings::checkAuthorization(bool interactive)
+void GazeSettings::checkAuthorization()
 {
-    // Ask polkit directly so the password prompt comes before any edit, like a lock button.
     QDBusArgument subject;
     subject.beginStructure();
     subject << QStringLiteral("system-bus-name");
@@ -246,9 +254,8 @@ void GazeSettings::checkAuthorization(bool interactive)
     details.beginMap(QMetaType::fromType<QString>(), QMetaType::fromType<QString>());
     details.endMap();
 
-    constexpr uint AllowUserInteraction = 1;
-    const uint flags = interactive ? AllowUserInteraction : 0;
-    const QVariantList args{QVariant::fromValue(subject), QStringLiteral("com.gundulabs.gaze.manage-config"), QVariant::fromValue(details), flags, QString()};
+    constexpr uint NoInteraction = 0;
+    const QVariantList args{QVariant::fromValue(subject), QStringLiteral("com.gundulabs.gaze.manage-config"), QVariant::fromValue(details), NoInteraction, QString()};
     GazeBus::call(this, QStringLiteral("org.freedesktop.PolicyKit1"), QStringLiteral("/org/freedesktop/PolicyKit1/Authority"), QStringLiteral("org.freedesktop.PolicyKit1.Authority"), QStringLiteral("CheckAuthorization"), args, [this](const QDBusMessage &reply) {
         if (reply.type() == QDBusMessage::ErrorMessage) {
             setError(reply.errorMessage());
@@ -456,17 +463,24 @@ void GazeSettings::apply()
         }
         return false;
     };
-    call(QStringLiteral("SetIrFrameSize"), {width, height}, [this, failed, finished, config, gnome, kwallet](const QDBusMessage &reply) {
-        if (failed(reply)) {
+    auto saved = [this, failed, finished](const QDBusMessage &reply) {
+        if (!failed(reply)) {
+            setError(QString());
+            if (!m_restartWanted && m_restartNeeded) {
+                setRestartState(QStringLiteral("suggested"));
+            }
+            finished();
+        }
+    };
+    const QVariant wire = QVariant::fromValue(QDBusVariant(QVariant::fromValue(config)));
+    call(QStringLiteral("SetConfigWithIrFrameSize"), {wire, gnome, kwallet, width, height}, [this, failed, saved, wire, gnome, kwallet, width, height](const QDBusMessage &reply) {
+        if (reply.errorName() != QLatin1String("org.freedesktop.DBus.Error.UnknownMethod")) {
+            saved(reply);
             return;
         }
-        call(QStringLiteral("SetConfigWithWallets"), {QVariant::fromValue(QDBusVariant(QVariant::fromValue(config))), gnome, kwallet}, [this, failed, finished](const QDBusMessage &r) {
+        call(QStringLiteral("SetIrFrameSize"), {width, height}, [this, failed, saved, wire, gnome, kwallet](const QDBusMessage &r) {
             if (!failed(r)) {
-                setError(QString());
-                if (!m_restartWanted && m_restartNeeded) {
-                    setRestartState(QStringLiteral("suggested"));
-                }
-                finished();
+                call(QStringLiteral("SetConfigWithWallets"), {wire, gnome, kwallet}, saved);
             }
         });
     });

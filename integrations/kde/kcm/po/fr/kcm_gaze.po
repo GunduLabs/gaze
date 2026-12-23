@@ -84,6 +84,9 @@ msgstr "Démarrage de l’enregistrement…"
 msgid "Enrollment finished without saving."
 msgstr "L’enregistrement s’est terminé sans sauvegarde."
 
+msgid "Lost contact with the Gaze daemon"
+msgstr "Connexion au service Gaze perdue"
+
 msgid "%1 [%2s]"
 msgstr "%1 [%2s]"
 
@@ -288,8 +291,8 @@ msgstr "Enregistrement"
 msgid "Maximum templates"
 msgstr "Nombre maximal de modèles"
 
-msgid "Number of capture sets stored per face"
-msgstr "Nombre de jeux de captures conservés par visage"
+msgid "Number of capture sets stored per face. 0 means no limit"
+msgstr "Nombre de jeux de captures conservés par visage. 0 signifie sans limite"
 
 msgid "Minimum face size ratio"
 msgstr "Rapport minimal de taille du visage"
@@ -502,3 +505,27 @@ msgstr "Supprimer « %1 » ? Vous pourrez l’ajouter à nouveau plus tard."
 
 msgid "Rename Face"
 msgstr "Renommer le visage"
+
+msgid "Enable face authentication (lock screen)"
+msgstr "Activer l’authentification faciale (écran de verrouillage)"
+
+msgid "Face authentication starts as soon as the lock screen appears"
+msgstr "L’authentification faciale démarre dès que l’écran de verrouillage apparaît"
+
+msgid "Enable face authentication at login"
+msgstr "Activer l’authentification faciale à la connexion"
+
+msgid "On most login screens, press Enter with the password field empty and look at the camera. KWallet stays locked unless KWallet unlock is set up"
+msgstr "Sur la plupart des écrans de connexion, appuyez sur Entrée avec le champ de mot de passe vide et regardez la caméra. KWallet reste verrouillé si son déverrouillage n’est pas configuré"
+
+msgid "Lock Screen and Login"
+msgstr "Écran de verrouillage et connexion"
+
+msgid "Set up by hand in /etc/pam.d, so change it there"
+msgstr "Configuré à la main dans /etc/pam.d, à modifier à cet endroit"
+
+msgid "Install pkexec to change this setting here"
+msgstr "Installez pkexec pour modifier ce réglage ici"
+
+msgid "Could not change face authentication: %1"
+msgstr "Impossible de modifier l’authentification faciale : %1"

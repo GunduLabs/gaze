@@ -50,7 +50,17 @@ runs:
             $packages"
         fi
         if [ -n "${packages// /}" ]; then
-          sudo apt-get update
+          sudo find /etc/apt/sources.list.d -type f -exec grep -q packages.microsoft.com {} \; -delete
+          updated=false
+          for delay in 15 30 45; do
+            if sudo apt-get -o APT::Update::Error-Mode=any update; then
+              updated=true
+              break
+            fi
+            echo "::warning::apt-get update failed, retrying in ${delay}s"
+            sleep "$delay"
+          done
+          [ "$updated" = true ] || sudo apt-get update
           sudo apt-get install -y --no-install-recommends $packages
         fi
 
@@ -60,7 +70,7 @@ runs:
         components: ${{ inputs.components }}
 
     - name: Install just
-      uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
+      uses: ./.github/actions/setup-just
       with:
         just-version: ${{ inputs.just-version }}
 

@@ -7,6 +7,10 @@
 set -eu
 
 {
+# Debian and openSUSE leave the directories holding pam-auth-update and pam-config out of a user's PATH.
+PATH="${PATH:-/usr/bin:/bin}:/usr/local/sbin:/usr/sbin:/sbin"
+export PATH
+
 PKG_BASE_URL="https://packages.gundulabs.com"
 HYPRLAND_DOCS_URL="https://gaze.gundulabs.com/guide/hyprland"
 KDE_DOCS_URL="https://gaze.gundulabs.com/guide/kde"
@@ -96,13 +100,12 @@ prompt_continue() {
     fi
 
     echo ""
-    printf '%s' "${BOLD}Continue? [y/N]:${RESET} "
-    if [ -r /dev/tty ]; then
-        read -r answer </dev/tty
-    else
-        fail "No interactive terminal available. Re-run with --yes for non-interactive install."
-        exit 1
+    # The device node is readable even without a controlling terminal; only opening it tells.
+    if ! (: </dev/tty) 2>/dev/null; then
+        die "No interactive terminal available. Re-run with --yes for non-interactive install."
     fi
+    printf '%s' "${BOLD}Continue? [y/N]:${RESET} "
+    read -r answer </dev/tty
 
     case "$answer" in
     y | Y | yes | YES) return 0 ;;
@@ -939,7 +942,7 @@ verify_install() {
     elif is_dinit; then
         wait_for_dinit_daemon
     fi
-    if [ "$NO_PAM" -eq 0 ] && ! grep -rqsE '^[[:space:]]*-?auth[[:space:]].*pam_gaze' /etc/pam.d/; then
+    if [ "$NO_PAM" -eq 0 ] && ! grep -RqsE '^[[:space:]]*-?auth[[:space:]].*pam_gaze' /etc/pam.d/; then
         problem "No PAM service uses pam_gaze yet, so sudo and login will not offer face authentication."
     fi
 }

@@ -3,11 +3,11 @@
 
 #%PAM-1.0
 # Separate face lane: no password prompts or fallthrough to another auth method.
-# PAM_IGNORE (unenrolled user), errors and an unavailable daemon reach pam_deny.
+# Everything but a match reaches pam_deny. A rejected face is not counted with authfail,
+# or anyone at the camera could lock out the correct password.
 auth        requisite                                    pam_nologin.so
 auth        requisite                                    pam_faillock.so preauth
-auth        [success=2 auth_err=ignore default=1]         pam_gaze.so
-auth        [default=die]                                pam_faillock.so authfail
+auth        [success=1 default=ignore]                   pam_gaze.so
 auth        requisite                                    pam_deny.so
 auth        required                                     pam_faillock.so authsucc
 account     required                                     pam_nologin.so

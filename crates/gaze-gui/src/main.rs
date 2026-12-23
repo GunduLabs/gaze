@@ -35,6 +35,11 @@ fn main() {
         .build();
 
     app.connect_activate(move |app| {
+        if let Some(window) = app.active_window() {
+            window.present();
+            return;
+        }
+
         let provider = gtk4::CssProvider::new();
         provider.load_from_string(
             r#"

@@ -84,6 +84,9 @@ msgstr "正在開始註冊…"
 msgid "Enrollment finished without saving."
 msgstr "註冊已結束，但未儲存。"
 
+msgid "Lost contact with the Gaze daemon"
+msgstr "與 Gaze 服務失去連線"
+
 msgid "%1 [%2s]"
 msgstr "%1 [%2s]"
 
@@ -288,8 +291,8 @@ msgstr "註冊"
 msgid "Maximum templates"
 msgstr "範本數量上限"
 
-msgid "Number of capture sets stored per face"
-msgstr "每個臉部儲存的擷取組數"
+msgid "Number of capture sets stored per face. 0 means no limit"
+msgstr "每個臉部儲存的擷取組數。0 表示不限制"
 
 msgid "Minimum face size ratio"
 msgstr "最小臉部大小比例"
@@ -501,3 +504,27 @@ msgstr "要刪除「%1」嗎？您之後可以重新新增。"
 
 msgid "Rename Face"
 msgstr "重新命名臉部"
+
+msgid "Enable face authentication (lock screen)"
+msgstr "啟用臉部驗證（鎖定畫面）"
+
+msgid "Face authentication starts as soon as the lock screen appears"
+msgstr "鎖定畫面出現後立即開始臉部驗證"
+
+msgid "Enable face authentication at login"
+msgstr "登入時啟用臉部驗證"
+
+msgid "On most login screens, press Enter with the password field empty and look at the camera. KWallet stays locked unless KWallet unlock is set up"
+msgstr "在大多數登入畫面，請將密碼欄位留空並按 Enter 鍵，然後看向攝影機。如果未設定 KWallet 解鎖，KWallet 會維持鎖定"
+
+msgid "Lock Screen and Login"
+msgstr "鎖定畫面與登入"
+
+msgid "Set up by hand in /etc/pam.d, so change it there"
+msgstr "已在 /etc/pam.d 中手動設定，請在該處變更"
+
+msgid "Install pkexec to change this setting here"
+msgstr "請安裝 pkexec 以便在此變更此設定"
+
+msgid "Could not change face authentication: %1"
+msgstr "無法變更臉部驗證：%1"

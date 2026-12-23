@@ -62,6 +62,10 @@ managed_block() {
 # password, `die` would deny a correct password whenever the daemon is down.
 gaze_control() {
 	case $1 in
+	"$FACE_PAM_FILE")
+		printf 'success=done default=die\n'
+		return 0
+		;;
 	"$PAM_FILE" | "$SMARTCARD_PAM_FILE" | "$LOGIN_FACE_PAM_FILE")
 		if stack_matches "$(effective_file "$1")" 'pam_faillock[.]so.*authfail' &&
 			! runs_fprintd "$(effective_file "$1")"; then
@@ -75,15 +79,18 @@ gaze_control() {
 
 usage() {
 	cat <<'EOF'
-Usage: gaze-kde-pam enable|disable|enable-login|disable-login|status
+Usage: gaze-kde-pam enable|enable-face|disable|enable-login|disable-login|status
 
 enable         Run Gaze in KScreenLocker's biometric slot (kde-fingerprint, or
                kde-smartcard when a fingerprint reader already owns the first).
-               Pass --force to undo an earlier `disable`, which upgrades respect
-disable        Remove Gaze from that slot, and keep it off across upgrades
+               Pass --force to undo an earlier `disable` or `enable-face`, which
+               upgrades respect
+enable-face    Run Gaze as the Face unlock method of Plasma 6.8 and later instead
+disable        Remove Gaze from the lock screen, and keep it off across upgrades
 enable-login   Also run Gaze in the login greeter stack (plasmalogin, sddm)
 disable-login  Remove Gaze from the login greeter stack
 status         Report what is wired up
+query          Print the same state as key=value lines for the settings page
 
 The lock screen starts face auth on its own. The login greeter runs it when you
 submit the login form (including Enter on an empty password field), exactly as a
@@ -146,6 +153,10 @@ untouched_since_install() {
 # An explicit `disable` outlives a package upgrade, which re-runs `enable`.
 opt_out_flag() {
 	printf '%s/lock-disabled' "$STATE_DIR"
+}
+
+face_flag() {
+	printf '%s/face-method' "$STATE_DIR"
 }
 
 # Remembered so a package upgrade re-applies the login opt-in without asking again.
@@ -468,16 +479,22 @@ ensure_local_copy() {
 	[ -f "$(vendor_file "$slot")" ] || return 0
 
 	mkdir -p "$(dirname "$slot")"
-	cp -p "$(vendor_file "$slot")" "$slot" || return 1
+	cp -p "$(vendor_file "$slot")" "$slot" || {
+		# A partial copy would shadow the intact vendor stack.
+		rm -f "$slot"
+		printf 'Could not copy %s to %s.\n' "$(vendor_file "$slot")" "$slot" >&2
+		return 1
+	}
 	mkdir -p "$STATE_DIR" 2>/dev/null || true
 	: >"$(created_flag "$slot")" 2>/dev/null || true
 	file_sum "$(vendor_file "$slot")" >"$(vendor_sum_flag "$slot")" 2>/dev/null || true
+	record_installed "$slot"
 	printf 'Copied %s to %s so the vendor stack is not shadowed.\n' \
 		"$(vendor_file "$slot")" "$slot"
 }
 
 report_vendor_drift() {
-	for slot in "$PAM_FILE" "$SMARTCARD_PAM_FILE" "$LOGIN_FACE_PAM_FILE" $LOGIN_PAM_FILES; do
+	for slot in "$PAM_FILE" "$SMARTCARD_PAM_FILE" "$FACE_PAM_FILE" "$LOGIN_FACE_PAM_FILE" $LOGIN_PAM_FILES; do
 		recorded=$(cat "$(vendor_sum_flag "$slot")" 2>/dev/null) || continue
 		[ -n "$recorded" ] || continue
 		current=$(file_sum "$(vendor_file "$slot")" 2>/dev/null) || continue
@@ -532,6 +549,65 @@ leave_idle_smartcard_slot() {
 	unwire_lock_slot "$SMARTCARD_PAM_FILE" || [ $? -eq "$NOTHING_TO_REMOVE" ]
 }
 
+face_method_setting() {
+	cat <<EOF
+
+$1
+
+    kwriteconfig6 --file kscreenlockerrc --group Authenticators --key Face $2
+EOF
+}
+
+leave_face_method() {
+	face_removed=0
+	unwire_lock_slot "$FACE_PAM_FILE" || face_removed=$?
+	if [ -f "$(face_flag)" ]; then
+		rm -f "$(face_flag)"
+		face_method_setting 'Each user who turned the Face method on should turn it off, without sudo:' false
+	fi
+	return "$face_removed"
+}
+
+wire_face_method() {
+	ensure_local_copy "$FACE_PAM_FILE" || return 1
+	if [ ! -f "$FACE_PAM_FILE" ]; then
+		create_face_service "$FACE_PAM_FILE"
+		record_installed "$FACE_PAM_FILE"
+		printf 'Created %s running Gaze as the Face unlock method.\n' "$FACE_PAM_FILE"
+	elif has_gaze "$FACE_PAM_FILE"; then
+		printf 'Gaze is already referenced by %s.\n' "$FACE_PAM_FILE"
+	else
+		insert_block "$FACE_PAM_FILE" || return 1
+		record_installed "$FACE_PAM_FILE"
+		printf 'Enabled Gaze as the Face unlock method (%s).\n' "$(real_file "$FACE_PAM_FILE")"
+	fi
+
+	# Plasma starts the up-front slot next to Face, and only one can have the camera.
+	for slot in "$PAM_FILE" "$SMARTCARD_PAM_FILE"; do
+		unwire_lock_slot "$slot" || [ $? -eq "$NOTHING_TO_REMOVE" ] || return 1
+	done
+}
+
+enable_face() {
+	require_root enable-face || return 1
+
+	if smartcard_runs_up_front; then
+		printf 'The Face unlock method needs Plasma 6.8 or later; nothing was changed.\n' >&2
+		return 1
+	fi
+	if ! pam_module_installed; then
+		printf 'Warning: pam_gaze.so is not installed yet; install the gaze package so face unlock works.\n' >&2
+	fi
+
+	wire_face_method || return 1
+	mkdir -p "$STATE_DIR" 2>/dev/null || true
+	: >"$(face_flag)" || return 1
+	rm -f "$(opt_out_flag)"
+
+	face_method_setting 'Each user turns the method on for themselves, without sudo:' true
+	printf '\nThen lock the screen and pick Face.\n'
+}
+
 enable_lock() {
 	force=0
 	[ "${1:-}" = "--force" ] && force=1
@@ -541,6 +617,16 @@ enable_lock() {
 		printf 'Face unlock is switched off on the KDE lock screen (you ran `gaze-kde-pam disable`).\n'
 		printf 'Turn it back on with: sudo gaze-kde-pam enable --force\n'
 		return 0
+	fi
+	if [ "$force" -eq 0 ] && [ -f "$(face_flag)" ] && ! smartcard_runs_up_front; then
+		wire_face_method || return 1
+		if [ -f "$(login_flag)" ]; then
+			enable_login || true
+		fi
+		return 0
+	fi
+	if [ "$force" -eq 1 ]; then
+		leave_face_method || [ $? -eq "$NOTHING_TO_REMOVE" ] || return 1
 	fi
 	rm -f "$(opt_out_flag)"
 
@@ -594,6 +680,12 @@ disable_lock() {
 		1) failed=1 ;;
 		esac
 	done
+	unwired=0
+	leave_face_method || unwired=$?
+	case $unwired in
+	0) removed_any=1 ;;
+	1) failed=1 ;;
+	esac
 
 	[ "$failed" -eq 1 ] && return 1
 	if [ "$removed_any" -eq 0 ]; then
@@ -638,19 +730,22 @@ enable_login() {
 		return 1
 	fi
 
-	mkdir -p "$STATE_DIR" 2>/dev/null || true
-	: >"$(login_flag)" 2>/dev/null || true
-
 	login_failed=0
 	enable_login_face || login_failed=1
 
 	login_targets | {
 		targets_failed=0
 		while read -r service; do
-			ensure_local_copy "$service" || continue
+			ensure_local_copy "$service" || {
+				targets_failed=1
+				continue
+			}
 			effective=$(effective_file "$service")
 			if grep -qF "$BEGIN_MARKER" "$effective"; then
-				remove_block "$service" || exit 1
+				remove_block "$service" || {
+					targets_failed=1
+					continue
+				}
 			fi
 			if has_gaze "$effective"; then
 				printf 'Gaze is already referenced by %s.\n' "$effective"
@@ -669,8 +764,15 @@ enable_login() {
 
 	if [ "$login_failed" -eq 1 ]; then
 		printf 'Gaze could not be added to every KDE login stack; see the messages above.\n' >&2
+		# An earlier opt-in stays recorded so the next upgrade retries it.
+		if [ ! -f "$(login_flag)" ] && unwire_login; then
+			printf 'Face login was left off.\n' >&2
+		fi
 		return 1
 	fi
+
+	mkdir -p "$STATE_DIR" 2>/dev/null || true
+	: >"$(login_flag)" 2>/dev/null || true
 
 	if slot_exists "$LOGIN_FACE_PAM_FILE"; then
 		cat <<'EOF'
@@ -696,15 +798,51 @@ Without enrollment, KWallet stays locked until you unlock it in the session.
 EOF
 }
 
+unwire_login() {
+	unwire_failed=0
+	for service in $LOGIN_PAM_FILES $LOGIN_FACE_PAM_FILE; do
+		[ -f "$service" ] || continue
+		unwire_slot "$service" 'from the KDE login greeter' || [ $? -eq "$NOTHING_TO_REMOVE" ] || unwire_failed=1
+	done
+	[ "$unwire_failed" -eq 0 ] && return 0
+	printf 'Gaze could not be removed from every KDE login stack, so face login is still on; see the messages above.\n' >&2
+	return 1
+}
+
 disable_login() {
 	require_root disable-login || return 1
 
 	rm -f "$(login_flag)"
+	unwire_login
+}
 
-	for service in $LOGIN_PAM_FILES $LOGIN_FACE_PAM_FILE; do
-		[ -f "$service" ] || continue
-		unwire_slot "$service" 'from the KDE login greeter' || true
+wiring_state() {
+	wiring=none
+	for service in "$@"; do
+		slot_exists "$service" || continue
+		effective=$(effective_file "$service")
+		if grep -qF "$BEGIN_MARKER" "$effective" 2>/dev/null; then
+			printf 'on\n'
+			return 0
+		elif has_gaze "$effective"; then
+			wiring=manual
+		elif [ "$wiring" = none ]; then
+			wiring=off
+		fi
 	done
+	printf '%s\n' "$wiring"
+}
+
+query() {
+	if smartcard_runs_up_front; then
+		lock_state=$(wiring_state "$PAM_FILE" "$SMARTCARD_PAM_FILE")
+	else
+		lock_state=$(wiring_state "$PAM_FILE" "$FACE_PAM_FILE")
+	fi
+	# `enable` creates the slot where a distribution ships none.
+	[ "$lock_state" != none ] || lock_state=off
+	printf 'lock-screen=%s\n' "$lock_state"
+	printf 'login=%s\n' "$(wiring_state "$LOGIN_FACE_PAM_FILE" $LOGIN_PAM_FILES)"
 }
 
 status() {
@@ -733,7 +871,7 @@ status() {
 		if has_gaze "$(effective_file "$PAM_FILE")"; then
 			printf 'warning: %s runs Gaze too, so one of them is refused the camera while Face is picked.\n' \
 				"$(effective_file "$PAM_FILE")" >&2
-			printf '         Run `sudo gaze-kde-pam disable` to keep only %s.\n' "$FACE_PAM_FILE" >&2
+			printf '         Run `sudo gaze-kde-pam enable-face` to keep only %s.\n' "$FACE_PAM_FILE" >&2
 		fi
 	fi
 
@@ -766,10 +904,12 @@ status() {
 
 case "${1:-}" in
 enable) enable_lock "${2:-}" ;;
+enable-face) enable_face ;;
 disable) disable_lock ;;
 enable-login) enable_login ;;
 disable-login) disable_login ;;
 status) status ;;
+query) query ;;
 -h | --help | help) usage ;;
 *)
 	usage >&2

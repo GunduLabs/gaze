@@ -28,6 +28,8 @@ KCM.SimpleKCM {
 
     title: i18n("Settings")
 
+    Component.onCompleted: kcm.pam.refresh()
+
     actions: [
         Kirigami.Action {
             text: page.advanced ? i18n("Everyday settings") : i18n("Advanced settings")
@@ -85,6 +87,28 @@ KCM.SimpleKCM {
             visible: kcm.settings.error.length > 0
             type: Kirigami.MessageType.Error
             text: kcm.settings.error
+        }
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: kcm.pam.error.length > 0
+            type: Kirigami.MessageType.Error
+            text: kcm.pam.error
+        }
+
+        SectionHeader { visible: kcm.pam.available; text: i18n("Lock Screen and Login") }
+        PamSwitchRow {
+            visible: kcm.pam.available
+            title: i18n("Enable face authentication (lock screen)")
+            explanation: i18n("Face authentication starts as soon as the lock screen appears")
+            pamState: kcm.pam.lockScreen
+            onChangeRequested: enabled => kcm.pam.setLockScreen(enabled)
+        }
+        PamSwitchRow {
+            visible: kcm.pam.available && kcm.pam.login !== "none"
+            title: i18n("Enable face authentication at login")
+            explanation: i18n("On most login screens, press Enter with the password field empty and look at the camera. KWallet stays locked unless KWallet unlock is set up")
+            pamState: kcm.pam.login
+            onChangeRequested: enabled => kcm.pam.setLogin(enabled)
         }
 
         SectionHeader { text: i18n("Security") }
@@ -273,10 +297,10 @@ KCM.SimpleKCM {
         SettingRow {
             visible: page.advanced
             title: i18n("Maximum templates")
-            hint: i18n("Number of capture sets stored per face")
+            hint: i18n("Number of capture sets stored per face. 0 means no limit")
             NumberField {
                 key: "enrollment.max_templates"
-                realFrom: 1
+                realFrom: 0
                 realTo: 50
                 realStep: 1
                 decimals: 0

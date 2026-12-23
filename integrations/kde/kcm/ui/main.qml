@@ -13,6 +13,8 @@ KCM.ScrollViewKCM {
     readonly property bool enrolling: kcm.enrollState === "running"
     readonly property bool testing: kcm.testState === "running"
 
+    onEnrollingChanged: if (!enrolling) cancelEnrollDialog.close()
+
     function spectrumConfigured(key) {
         return !kcm.settings.loaded || String(kcm.settings.values[key] ?? "").trim().length > 0;
     }
@@ -358,9 +360,18 @@ KCM.ScrollViewKCM {
         id: renameDialog
         property string faceName
         readonly property string newName: nameEdit.text.trim()
+        readonly property bool canRename: newName.length > 0 && newName !== faceName && !kcm.hasFace(newName)
         title: i18n("Rename Face")
-        standardButtons: Kirigami.Dialog.Cancel | Kirigami.Dialog.Ok
-        onAccepted: if (newName.length > 0 && newName !== faceName && !kcm.hasFace(newName)) kcm.renameFace(faceName, newName)
+        standardButtons: Kirigami.Dialog.Cancel
+        customFooterActions: [
+            Kirigami.Action {
+                text: i18n("Rename")
+                icon.name: "edit-rename"
+                enabled: renameDialog.canRename
+                onTriggered: renameDialog.accept()
+            }
+        ]
+        onAccepted: kcm.renameFace(faceName, newName)
         onOpened: {
             nameEdit.text = faceName;
             nameEdit.forceActiveFocus();
@@ -371,7 +382,7 @@ KCM.ScrollViewKCM {
             QQC2.TextField {
                 id: nameEdit
                 Layout.fillWidth: true
-                onAccepted: renameDialog.accept()
+                onAccepted: if (renameDialog.canRename) renameDialog.accept()
             }
             QQC2.Label {
                 Layout.fillWidth: true

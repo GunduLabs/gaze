@@ -3,27 +3,106 @@
 
 use super::*;
 
-static GAZE_ADMIN_PROMPTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static GAZE_ADMIN_PROMPTS: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
 
-struct AdminPromptGuard;
+fn admin_prompts() -> std::sync::MutexGuard<'static, Vec<u32>> {
+    GAZE_ADMIN_PROMPTS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+}
+
+struct AdminPromptGuard(u32);
 
 impl AdminPromptGuard {
-    fn new() -> Self {
-        GAZE_ADMIN_PROMPTS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        Self
+    fn new(requester_uid: u32) -> Self {
+        admin_prompts().push(requester_uid);
+        Self(requester_uid)
     }
 }
 
 impl Drop for AdminPromptGuard {
     fn drop(&mut self) {
-        GAZE_ADMIN_PROMPTS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        let mut prompts = admin_prompts();
+        if let Some(index) = prompts.iter().position(|uid| *uid == self.0) {
+            prompts.swap_remove(index);
+        }
     }
 }
 
+/// Drop what an earlier account with this name left behind before `username` is served.
+pub(super) fn reconcile_account(
+    db: &mut UserDatabase,
+    duress_lockout: &DuressLockout,
+    username: &str,
+    uid: u32,
+    accounts: &LocalAccounts,
+) -> Result<(), UserDbError> {
+    if let OwnerCheck::Reassigned { previous_uid } = db.reconcile_owner(username, uid, accounts)? {
+        warn!(
+            username,
+            previous_uid,
+            uid,
+            "Removed face templates enrolled by an earlier account with this name"
+        );
+        if let Err(error) = duress_lockout.clear(username) {
+            warn!(username, %error, "Could not clear the earlier account's duress lockout");
+        }
+    }
+    Ok(())
+}
+
 impl AuthDaemon {
-    pub(super) fn face_barred_for_admin_prompt(pam_service: Option<&str>) -> bool {
-        GAZE_ADMIN_PROMPTS.load(std::sync::atomic::Ordering::SeqCst) > 0
-            && pam_service.is_some_and(|s| Self::normalize_pam_service(s) == "polkit-1")
+    // polkit only lets a requester's own agent (or root's) answer its prompt, so the agent's
+    // user decides, not the admin whose face is checked.
+    pub(super) fn face_barred_for_admin_prompt(agent_uid: Option<u32>) -> bool {
+        let prompts = admin_prompts();
+        match agent_uid {
+            Some(uid) if uid != 0 => prompts.contains(&uid),
+            _ => !prompts.is_empty(),
+        }
+    }
+
+    pub(super) fn is_polkit_service(pam_service: Option<&str>) -> bool {
+        pam_service.is_some_and(|s| Self::normalize_pam_service(s) == "polkit-1")
+    }
+
+    /// The user whose polkit agent started the helper `pid`, or `None` when it cannot be told.
+    pub(super) fn polkit_agent_uid_at(base: &std::path::Path, pid: u32) -> Option<u32> {
+        let cgroup = std::fs::read_to_string(base.join(pid.to_string()).join("cgroup")).ok()?;
+        let mut current = match cgroup.lines().find_map(Self::socket_helper_peer) {
+            // pkexec's own agent connects as root, but keeps the real uid of whoever ran it.
+            Some((peer_pid, 0)) => peer_pid,
+            Some((_, uid)) => return Some(uid),
+            None => pid,
+        };
+        for _ in 0..SSH_PROC_CHAIN_MAX_DEPTH {
+            match Self::read_real_uid_at(base, current)? {
+                0 => {}
+                uid => return Some(uid),
+            }
+            current = Self::read_ppid_at(base, current).filter(|ppid| *ppid > 1)?;
+        }
+        None
+    }
+
+    // systemd ends the instance name of an accepted AF_UNIX connection with the peer's pid and uid.
+    // Only system.slice counts: users can name cgroups in their own slice freely.
+    fn socket_helper_peer(cgroup_line: &str) -> Option<(u32, u32)> {
+        let path = cgroup_line.splitn(3, ':').nth(2)?;
+        let unit = path.strip_prefix("/system.slice/")?.rsplit('/').next()?;
+        let instance = unit
+            .strip_prefix("polkit-agent-helper@")?
+            .strip_suffix(".service")?;
+        let mut fields = instance.rsplit('-');
+        let uid = fields.next()?.parse().ok()?;
+        let pid = fields.next()?.split('_').next()?.parse().ok()?;
+        Some((pid, uid))
+    }
+
+    fn read_real_uid_at(base: &std::path::Path, pid: u32) -> Option<u32> {
+        let status = std::fs::read_to_string(base.join(pid.to_string()).join("status")).ok()?;
+        let uids = status.lines().find_map(|line| line.strip_prefix("Uid:"))?;
+        uids.split_whitespace().next()?.parse().ok()
     }
 
     pub fn normalize_pam_service(service: &str) -> String {
@@ -40,21 +119,28 @@ impl AuthDaemon {
         username: &str,
         uid: u32,
     ) -> fdo::Result<()> {
-        let check = self
-            .db
-            .lock()
-            .await
-            .reconcile_owner(username, uid)
-            .map_err(Self::map_user_db_error)?;
-        if let crate::users::OwnerCheck::Reassigned { previous_uid } = check {
-            warn!(
-                username,
-                previous_uid,
-                uid,
-                "Removed face templates enrolled by an earlier account with this name"
+        reconcile_account(
+            &mut *self.db.lock().await,
+            &self.duress_lockout,
+            username,
+            uid,
+            &LocalAccounts::read(),
+        )
+        .map_err(Self::map_user_db_error)
+    }
+
+    pub(super) fn clear_duress_lockout(&self, username: &str) -> fdo::Result<bool> {
+        let cleared = self
+            .duress_lockout
+            .clear(username)
+            .map_err(|e| fdo::Error::Failed(format!("Failed to clear duress lockout: {e}")))?;
+        if cleared {
+            info!(
+                "Cleared the duress lockout for {}; face authentication is available again",
+                username
             );
         }
-        Ok(())
+        Ok(cleared)
     }
 
     pub(super) async fn current_config(&self) -> Config {
@@ -532,7 +618,10 @@ impl AuthDaemon {
             Interaction::Deny => gaze_core::polkit::NO_INTERACTION,
         };
 
-        let _admin_prompt = matches!(interaction, Interaction::Allow).then(AdminPromptGuard::new);
+        let _admin_prompt = match interaction {
+            Interaction::Allow => Some(AdminPromptGuard::new(Self::caller_uid(header).await?)),
+            Interaction::Deny => None,
+        };
         let result = authority
             .check_authorization(&subject, action_id, &details, flags, "")
             .await
@@ -655,17 +744,82 @@ mod tests {
     use gaze_core::dbus::ActiveSession;
 
     #[test]
-    fn polkit_face_auth_is_barred_while_a_gaze_admin_prompt_is_open() {
-        assert!(!AuthDaemon::face_barred_for_admin_prompt(Some("polkit-1")));
-        let guard = AdminPromptGuard::new();
-        assert!(AuthDaemon::face_barred_for_admin_prompt(Some("polkit-1")));
-        assert!(AuthDaemon::face_barred_for_admin_prompt(Some(
-            "/etc/pam.d/polkit-1"
-        )));
-        assert!(!AuthDaemon::face_barred_for_admin_prompt(Some("sudo")));
+    fn polkit_face_auth_is_barred_only_for_the_user_with_an_open_admin_prompt() {
+        assert!(!AuthDaemon::face_barred_for_admin_prompt(Some(1000)));
         assert!(!AuthDaemon::face_barred_for_admin_prompt(None));
-        drop(guard);
-        assert!(!AuthDaemon::face_barred_for_admin_prompt(Some("polkit-1")));
+        let first = AdminPromptGuard::new(1000);
+        let second = AdminPromptGuard::new(1000);
+        drop(first);
+        assert!(AuthDaemon::face_barred_for_admin_prompt(Some(1000)));
+        assert!(!AuthDaemon::face_barred_for_admin_prompt(Some(1001)));
+        assert!(AuthDaemon::face_barred_for_admin_prompt(Some(0)));
+        assert!(AuthDaemon::face_barred_for_admin_prompt(None));
+        drop(second);
+        assert!(!AuthDaemon::face_barred_for_admin_prompt(Some(1000)));
+        assert!(!AuthDaemon::face_barred_for_admin_prompt(None));
+    }
+
+    #[test]
+    fn only_the_polkit_service_can_be_barred() {
+        assert!(AuthDaemon::is_polkit_service(Some("polkit-1")));
+        assert!(AuthDaemon::is_polkit_service(Some("/etc/pam.d/polkit-1")));
+        assert!(!AuthDaemon::is_polkit_service(Some("sudo")));
+        assert!(!AuthDaemon::is_polkit_service(None));
+    }
+
+    #[test]
+    fn a_socket_activated_polkit_helper_names_its_agent() {
+        let proc = FakeProc::new();
+        proc.add(50, 1, "polkit-agent-he", b"");
+        let agent = |cgroup: &str| {
+            std::fs::write(proc.root().join("50/cgroup"), cgroup).unwrap();
+            std::fs::write(proc.root().join("50/status"), "Uid:\t0\t0\t0\t0\n").unwrap();
+            AuthDaemon::polkit_agent_uid_at(proc.root(), 50)
+        };
+        let slice = r"0::/system.slice/system-polkit\x2dagent\x2dhelper.slice";
+        for instance in ["0-20490-533_122-1000", "7-533-1000"] {
+            assert_eq!(
+                agent(&format!("{slice}/polkit-agent-helper@{instance}.service\n")),
+                Some(1000)
+            );
+        }
+        proc.add(533, 1, "pkexec", b"");
+        std::fs::write(proc.root().join("533/status"), "Uid:\t1001\t0\t0\t0\n").unwrap();
+        assert_eq!(
+            agent(&format!(
+                "{slice}/polkit-agent-helper@7-533_122-0.service\n"
+            )),
+            Some(1001)
+        );
+        for instance in ["7-unknown", "1000", "7-534-0"] {
+            assert_eq!(
+                agent(&format!("{slice}/polkit-agent-helper@{instance}.service\n")),
+                None
+            );
+        }
+        assert_eq!(
+            agent("0::/user.slice/user-1002.slice/polkit-agent-helper@7-533-1000.service\n"),
+            None
+        );
+    }
+
+    #[test]
+    fn a_setuid_polkit_helper_is_traced_to_its_agent() {
+        let proc = FakeProc::new();
+        let add = |pid: u32, ppid: u32, uid: u32| {
+            proc.add(pid, ppid, "proc", b"");
+            let dir = proc.root().join(pid.to_string());
+            std::fs::write(dir.join("cgroup"), "0::/user.slice\n").unwrap();
+            std::fs::write(dir.join("status"), format!("Uid:\t{uid}\t0\t0\t0\n")).unwrap();
+        };
+        add(60, 1, 1000);
+        add(61, 60, 0);
+        add(62, 1, 1001);
+        add(63, 1, 0);
+        assert_eq!(AuthDaemon::polkit_agent_uid_at(proc.root(), 61), Some(1000));
+        assert_eq!(AuthDaemon::polkit_agent_uid_at(proc.root(), 62), Some(1001));
+        assert_eq!(AuthDaemon::polkit_agent_uid_at(proc.root(), 63), None);
+        assert_eq!(AuthDaemon::polkit_agent_uid_at(proc.root(), 99), None);
     }
 
     fn session(class: &str) -> ActiveSession {

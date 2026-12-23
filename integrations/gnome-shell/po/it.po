@@ -99,6 +99,9 @@ msgstr "Autenticazione facciale scaduta. Inserisci la password."
 msgid "Face authentication unavailable. Please enter your password."
 msgstr "Autenticazione facciale non disponibile. Inserisci la password."
 
+msgid "Keyring unlock unavailable. Please enter your password."
+msgstr "Sblocco del portachiavi non disponibile. Inserisci la password."
+
 msgid "Changing Gaze's settings or faces needs your password."
 msgstr "Per modificare le impostazioni o i volti di Gaze è necessaria la password."
 
