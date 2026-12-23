@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Gundu Labs
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use super::access::reconcile_account;
 use super::*;
 use zbus::interface;
 
@@ -56,8 +57,10 @@ impl AuthDaemon {
         #[zbus(header)] header: Header<'_>,
         active: bool,
     ) -> fdo::Result<()> {
-        let caller_uid = Self::caller_uid(&header).await?;
-        info!(caller_uid, active, "Registered extension status");
+        let uid = Self::pam_internal_write_owner(&header).await?;
+        if extension_status_is_news(uid, active, Instant::now()) {
+            info!(uid, active, "Registered extension status");
+        }
         Ok(())
     }
 
@@ -345,6 +348,7 @@ impl AuthDaemon {
         .map_err(Self::map_user_db_error)?;
 
         let db_arc = self.db.clone();
+        let duress_lockout = self.duress_lockout.clone();
 
         let (caller_uid, target_uid) = Self::ensure_claim_camera_access(&header, &claim).await?;
         let mut rx =
@@ -1056,7 +1060,7 @@ impl AuthDaemon {
                         .map_or(0, |d| d.as_secs());
                     Some(db.next_template_id(&username, &face_name, now_secs).and_then(|template_id| {
                         db.add_template(&username, &face_name, &template_id, captured_embeddings)
-                    }).and_then(|_| db.reconcile_owner(&username, target_uid).map(|_| ())))
+                    }).and_then(|_| reconcile_account(&mut db, &duress_lockout, &username, target_uid, &LocalAccounts::read())))
                 } else {
                     None
                 };
@@ -1218,8 +1222,19 @@ impl AuthDaemon {
         username: String,
     ) -> fdo::Result<bool> {
         Self::ensure_face_write_access(&header, &username, POLKIT_ACTION_MANAGE_FACES).await?;
-        let mut db = self.db.lock().await;
-        db.clear_user(&username).map_err(Self::map_user_db_error)?;
+        // Deleting the faces lifts the lockout too, and the authorization above may be a kept one.
+        let duress_locked = self.duress_lockout.is_locked(&username);
+        if duress_locked {
+            Self::ensure_face_write_access(&header, &username, POLKIT_ACTION_CLEAR_DURESS).await?;
+        }
+        self.db
+            .lock()
+            .await
+            .clear_user(&username)
+            .map_err(Self::map_user_db_error)?;
+        if duress_locked {
+            self.clear_duress_lockout(&username)?;
+        }
         Ok(true)
     }
 
@@ -1229,6 +1244,8 @@ impl AuthDaemon {
         username: String,
     ) -> fdo::Result<bool> {
         Self::ensure_user_query_access(&header, &username, POLKIT_ACTION_MANAGE_FACES).await?;
+        self.reconcile_template_owner(&username, Self::username_uid(&username)?)
+            .await?;
         Ok(self.duress_lockout.is_locked(&username))
     }
 
@@ -1240,17 +1257,7 @@ impl AuthDaemon {
         // Owning the account does not prove a password login. Root PAM callers
         // clear after successful authentication; manual clears need a fresh challenge.
         Self::ensure_face_write_access(&header, &username, POLKIT_ACTION_CLEAR_DURESS).await?;
-        let cleared = self
-            .duress_lockout
-            .clear(&username)
-            .map_err(|e| fdo::Error::Failed(format!("Failed to clear duress lockout: {e}")))?;
-        if cleared {
-            info!(
-                "Cleared the duress lockout for {}; face authentication is available again",
-                username
-            );
-        }
-        Ok(cleared)
+        self.clear_duress_lockout(&username)
     }
 
     // The value depends on who asks, so there is no single value to broadcast. zbus would
