@@ -34,6 +34,7 @@ const UBUNTU = 'https://git.launchpad.net/ubuntu/+source';
 const SUSE_MIRRORS = ['https://download.opensuse.org/tumbleweed/repo/oss',
     'https://ftp.fau.de/opensuse/tumbleweed/repo/oss', 'https://ftp.gwdg.de/pub/opensuse/tumbleweed/repo/oss'];
 const KDE = 'https://invent.kde.org/plasma';
+const KDE_MIRROR = 'https://raw.githubusercontent.com/KDE';
 
 // These hosts throttle shared CI addresses, so limit concurrent downloads and retry failures.
 const slots = Array(6).fill(Promise.resolve());
@@ -47,7 +48,23 @@ function throttled(task) {
 }
 
 async function download(url, {optional = false, binary = false} = {}) {
-    return throttled(() => fetchWithRetry(url, optional, binary));
+    return throttled(async () => {
+        try {
+            return await fetchWithRetry(url, optional, binary);
+        } catch (error) {
+            if (!url.startsWith(`${KDE}/`)) throw error;
+            const mirror = url.replace(KDE, KDE_MIRROR).replace('/-/raw/', '/');
+            return fetchWithRetry(mirror, optional, binary).catch(mirrorError => {
+                throw new Error(`${error.message}; ${mirrorError.message}`, {cause: error});
+            });
+        }
+    });
+}
+
+// A 403 can be throttling, but hosts with a mirror should move on to it at once.
+function retryable(url, status) {
+    if (status === 403) return ![KDE, ...SUSE_MIRRORS].some(host => url.startsWith(`${host}/`));
+    return status >= 500 || status === 429;
 }
 
 async function fetchWithRetry(url, optional, binary) {
@@ -56,7 +73,7 @@ async function fetchWithRetry(url, optional, binary) {
             const response = await fetch(url, {signal: AbortSignal.timeout(60_000)});
             if (optional && response.status === 404) return null;
             if (response.status === 200) return binary ? Buffer.from(await response.arrayBuffer()) : await response.text();
-            if (response.status < 500 && response.status !== 429) assert.fail(`${url}: HTTP ${response.status}`);
+            if (!retryable(url, response.status)) assert.fail(`${url}: HTTP ${response.status}`);
             throw new Error(`HTTP ${response.status}`);
         } catch (error) {
             if (error instanceof assert.AssertionError) throw error;
