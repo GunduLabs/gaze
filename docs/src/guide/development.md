@@ -161,7 +161,7 @@ GAZE_OPENCV=static just package archlinux
 
 This builds the `core` and `imgproc` modules of the OpenCV release pinned in
 `scripts/build-opencv.sh` into `target/opencv-static` (or `OPENCV_CACHE_DIR`). Changing
-`opencv_version` in the Justfile means adding that release's SHA256 to the script. OpenCV
+`opencv_version` in the Justfile means adding that release's SHA256 and tag commit to the script. OpenCV
 security fixes reach these packages only through a Gaze release. The default,
 `GAZE_OPENCV=system`, links the distribution's library, and Arch packages built that way
 depend on that exact OpenCV minor version. Other package formats support only `system`.

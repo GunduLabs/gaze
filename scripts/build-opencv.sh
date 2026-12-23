@@ -7,8 +7,14 @@ set -euo pipefail
 version=${1:?OpenCV version is required}
 dest=${2:?destination path is required}
 case "$version" in
-    4.14.0) sha256=ee8fb9b30eb60850431b4656447080e3737b56e45719c92b67f245950609f86e ;;
-    *) sha256=${OPENCV_SHA256:-} ;;
+    4.14.0)
+        sha256=ee8fb9b30eb60850431b4656447080e3737b56e45719c92b67f245950609f86e
+        commit=0654a42e19215ef25b1d367d822f3c630447e7c7
+        ;;
+    *)
+        sha256=${OPENCV_SHA256:-}
+        commit=${OPENCV_COMMIT:-}
+        ;;
 esac
 if [ -z "$sha256" ]; then
     echo "No pinned SHA256 for OpenCV $version; add it to $0 or set OPENCV_SHA256" >&2
@@ -18,14 +24,23 @@ stamp="$dest/.built"
 [ ! -f "$stamp" ] || exit 0
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-curl --proto '=https' --tlsv1.2 --fail --location --retry 3 \
-    "https://github.com/opencv/opencv/archive/refs/tags/$version.tar.gz" -o "$work/opencv.tar.gz"
-if ! echo "$sha256  $work/opencv.tar.gz" | sha256sum --check --status; then
-    echo "OpenCV $version source does not match its pinned SHA256" >&2
+mkdir "$work/src"
+if curl --proto '=https' --tlsv1.2 --fail --location --retry 2 --retry-all-errors \
+    "https://github.com/opencv/opencv/archive/refs/tags/$version.tar.gz" -o "$work/opencv.tar.gz"; then
+    if ! echo "$sha256  $work/opencv.tar.gz" | sha256sum --check --status; then
+        echo "OpenCV $version source does not match its pinned SHA256" >&2
+        exit 1
+    fi
+    tar --no-same-owner -xzf "$work/opencv.tar.gz" -C "$work/src" --strip-components=1
+elif [ -n "$commit" ]; then
+    # GitHub rate-limits archive downloads from shared CI addresses, but not git fetches.
+    echo "Archive download failed; fetching OpenCV $version with git" >&2
+    git init --quiet "$work/src"
+    git -C "$work/src" fetch --quiet --depth 1 https://github.com/opencv/opencv "$commit"
+    git -C "$work/src" checkout --quiet --detach "$commit"
+else
     exit 1
 fi
-mkdir "$work/src"
-tar --no-same-owner -xzf "$work/opencv.tar.gz" -C "$work/src" --strip-components=1
 
 flags=(
     -DCMAKE_BUILD_TYPE=Release
