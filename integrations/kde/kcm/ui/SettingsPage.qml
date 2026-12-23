@@ -297,10 +297,10 @@ KCM.SimpleKCM {
         SettingRow {
             visible: page.advanced
             title: i18n("Maximum templates")
-            hint: i18n("Number of capture sets stored per face")
+            hint: i18n("Number of capture sets stored per face. 0 means no limit")
             NumberField {
                 key: "enrollment.max_templates"
-                realFrom: 1
+                realFrom: 0
                 realTo: 50
                 realStep: 1
                 decimals: 0

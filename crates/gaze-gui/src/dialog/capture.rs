@@ -43,18 +43,24 @@ fn camera_system_label(index: usize) -> String {
 pub struct CameraSetup {
     pub device: CameraSources,
     pub is_ir: bool,
+    pub systems: usize,
 }
 
 impl CameraSetup {
     pub fn from_config(cameras: &CameraConfig) -> Self {
         let (device, is_ir) = gaze_vision::camera::preferred_capture_source(cameras);
-        Self { device, is_ir }
+        Self {
+            device,
+            is_ir,
+            systems: cameras.systems().len(),
+        }
     }
 
     pub fn fallback() -> Self {
         Self {
             device: DEFAULT_RGB_CAMERA.into(),
             is_ir: false,
+            systems: 1,
         }
     }
 }
@@ -87,6 +93,7 @@ pub fn show_capture_dialog(
     let is_refine = face_name.is_some();
 
     let dialog = libadwaita::Window::new();
+    crate::window::close_on_escape(&dialog);
     let title = match face_name {
         Some(name) => trf("Improve “{name}”", &[("name", name)]),
         None => tr("Add Face").to_string(),
@@ -130,6 +137,7 @@ pub fn show_capture_dialog(
     let existing_face_names = Rc::new(RefCell::new(HashSet::<String>::new()));
     let enrollment_completed = Rc::new(Cell::new(false));
     let enrollment_task = Rc::new(RefCell::new(None::<futures::future::AbortHandle>));
+    let cancel_prompt = Rc::new(RefCell::new(None::<libadwaita::MessageDialog>));
     let mut face_name_entry: Option<libadwaita::EntryRow> = None;
 
     let name_hint = gtk4::Label::new(Some(tr("A face with this name already exists")));
@@ -156,12 +164,9 @@ pub fn show_capture_dialog(
     }
 
     let selected_system = Rc::new(Cell::new(0u32));
-    let camera_systems = gaze_core::config::Config::load()
-        .map(|config| config.cameras.systems().len())
-        .unwrap_or(1);
     let mut system_row: Option<libadwaita::ComboRow> = None;
-    if camera_systems > 1 {
-        let labels = (0..camera_systems)
+    if camera.systems > 1 {
+        let labels = (0..camera.systems)
             .map(camera_system_label)
             .collect::<Vec<_>>();
         let model = gtk4::StringList::new(&labels.iter().map(String::as_str).collect::<Vec<_>>());
@@ -265,9 +270,15 @@ pub fn show_capture_dialog(
         proxy,
         #[strong]
         feed,
+        #[strong]
+        cancel_prompt,
         #[weak]
         stop_btn,
         move |parent: gtk4::Window| {
+            if let Some(open) = cancel_prompt.borrow().as_ref() {
+                open.present();
+                return;
+            }
             let confirm = libadwaita::MessageDialog::builder()
                 .heading(tr("Cancel Enrollment?"))
                 .body(tr("This will discard any partial captures."))
@@ -287,11 +298,14 @@ pub fn show_capture_dialog(
                     feed,
                     #[strong]
                     enrollment_task,
+                    #[strong]
+                    cancel_prompt,
                     #[weak]
                     parent,
                     #[weak]
                     stop_btn,
                     move |c, response| {
+                        cancel_prompt.borrow_mut().take();
                         if response == "discard" {
                             if let Some(task) = enrollment_task.borrow_mut().take() {
                                 task.abort();
@@ -313,6 +327,7 @@ pub fn show_capture_dialog(
                 ),
             );
             confirm.present();
+            *cancel_prompt.borrow_mut() = Some(confirm);
         }
     ));
 
@@ -372,6 +387,10 @@ pub fn show_capture_dialog(
         #[strong]
         system_row,
         #[strong]
+        face_name_entry,
+        #[strong]
+        cancel_prompt,
+        #[strong]
         username,
         #[strong]
         enrollment_task,
@@ -412,9 +431,21 @@ pub fn show_capture_dialog(
             let preview_live = Rc::new(Cell::new(false));
             let face_name = resolved_face.borrow().clone();
             let camera_system = selected_system.get();
-            if let Some(row) = system_row.as_ref() {
-                row.set_sensitive(false);
-            }
+            let set_inputs_sensitive = glib::clone!(
+                #[strong]
+                system_row,
+                #[strong]
+                face_name_entry,
+                move |sensitive: bool| {
+                    if let Some(row) = system_row.as_ref() {
+                        row.set_sensitive(sensitive);
+                    }
+                    if let Some(entry) = face_name_entry.as_ref() {
+                        entry.set_sensitive(sensitive);
+                    }
+                }
+            );
+            set_inputs_sensitive(false);
             let (abort, registration) = futures::future::AbortHandle::new_pair();
             *enrollment_task.borrow_mut() = Some(abort);
 
@@ -432,7 +463,7 @@ pub fn show_capture_dialog(
                 #[strong]
                 preview_live,
                 #[strong]
-                system_row,
+                cancel_prompt,
                 #[weak]
                 progress,
                 #[weak]
@@ -448,16 +479,22 @@ pub fn show_capture_dialog(
                 #[strong]
                 enrollment_completed,
                 async move {
+                    // An answer to this prompt can no longer discard anything once capture ends.
+                    let dismiss_cancel_prompt = || {
+                        let prompt = cancel_prompt.borrow_mut().take();
+                        if let Some(prompt) = prompt {
+                            prompt.close();
+                        }
+                    };
                     let start_failed = |message: &str| {
+                        dismiss_cancel_prompt();
                         prompt_label.set_text(message);
                         start_btn.set_visible(true);
                         stop_btn.set_visible(false);
                         progress.set_visible(false);
                         progress_label.set_visible(false);
                         camera_mode.set_text(camera_kind);
-                        if let Some(row) = system_row.as_ref() {
-                            row.set_sensitive(true);
-                        }
+                        set_inputs_sensitive(true);
                     };
                     let mut enroll_stream = match proxy.receive_enroll_status().await {
                         Ok(s) => s,
@@ -592,11 +629,13 @@ pub fn show_capture_dialog(
                         }
                     }
 
+                    dismiss_cancel_prompt();
                     stop_btn.set_visible(false);
                     feed.stop();
                     let _ = proxy.enroll_stop().await;
                     let _ = proxy.release().await;
                     if retryable {
+                        set_inputs_sensitive(true);
                         progress.set_visible(false);
                         progress.set_fraction(0.0);
                         progress_label.set_visible(false);
@@ -688,6 +727,24 @@ mod tests {
         let setup = CameraSetup::from_config(&cameras);
         assert_eq!(setup.device, cameras.rgb);
         assert!(!setup.is_ir);
+        assert_eq!(setup.systems, 1);
+    }
+
+    #[test]
+    fn from_config_counts_the_fallback_cameras_for_the_picker() {
+        let cameras = CameraConfig {
+            fallback: vec![gaze_core::config::CameraSystem {
+                rgb: "usb:045e:0991".into(),
+                ir: String::new(),
+                ir_frame_width: None,
+                ir_frame_height: None,
+                emitter_enabled: false,
+                ir_source_marker: None,
+                ir_source_driver: None,
+            }],
+            ..CameraConfig::default()
+        };
+        assert_eq!(CameraSetup::from_config(&cameras).systems, 2);
     }
 
     #[test]

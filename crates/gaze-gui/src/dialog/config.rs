@@ -458,6 +458,7 @@ pub fn show_config_dialog(
         .default_width(600)
         .default_height(700)
         .build();
+    crate::window::close_on_escape(&window);
     let loading = libadwaita::StatusPage::builder()
         .title(tr("Finding cameras…"))
         .description(tr("Settings will appear when the camera scan finishes."))
@@ -707,9 +708,11 @@ fn build_config_dialog(
     enrollment_group.set_title(tr("Enrollment"));
     page.add(&enrollment_group);
 
-    let templates_row = libadwaita::SpinRow::with_range(1.0, 50.0, 1.0);
+    let templates_row = libadwaita::SpinRow::with_range(0.0, 50.0, 1.0);
     templates_row.set_title(tr("Maximum templates"));
-    templates_row.set_subtitle(tr("Number of capture sets stored per face"));
+    templates_row.set_subtitle(tr(
+        "Number of capture sets stored per face. 0 means no limit",
+    ));
     enrollment_group.add(&templates_row);
 
     let min_face_size_ratio_row = libadwaita::SpinRow::with_range(
@@ -1662,7 +1665,7 @@ fn build_config_dialog(
 
     // Unlock is only a UI hint; each write is independently authorized by the daemon.
 
-    glib::MainContext::default().spawn_local(glib::clone!(
+    let config_listener = glib::MainContext::default().spawn_local(glib::clone!(
         #[strong]
         proxy_cell,
         #[strong]
@@ -1699,6 +1702,11 @@ fn build_config_dialog(
             }
         }
     ));
+
+    window.connect_close_request(move |_| {
+        config_listener.abort();
+        glib::Propagation::Proceed
+    });
 
     load_config();
 

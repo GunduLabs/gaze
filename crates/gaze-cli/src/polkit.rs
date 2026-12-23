@@ -5,6 +5,7 @@ use std::io::Read;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
 
 use console::style;
 
@@ -14,34 +15,38 @@ const NOTIFY_FD: RawFd = 3;
 
 const REGISTER_TIMEOUT_MS: libc::c_int = 5_000;
 
-pub struct PolkitAgent {
-    child: Option<Child>,
+static AGENT: Mutex<Option<Child>> = Mutex::new(None);
+
+pub struct PolkitAgent;
+
+pub fn stop_agent() {
+    let child = AGENT.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(mut child) = child {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
 }
 
 impl PolkitAgent {
     pub fn spawn() -> Self {
         if std::fs::File::open("/dev/tty").is_err() {
-            return PolkitAgent { child: None };
+            return PolkitAgent;
         }
-        match Self::try_spawn() {
-            Ok(agent) => agent,
-            Err(err) => {
-                eprintln!(
-                    "{} could not start pkttyagent ({err}); if authorization \
-                     fails, run `gaze` from a graphical session or install \
-                     polkit's tty agent.",
-                    style("note:").yellow().bold()
-                );
-                PolkitAgent { child: None }
-            }
+        if let Err(err) = Self::start(Command::new("pkttyagent")) {
+            eprintln!(
+                "{} could not start pkttyagent ({err}); if authorization \
+                 fails, run `gaze` from a graphical session or install \
+                 polkit's tty agent.",
+                style("note:").yellow().bold()
+            );
         }
+        PolkitAgent
     }
 
-    fn try_spawn() -> std::io::Result<Self> {
+    fn start(mut cmd: Command) -> std::io::Result<()> {
         let (read_fd, write_fd) = pipe_cloexec()?;
         let write_raw = write_fd.as_raw_fd();
 
-        let mut cmd = Command::new("pkttyagent");
         cmd.arg("--fallback")
             .arg("--notify-fd")
             .arg(NOTIFY_FD.to_string())
@@ -51,8 +56,16 @@ impl PolkitAgent {
             .stdout(Stdio::inherit())
             .stderr(Stdio::inherit());
 
+        // Ctrl+C at a prompt or a closed terminal ends this process without running `stop_agent`.
+        let parent = unsafe { libc::getpid() };
         unsafe {
             cmd.pre_exec(move || {
+                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) == -1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                if libc::getppid() != parent {
+                    return Err(std::io::ErrorKind::BrokenPipe.into());
+                }
                 let result = if write_raw == NOTIFY_FD {
                     libc::fcntl(NOTIFY_FD, libc::F_SETFD, 0)
                 } else {
@@ -66,20 +79,18 @@ impl PolkitAgent {
         }
 
         let child = cmd.spawn()?;
+        *AGENT.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
 
         drop(write_fd);
         wait_for_registration(read_fd);
 
-        Ok(PolkitAgent { child: Some(child) })
+        Ok(())
     }
 }
 
 impl Drop for PolkitAgent {
     fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
+        stop_agent();
     }
 }
 
@@ -182,8 +193,22 @@ mod tests {
     }
 
     #[test]
-    fn an_agent_that_never_started_drops_without_reaping_anything() {
-        let agent = PolkitAgent { child: None };
-        drop(agent);
+    fn stopping_the_agent_kills_and_reaps_it() {
+        stop_agent();
+
+        // The agent's own arguments become positional parameters of the script.
+        let mut command = Command::new("sh");
+        command.args(["-c", "exec 3>&-; exec sleep 60", "agent"]);
+        PolkitAgent::start(command).unwrap();
+        let pid = AGENT.lock().unwrap().as_ref().unwrap().id() as libc::pid_t;
+        assert_eq!(unsafe { libc::kill(pid, 0) }, 0);
+
+        stop_agent();
+        assert_eq!(unsafe { libc::kill(pid, 0) }, -1);
+        assert_eq!(
+            std::io::Error::last_os_error().raw_os_error(),
+            Some(libc::ESRCH)
+        );
+        assert!(AGENT.lock().unwrap().is_none());
     }
 }

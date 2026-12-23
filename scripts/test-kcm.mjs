@@ -66,3 +66,26 @@ test('Configure recreates Settings if the host popped the subpage', () => {
     configure(kcm);
     assert.deepEqual(kcm.pushed, ['SettingsPage.qml', 'SettingsPage.qml']);
 });
+
+const rename = source.match(/id: renameDialog\n([\s\S]*?)\n    \}/)?.[1];
+assert.ok(rename, 'find the rename dialog');
+const canRename = rename.match(/readonly property bool canRename: (.+)$/m)?.[1];
+assert.ok(canRename, 'find the rename condition');
+
+test('Rename accepts only a new, free, non-empty name', () => {
+    const kcm = {hasFace: name => ['default', 'glasses'].includes(name)};
+    for (const [newName, expected] of [['', false], ['default', false], ['glasses', false], ['beard', true]]) {
+        const context = vm.createContext({kcm, newName, faceName: 'default'});
+        assert.equal(vm.runInContext(canRename, context), expected, JSON.stringify(newName));
+    }
+});
+
+test('every way to confirm a rename respects the condition', () => {
+    assert.doesNotMatch(rename, /Kirigami\.Dialog\.Ok/);
+    assert.match(rename, /enabled: renameDialog\.canRename/);
+    assert.match(rename, /onAccepted: if \(renameDialog\.canRename\) renameDialog\.accept\(\)/);
+});
+
+test('the discard prompt closes when enrollment ends behind it', () => {
+    assert.match(source, /onEnrollingChanged: if \(!enrolling\) cancelEnrollDialog\.close\(\)/);
+});

@@ -463,17 +463,24 @@ void GazeSettings::apply()
         }
         return false;
     };
-    call(QStringLiteral("SetIrFrameSize"), {width, height}, [this, failed, finished, config, gnome, kwallet](const QDBusMessage &reply) {
-        if (failed(reply)) {
+    auto saved = [this, failed, finished](const QDBusMessage &reply) {
+        if (!failed(reply)) {
+            setError(QString());
+            if (!m_restartWanted && m_restartNeeded) {
+                setRestartState(QStringLiteral("suggested"));
+            }
+            finished();
+        }
+    };
+    const QVariant wire = QVariant::fromValue(QDBusVariant(QVariant::fromValue(config)));
+    call(QStringLiteral("SetConfigWithIrFrameSize"), {wire, gnome, kwallet, width, height}, [this, failed, saved, wire, gnome, kwallet, width, height](const QDBusMessage &reply) {
+        if (reply.errorName() != QLatin1String("org.freedesktop.DBus.Error.UnknownMethod")) {
+            saved(reply);
             return;
         }
-        call(QStringLiteral("SetConfigWithWallets"), {QVariant::fromValue(QDBusVariant(QVariant::fromValue(config))), gnome, kwallet}, [this, failed, finished](const QDBusMessage &r) {
+        call(QStringLiteral("SetIrFrameSize"), {width, height}, [this, failed, saved, wire, gnome, kwallet](const QDBusMessage &r) {
             if (!failed(r)) {
-                setError(QString());
-                if (!m_restartWanted && m_restartNeeded) {
-                    setRestartState(QStringLiteral("suggested"));
-                }
-                finished();
+                call(QStringLiteral("SetConfigWithWallets"), {wire, gnome, kwallet}, saved);
             }
         });
     });

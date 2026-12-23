@@ -468,8 +468,8 @@ msgstr "Registro"
 msgid "Maximum templates"
 msgstr "Máximo de plantillas"
 
-msgid "Number of capture sets stored per face"
-msgstr "Número de conjuntos de capturas guardados por rostro"
+msgid "Number of capture sets stored per face. 0 means no limit"
+msgstr "Número de conjuntos de capturas guardados por rostro. 0 significa sin límite"
 
 msgid "Minimum face size ratio"
 msgstr "Proporción mínima del tamaño del rostro"

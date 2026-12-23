@@ -14,6 +14,16 @@ impl UserDatabase {
         Ok(format!(".gaze-recode-{name}-"))
     }
 
+    fn remove_leftover(path: &Path) {
+        if let Err(error) = Self::remove_private_dir_all(path) {
+            warn!(
+                path = %path.display(),
+                %error,
+                "could not delete leftover face templates; they are never matched, but remove them by hand"
+            );
+        }
+    }
+
     pub(super) fn cleanup_abandoned_staging(&self) -> anyhow::Result<()> {
         // A directory exchange leaves either the unpublished new store or the old store
         // at this sibling path. Neither is authoritative; remove it after a restart.
@@ -30,7 +40,7 @@ impl UserDatabase {
                 && uuid::Uuid::parse_str(suffix).is_ok()
                 && entry.file_type()?.is_dir()
             {
-                Self::remove_private_dir_all(&entry.path())?;
+                Self::remove_leftover(&entry.path());
                 sync_dir(parent)?;
             }
         }
@@ -44,7 +54,7 @@ impl UserDatabase {
                 let name = entry.file_name();
                 let name = name.to_string_lossy();
                 if Self::is_abandoned_name(&name) {
-                    Self::remove_private_dir_all(&entry.path())?;
+                    Self::remove_leftover(&entry.path());
                     sync_dir(&dir)?;
                 } else if !name.starts_with(PRIVATE_PREFIX) {
                     stack.push(entry.path());

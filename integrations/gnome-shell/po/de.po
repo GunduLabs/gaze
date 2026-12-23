@@ -99,6 +99,9 @@ msgstr "Zeitüberschreitung bei der Gesichtsauthentifizierung. Bitte geben Sie I
 msgid "Face authentication unavailable. Please enter your password."
 msgstr "Gesichtsauthentifizierung nicht verfügbar. Bitte geben Sie Ihr Passwort ein."
 
+msgid "Keyring unlock unavailable. Please enter your password."
+msgstr "Entsperren des Schlüsselbunds nicht verfügbar. Bitte geben Sie Ihr Passwort ein."
+
 msgid "Changing Gaze's settings or faces needs your password."
 msgstr "Zum Ändern der Einstellungen oder Gesichter von Gaze ist Ihr Passwort erforderlich."
 

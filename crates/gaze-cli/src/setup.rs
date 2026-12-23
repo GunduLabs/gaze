@@ -54,19 +54,13 @@ pub async fn run(proxy: &GazeProxy<'_>) -> anyhow::Result<()> {
     println!(
         "Gaze setup\n1. Check camera  →  2. Enroll  →  3. Test  →  4. Check desktop integration"
     );
+    let mut delay_offered = false;
     loop {
         let (mut config, support) =
             gaze_core::dbus::load_config_with_keyring_from_daemon(proxy).await?;
-        let desktop = format!(
-            "{} {}",
-            std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default(),
-            std::env::var("DESKTOP_SESSION").unwrap_or_default()
-        )
-        .to_ascii_lowercase();
-        if config.auth.start_delay_ms == 0
-            && (desktop.contains("kde")
-                || desktop.contains("plasma")
-                || desktop.contains("hyprland"))
+        let offer = !delay_offered && start_delay_helps(&config, &current_desktop());
+        delay_offered |= offer;
+        if offer
             && Confirm::with_theme(&theme)
                 .with_prompt("Wait 3 seconds after locking to give you time to step away")
                 .default(true)
@@ -154,24 +148,91 @@ pub async fn run(proxy: &GazeProxy<'_>) -> anyhow::Result<()> {
             .interact_text()?;
         crate::handle_enroll(proxy, &user, name.trim(), 0, false, false).await?;
     }
-    crate::handle_test(proxy, &user, false, false, false).await?;
+    let recognized = test_recognition(proxy, &theme, &user).await?;
     println!("Checking desktop integration…");
     let healthy = crate::doctor::run(&user, false, crate::doctor::Output::Human).await?;
-    if healthy {
-        println!(
-            "Recognition works. Review any desktop instructions above before locking your screen; login and keyring unlock are separate optional settings."
-        );
-    } else {
-        anyhow::bail!(
-            "Recognition works, but setup still needs attention. Resolve the checks above and run gaze setup again"
-        );
-    }
+    println!("{}", conclusion(recognized, healthy)?);
     Ok(())
+}
+
+fn current_desktop() -> String {
+    format!(
+        "{} {}",
+        std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default(),
+        std::env::var("DESKTOP_SESSION").unwrap_or_default()
+    )
+    .to_ascii_lowercase()
+}
+
+fn start_delay_helps(config: &Config, desktop: &str) -> bool {
+    config.auth.start_delay_ms == 0
+        && ["kde", "plasma", "hyprland"]
+            .iter()
+            .any(|name| desktop.contains(name))
+}
+
+async fn test_recognition(
+    proxy: &GazeProxy<'_>,
+    theme: &ColorfulTheme,
+    user: &str,
+) -> anyhow::Result<bool> {
+    loop {
+        match crate::handle_test(proxy, user, false, false, false).await {
+            Ok(crate::TestOutcome::Recognized) => return Ok(true),
+            Ok(crate::TestOutcome::Failed) => {}
+            Ok(crate::TestOutcome::Cancelled) => crate::print_error("Face test cancelled"),
+            Err(error) => crate::print_error(&format!("{error:#}")),
+        }
+        let choice = Select::with_theme(theme)
+            .with_prompt("The face test did not pass")
+            .items(["Try again", "Continue to desktop integration"])
+            .default(0)
+            .interact_opt()?;
+        if choice != Some(0) {
+            return Ok(false);
+        }
+    }
+}
+
+fn conclusion(recognized: bool, healthy: bool) -> anyhow::Result<&'static str> {
+    match (recognized, healthy) {
+        (true, true) => Ok(
+            "Recognition works. Review any desktop instructions above before locking your screen; login and keyring unlock are separate optional settings.",
+        ),
+        (true, false) => anyhow::bail!(
+            "Recognition works, but setup still needs attention. Resolve the checks above and run gaze setup again"
+        ),
+        (false, true) => anyhow::bail!(
+            "Desktop integration is ready, but the face test did not pass. Run gaze test --verbose for details, or gaze refine-face PROFILE to add captures"
+        ),
+        (false, false) => anyhow::bail!(
+            "The face test did not pass and setup still needs attention. Resolve the checks above and run gaze setup again"
+        ),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn setup_succeeds_only_when_the_face_test_and_every_check_pass() {
+        assert!(conclusion(true, true).is_ok());
+        for (recognized, healthy) in [(true, false), (false, true), (false, false)] {
+            let error = conclusion(recognized, healthy).unwrap_err().to_string();
+            assert_eq!(error.contains("Recognition works"), recognized, "{error}");
+        }
+    }
+
+    #[test]
+    fn the_start_delay_is_offered_only_where_the_locker_scans_at_once() {
+        let mut config = Config::default();
+        assert!(start_delay_helps(&config, "kde plasma"));
+        assert!(start_delay_helps(&config, "hyprland "));
+        assert!(!start_delay_helps(&config, "gnome gnome"));
+        config.auth.start_delay_ms = 3000;
+        assert!(!start_delay_helps(&config, "kde plasma"));
+    }
 
     #[tokio::test]
     async fn camera_check_rejects_an_empty_configuration() {
