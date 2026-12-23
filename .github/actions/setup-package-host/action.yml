@@ -123,15 +123,24 @@ runs:
       run: |
         export ZYPP_MEDIA_CURL_IPRESOLVE=4
         zypper --non-interactive modifyrepo --disable repo-openh264 || true
+        use_mirror() {
+          echo "Switching to $1"
+          sed -i "s#^baseurl=.*/\(update/tumbleweed\|tumbleweed/repo\)#baseurl=$1/\1#" \
+            /etc/zypp/repos.d/repo-oss.repo \
+            /etc/zypp/repos.d/repo-non-oss.repo \
+            /etc/zypp/repos.d/repo-update.repo
+          zypper --non-interactive refresh || true
+        }
         retry() {
           for attempt in 1 2 3; do
             if "$@"; then
               return 0
             fi
             echo "::warning::'$*' failed (attempt $attempt/3)"
-            if [ "$attempt" -lt 3 ]; then
-              sleep $((attempt * 15))
-            fi
+            case "$attempt" in
+              1) use_mirror https://ftp.fau.de/opensuse ;;
+              2) use_mirror https://ftp.gwdg.de/pub/opensuse ;;
+            esac
           done
           echo "::error::'$*' failed after 3 attempts"
           return 1
