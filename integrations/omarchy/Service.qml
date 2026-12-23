@@ -898,7 +898,8 @@ Item {
 
   Timer {
     id: faceTimeoutTimer
-    interval: 12000
+    // pam_gaze.so ends the scan itself; this only outlasts its longest configurable run.
+    interval: 60000
     repeat: false
     onTriggered: {
       root.stopFace()
