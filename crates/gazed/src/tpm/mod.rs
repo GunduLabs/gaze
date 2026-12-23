@@ -10,6 +10,7 @@ use anyhow::{Context as _, anyhow};
 use gaze_security::tpm::{
     SealedKey, TPM_DEVICES, TPM_RAW_DEVICE, TPM_RM_DEVICE, seal_in, unseal_in,
 };
+use tss_esapi::constants::response_code::Tss2ResponseCode;
 use tss_esapi::structures::{Private, Public};
 use tss_esapi::tcti_ldr::DeviceConfig;
 use tss_esapi::traits::{Marshall, UnMarshall};
@@ -24,6 +25,46 @@ mod store;
 #[cfg(test)]
 use store::{BUNDLE_FILE, PRIV_FILE, PUB_FILE, write_private_file};
 use store::{ensure_private_dir, persist_bundle, read_sealed_blobs};
+
+/// Marks an error that stays until someone repairs the key files or the TPM.
+#[derive(Debug)]
+pub struct KeyUnusable;
+
+impl std::fmt::Display for KeyUnusable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("retrying cannot make the key usable")
+    }
+}
+
+fn mark_if_permanent(error: anyhow::Error) -> anyhow::Error {
+    // Format-zero codes cover the TPM being busy, starting up, locked out, or unreachable.
+    // Format-one codes reject the request itself, such as a key sealed before a TPM clear.
+    let transient = error.is::<std::io::Error>()
+        || matches!(
+            error.downcast_ref(),
+            Some(tss_esapi::Error::Tss2Error(Tss2ResponseCode::FormatZero(_)))
+        );
+    if transient {
+        error
+    } else {
+        error.context(KeyUnusable)
+    }
+}
+
+fn unseal_stored(
+    context: &mut Context,
+    public_bytes: &[u8],
+    private_bytes: &[u8],
+) -> anyhow::Result<SealedKey> {
+    let public =
+        Public::unmarshall(public_bytes).context("failed to parse sealed TPM public blob")?;
+    let private = Private::try_from(private_bytes.to_vec())
+        .map_err(|e| anyhow!("failed to parse sealed TPM private blob: {e}"))?;
+    unseal_in(context, public, private).context(
+        "could not unseal the template key; if the TPM was cleared, delete the TPM state \
+         directory and re-enroll",
+    )
+}
 
 /// The DEK stays inside a `Zeroizing` wrapper. Callers borrow it to set up the
 /// cipher, and the wrapper wipes it on drop so it does not remain in freed memory.
@@ -41,18 +82,12 @@ pub fn load_or_create_dek(state_dir: &Path) -> anyhow::Result<SealedKey> {
         )
     })?;
 
-    let stored = read_sealed_blobs(state_dir)?;
+    let stored = read_sealed_blobs(state_dir).map_err(mark_if_permanent)?;
     let mut context = build_context().context("failed to initialise TPM ESAPI context")?;
 
     if let Some((public_bytes, private_bytes)) = stored {
-        let public =
-            Public::unmarshall(&public_bytes).context("failed to parse sealed TPM public blob")?;
-        let private = Private::try_from(private_bytes.clone())
-            .map_err(|e| anyhow!("failed to parse sealed TPM private blob: {e}"))?;
-        let dek = unseal_in(&mut context, public, private).context(
-            "could not unseal the template key; if the TPM was cleared, delete the TPM state \
-             directory and re-enroll",
-        )?;
+        let dek = unseal_stored(&mut context, &public_bytes, &private_bytes)
+            .map_err(mark_if_permanent)?;
         // Upgrade only after unsealing has verified that the legacy pair is usable.
         persist_bundle(state_dir, &public_bytes, &private_bytes)?;
         return Ok(dek);
@@ -62,8 +97,9 @@ pub fn load_or_create_dek(state_dir: &Path) -> anyhow::Result<SealedKey> {
     getrandom::fill(&mut *dek)
         .map_err(|e| anyhow!("failed to draw a random data-encryption key: {e}"))?;
 
-    let (public, private) =
-        seal_in(&mut context, &dek).context("failed to seal the template key")?;
+    let (public, private) = seal_in(&mut context, &dek)
+        .context("failed to seal the template key")
+        .map_err(mark_if_permanent)?;
     persist_bundle(state_dir, &public.marshall()?, private.value())?;
     Ok(dek)
 }
@@ -137,6 +173,47 @@ mod tests {
 
     // Serialize TPM tests: they share one TPM with very few transient-object slots.
     static TPM_LOCK: Mutex<()> = Mutex::new(());
+
+    fn tss_error(code: u32) -> anyhow::Error {
+        Err::<(), _>(tss_esapi::Error::Tss2Error(Tss2ResponseCode::from(code)))
+            .context("TPM Load/Unseal failed")
+            .context("could not unseal the template key")
+            .unwrap_err()
+    }
+
+    #[test]
+    fn a_key_the_tpm_rejects_is_permanent() {
+        const INTEGRITY_PARAMETER_1: u32 = 0x1df;
+        const BAD_AUTH_SESSION_1: u32 = 0x9a2;
+        for code in [INTEGRITY_PARAMETER_1, BAD_AUTH_SESSION_1] {
+            assert!(mark_if_permanent(tss_error(code)).is::<KeyUnusable>());
+        }
+    }
+
+    #[test]
+    fn a_busy_or_unreachable_tpm_is_worth_retrying() {
+        const RETRY: u32 = 0x922;
+        const TESTING: u32 = 0x90a;
+        const LOCKOUT: u32 = 0x921;
+        const TCTI_IO_ERROR: u32 = 0x000a_000a;
+        for code in [RETRY, TESTING, LOCKOUT, TCTI_IO_ERROR] {
+            assert!(!mark_if_permanent(tss_error(code)).is::<KeyUnusable>());
+        }
+        let io = anyhow::Error::from(std::io::Error::from_raw_os_error(libc::EIO));
+        assert!(!mark_if_permanent(io.context("reading dek.blob")).is::<KeyUnusable>());
+    }
+
+    #[test]
+    fn a_damaged_key_file_is_permanent() {
+        let (_temp, dir) = scratch();
+        ensure_private_dir(&dir).unwrap();
+        write_private_file(&dir.join(BUNDLE_FILE), b"GZDK1").unwrap();
+        let error = read_sealed_blobs(&dir)
+            .map_err(mark_if_permanent)
+            .unwrap_err();
+        assert!(error.is::<KeyUnusable>(), "{error:#}");
+        assert!(format!("{error:#}").contains("invalid sealed-key bundle"));
+    }
 
     #[test]
     fn incomplete_legacy_pair_never_generates_a_replacement() {

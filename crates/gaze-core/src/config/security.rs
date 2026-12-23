@@ -259,8 +259,8 @@ impl SecurityLevel {
         }
     }
 
-    // Accessors are total: an unknown level falls back to the medium models rather
-    // than panicking the daemon. Bad input is rejected up front by `validate()`.
+    // Accessors are total rather than panicking the daemon. An unknown level keeps the medium
+    // models, so default enrollments still load, but matches as strictly as "maximum".
     pub fn detector(&self) -> &str {
         match self.level.as_str() {
             "low" | "medium" => "det_500m.onnx",
@@ -423,15 +423,21 @@ impl SecurityLevel {
                 );
                 DEFAULT_SECURITY_THRESHOLD as f32
             }
-            _ => 0.4,
+            _ => 0.6,
         }
     }
 
     pub fn effective(&self) -> Self {
         let mut resolved = self.clone();
         if !SECURITY_LEVEL_OPTIONS.contains(&self.level.as_str()) {
-            resolved.level = "medium".to_string();
-            return resolved;
+            let form = self.custom_form();
+            return Self::custom_with_thresholds(
+                form.detector,
+                form.recognizer,
+                form.rgb_threshold,
+                form.ir_threshold,
+                form.hybrid_policy,
+            );
         }
         if self.level != "custom" {
             return resolved;
@@ -455,11 +461,11 @@ impl SecurityLevel {
         match self.level.as_str() {
             "low" => "or",
             "medium" | "high" => "fallback_on_dark",
-            "maximum" => "and",
             "custom" if HYBRID_POLICY_OPTIONS.contains(&self.hybrid_policy.as_str()) => {
                 &self.hybrid_policy
             }
-            _ => "fallback_on_dark",
+            "custom" => "fallback_on_dark",
+            _ => "and",
         }
     }
 }
@@ -701,12 +707,15 @@ mod tests {
     }
 
     #[test]
-    fn unknown_level_falls_back_to_medium_without_panicking() {
+    fn unknown_level_keeps_medium_models_with_the_strictest_matching() {
         let mut level = SecurityLevel::medium();
         level.level = "bogus".to_string();
         assert_eq!(level.detector(), "det_500m.onnx");
         assert_eq!(level.recognizer(), "w600k_mbf.onnx");
-        assert!((level.threshold() - 0.4).abs() < f32::EPSILON);
+        let strictest = SecurityLevel::maximum();
+        assert_eq!(level.rgb_threshold(), strictest.rgb_threshold());
+        assert_eq!(level.ir_threshold(), strictest.ir_threshold());
+        assert_eq!(level.hybrid_policy(), strictest.hybrid_policy());
     }
 
     #[test]
@@ -726,7 +735,7 @@ mod tests {
         assert_eq!(config.security.hybrid_policy(), "and");
 
         config.security.level = "unknown".to_string();
-        assert_eq!(config.security.hybrid_policy(), "fallback_on_dark");
+        assert_eq!(config.security.hybrid_policy(), "and");
 
         config.security.level = "custom".to_string();
         config.security.hybrid_policy = "and".to_string();
@@ -852,7 +861,8 @@ mod tests {
 
         level.level = "extreme".to_string();
         let resolved = level.effective();
-        assert_eq!(resolved.level, "medium");
+        assert_eq!(resolved.level, "custom");
+        assert!(resolved.validate().is_ok());
         assert_eq!(resolved.rgb_threshold(), level.rgb_threshold());
         assert_eq!(resolved.hybrid_policy(), level.hybrid_policy());
         assert_eq!(resolved.detector(), level.detector());

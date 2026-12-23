@@ -101,7 +101,8 @@ models and settings against a `cpu/cpu` baseline.
 Compilation caches live under `/var/cache/gaze/inference`, keyed by model contents,
 runtime identity/version, and kernel release. After upgrading a vendor's userspace
 driver or SDK, clear that vendor's cache with `sudo rm -rf /var/cache/gaze/inference/<provider>`.
-The initial compilation can take longer than subsequent daemon starts.
+The initial compilation can take longer than subsequent daemon starts. Gaze keeps the
+three most recently used runtime and kernel combinations per vendor and deletes older ones.
 
 For security, keep runtime libraries and their dependencies root-owned, outside `/home` and `/root`
 (which `gazed.service` hides), and not writable by other users. Gaze validates the

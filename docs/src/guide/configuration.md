@@ -17,8 +17,10 @@ source or changing the security level.
 GUI and `gaze config` changes are applied live after validation and model preparation.
 A successful update cancels active capture and waits for its threads to stop before
 publishing the new settings and models. Failed preparation leaves the current run alone.
-Manual file edits, including `[duress]`, take effect after `sudo systemctl restart gazed`;
-the running daemon keeps its applied configuration if the file is edited or removed.
+Manual file edits, including `[duress]`, take effect after `sudo systemctl restart gazed`.
+If the edited file is not valid, `gazed` logs the error and stays stopped until you fix it
+and run that command again; password login keeps working.
+The running daemon keeps its applied configuration if the file is edited or removed.
 Until you restart it, the GUI and `gaze config` refuse to save, so they cannot
 overwrite your edits with the settings the daemon is still running.
 
@@ -158,6 +160,12 @@ Practical guidance:
 - `medium`: best starting point for most laptops
 - `high`: use when false positives are unacceptable
 - `low`: use on weaker hardware when speed is critical
+
+A misspelled level is reported in the daemon log and by `gaze doctor`. Until you correct
+it, Gaze keeps the `medium` models, so faces enrolled at `low` or `medium` still work, but
+applies the `maximum` threshold and hybrid policy. Expect face login to fail more often
+and fall back to your password. Faces enrolled at `high` or `maximum` do not match at all
+until the level is fixed.
 
 Templates only match the recognizer that enrolled them. After switching between
 a MobileFaceNet level and a ResNet50 level, re-enroll your faces. Until you do,

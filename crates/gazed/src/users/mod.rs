@@ -1279,6 +1279,44 @@ mod tests {
     }
 
     #[test]
+    fn an_undeletable_leftover_neither_blocks_startup_nor_loads() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path().join("users");
+        let base = base.to_str().unwrap();
+        let mut db = UserDatabase::new(base, 4).unwrap();
+        db.add_template("alice", "work", "1", rgb_embeds(vec![embedding(&[1.0])]))
+            .unwrap();
+        let file = db.collect_bin_files().unwrap().pop().unwrap();
+        let id = uuid::Uuid::new_v4();
+        let leftovers = [
+            temp.path().join(format!(".gaze-recode-users-{id}/bob")),
+            temp.path().join(format!("users/.gaze-deleted-{id}/work")),
+            temp.path()
+                .join(format!("users/alice/.gaze-deleted-{id}/1")),
+            temp.path()
+                .join(format!("users/alice/work/.gaze-deleted-{id}/2")),
+        ];
+        for dir in &leftovers {
+            fs::create_dir_all(dir).unwrap();
+            fs::copy(&file, dir.join("stray_rgb.bin")).unwrap();
+            fs::set_permissions(dir, fs::Permissions::from_mode(0o500)).unwrap();
+        }
+
+        let db = UserDatabase::new(base, 4).unwrap();
+        if unsafe { libc::geteuid() } != 0 {
+            assert!(leftovers.iter().all(|dir| dir.exists()));
+        }
+        assert_eq!(db.collect_bin_files().unwrap(), vec![file]);
+        assert_eq!(db.users.keys().collect::<Vec<_>>(), ["alice"]);
+        assert_eq!(db.get_user_embeddings("alice").unwrap().len(), 1);
+        assert_eq!(db.list_template_ids("alice", "work").unwrap(), ["1"]);
+
+        for dir in leftovers.iter().filter(|dir| dir.exists()) {
+            fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+    }
+
+    #[test]
     fn abandoned_staging_and_retired_templates_never_load_or_count_toward_the_cap() {
         let temp = tempfile::tempdir().unwrap();
         let base = temp.path().to_str().unwrap();

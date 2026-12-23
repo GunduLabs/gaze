@@ -253,9 +253,10 @@ pub(super) fn config_findings(config: &Config) -> Vec<Check> {
 
     for err in config.security.validation_errors() {
         let fix = match err.field {
-            SecurityField::Level | SecurityField::ModelQuality => {
-                "Choose a supported security level with `gaze config`."
+            SecurityField::Level => {
+                "Choose a supported security level with `gaze config`. Until then Gaze matches as strictly as `maximum`, so it may reject your face more often."
             }
+            SecurityField::ModelQuality => "Choose a supported security level with `gaze config`.",
             SecurityField::Threshold => {
                 "Set valid custom RGB and IR thresholds in /etc/gaze/config.toml."
             }

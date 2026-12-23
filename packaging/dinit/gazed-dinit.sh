@@ -5,7 +5,7 @@
 set -eu
 
 # dinit has no RestartPreventExitStatus: 78 (gaze_core::cpu::EXIT_UNSUPPORTED_CPU) and 77
-# (template storage blocked) would only repeat, so end them as a clean stop instead.
+# (config, TPM key or templates need repair) would only repeat, so end them as a clean stop instead.
 # dinit signals the whole process group; outlive gazed so its exit status still gets mapped.
 trap : HUP INT TERM
 status=0

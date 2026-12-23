@@ -451,7 +451,7 @@ in
             TimeoutStartSec = "30min";
             Restart = "on-failure";
             RestartSec = 5;
-            # 78 is gaze_core::cpu::EXIT_UNSUPPORTED_CPU (no AVX2), 77 a template-storage block.
+            # 78 is gaze_core::cpu::EXIT_UNSUPPORTED_CPU (no AVX2), 77 needs a repair first.
             RestartPreventExitStatus = "78 77";
             StateDirectory = "gaze";
             StateDirectoryMode = "0700";
