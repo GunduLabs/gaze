@@ -185,7 +185,7 @@ An RGB-only machine therefore shows a green `[RGB]` and a grey `[IR]`, not a fai
 gaze clear-user
 ```
 
-This permanently removes all enrolled faces and any stored GNOME Keyring or KWallet credential for the current user. It asks for confirmation first; pass `--yes` to skip the prompt in scripts. Without a terminal and without `--yes`, it refuses.
+This permanently removes all enrolled faces, any duress lockout, and any stored GNOME Keyring or KWallet credential for the current user. It asks for confirmation first; pass `--yes` to skip the prompt in scripts. Without a terminal and without `--yes`, it refuses. While a duress lockout is set, it also needs the fresh administrator authentication that `gaze duress --clear` asks for.
 
 ## Check or clear a duress lockout
 
