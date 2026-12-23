@@ -70,7 +70,7 @@ fn sysfs_device_dir(node: &str) -> Option<String> {
     Some(format!("/sys/class/video4linux/{name}/device"))
 }
 
-fn read_modalias(node: &str) -> Option<String> {
+pub(super) fn read_modalias(node: &str) -> Option<String> {
     fs::read_to_string(format!("{}/modalias", sysfs_device_dir(node)?)).ok()
 }
 
@@ -79,7 +79,7 @@ pub fn video_driver(node: &str) -> Option<String> {
     Some(link.file_name()?.to_str()?.to_string())
 }
 
-fn parse_modalias(modalias: &str) -> Option<(u16, u16)> {
+pub(super) fn parse_modalias(modalias: &str) -> Option<(u16, u16)> {
     let s = modalias.trim().strip_prefix("usb:")?.strip_prefix('v')?;
     let vid = u16::from_str_radix(s.get(..4)?, 16).ok()?;
     let rest = s.get(4..)?.strip_prefix('p')?;

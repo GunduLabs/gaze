@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::ir::devices::{
-    CameraBus, IrControl, IrDevice, IrQuery, camera_bus, find_device, usb_ids_of,
+    CameraBus, IrControl, IrDevice, IrQuery, camera_bus, find_device, parse_modalias, read_modalias,
 };
 use crate::ir::i2c::I2cEmitter;
 use std::collections::HashMap;
@@ -112,12 +112,18 @@ impl IrLed {
             });
         }
 
-        let (vid, pid) = usb_ids_of(node)?;
+        let modalias = read_modalias(node)?;
+        let (vid, pid) = parse_modalias(&modalias)?;
 
         let profile = if let Some(dev) = find_device(vid, pid) {
             IrProfile::from_static(dev)
         } else {
-            cached_face_auth_profile(node, vid, pid)?
+            cached_profile(node, &modalias, || {
+                if camera_bus(node) == CameraBus::Ipu6 {
+                    return Ok(None);
+                }
+                probe_face_auth_profile(node, vid, pid)
+            })?
         };
 
         Some(Self {
@@ -216,24 +222,28 @@ fn xu_ioctl(
     Ok(())
 }
 
-static PROBE_CACHE: OnceLock<Mutex<HashMap<String, Option<IrProfile>>>> = OnceLock::new();
+// Keyed by node, with the modalias that was probed: another camera can take over a node.
+type ProbeCache = HashMap<String, (String, Option<IrProfile>)>;
 
-fn cached_face_auth_profile(node: &str, vid: u16, pid: u16) -> Option<IrProfile> {
+static PROBE_CACHE: OnceLock<Mutex<ProbeCache>> = OnceLock::new();
+
+fn cached_profile(
+    node: &str,
+    modalias: &str,
+    probe: impl FnOnce() -> anyhow::Result<Option<IrProfile>>,
+) -> Option<IrProfile> {
     let cache = PROBE_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     let lock = || cache.lock().unwrap_or_else(|err| err.into_inner());
 
-    if let Some(cached) = lock().get(node) {
-        return cached.clone();
+    if let Some((probed, profile)) = lock().get(node)
+        && probed == modalias
+    {
+        return profile.clone();
     }
 
-    if camera_bus(node) == CameraBus::Ipu6 {
-        lock().insert(node.to_string(), None);
-        return None;
-    }
-
-    match probe_face_auth_profile(node, vid, pid) {
+    match probe() {
         Ok(result) => {
-            lock().insert(node.to_string(), result.clone());
+            lock().insert(node.to_string(), (modalias.to_string(), result.clone()));
             result
         }
         Err(e) => {
@@ -341,6 +351,27 @@ mod tests {
         assert_eq!(profile.source, "unit test");
         assert_eq!(profile.on_sequence[0].payload, &[1, 2, 3, 4]);
         assert_eq!(profile.off_sequence[0].payload, &[0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn a_new_camera_on_a_known_node_is_probed_again() {
+        const NODE: &str = "/dev/video-probe-cache-test";
+        const WITHOUT_EMITTER: &str = "usb:v0001p0001d0100dcEFdsc02dp01ic0Eisc01ip00in00\n";
+        const WITH_EMITTER: &str = "usb:v0002p0002d0100dcEFdsc02dp01ic0Eisc01ip00in00\n";
+        let profile = IrProfile::from_static(&TEST_DEVICE);
+        let unexpected = || panic!("a cached result must not be probed again");
+
+        assert_eq!(cached_profile(NODE, WITHOUT_EMITTER, || Ok(None)), None);
+        assert_eq!(cached_profile(NODE, WITHOUT_EMITTER, unexpected), None);
+
+        let probed = cached_profile(NODE, WITH_EMITTER, || Ok(Some(profile.clone())));
+        assert_eq!(probed.as_ref(), Some(&profile));
+        assert_eq!(cached_profile(NODE, WITH_EMITTER, unexpected), probed);
+
+        let failed = || anyhow::bail!("device busy");
+        assert_eq!(cached_profile(NODE, WITHOUT_EMITTER, failed), None);
+        let retried = cached_profile(NODE, WITHOUT_EMITTER, || Ok(Some(profile.clone())));
+        assert_eq!(retried, Some(profile), "a failed probe must not be cached");
     }
 
     #[test]

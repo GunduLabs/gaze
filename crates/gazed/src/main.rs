@@ -114,7 +114,13 @@ fn main() -> anyhow::Result<()> {
     );
     Config::migrate_file(CONFIG_PATH);
     let config_file = std::fs::read(CONFIG_PATH).ok();
-    let config = Config::load()?;
+    let config = match Config::load() {
+        Err(error) if !retry_may_help(&error) => stop_until_fixed(format!(
+            "cannot load {CONFIG_PATH}. Fix the file, then run `{}`: {error:#}",
+            gaze_core::init::InitSystem::detect().restart()
+        )),
+        result => result?,
+    };
     let rgb_opt_in = config.cameras.nonphysical_rgb_opt_in();
     if rgb_opt_in.allow_untrusted_writers {
         warn!(
@@ -163,11 +169,22 @@ fn main() -> anyhow::Result<()> {
     run(config, config_file)
 }
 
-const EXIT_STORAGE_BLOCKED: u8 = 77;
+// The systemd units and the dinit wrapper do not restart gazed after this status.
+const EXIT_NEEDS_REPAIR: u8 = 77;
 
-fn storage_blocked(message: impl std::fmt::Display) -> ! {
+fn stop_until_fixed(message: impl std::fmt::Display) -> ! {
     error!("{message}");
-    std::process::exit(i32::from(EXIT_STORAGE_BLOCKED));
+    std::process::exit(i32::from(EXIT_NEEDS_REPAIR));
+}
+
+fn retry_may_help(error: &anyhow::Error) -> bool {
+    use std::io::ErrorKind;
+    error.downcast_ref::<std::io::Error>().is_some_and(|error| {
+        !matches!(
+            error.kind(),
+            ErrorKind::InvalidData | ErrorKind::InvalidInput | ErrorKind::Unsupported
+        )
+    })
 }
 
 #[tokio::main(worker_threads = 2)]
@@ -267,17 +284,24 @@ async fn run(mut config: Config, mut config_file: Option<Vec<u8>>) -> anyhow::Re
     }
     let dek = if config.storage.encrypt_templates {
         if !tpm::available() {
-            storage_blocked(
+            stop_until_fixed(
                 "template encryption is enabled ([storage] encrypt_templates) but this machine has no TPM, so the daemon is refusing to start rather than write unprotected biometric data. Set encrypt_templates = false to accept plaintext storage",
             );
         }
-        let dek = tpm::load_or_create_dek(std::path::Path::new(tpm::STATE_DIR)).map_err(|e| {
-            anyhow::anyhow!(
-                "template encryption is enabled ([storage] encrypt_templates) but no usable TPM \
-                 is available, so the daemon is refusing to start rather than write unprotected \
-                 biometric data: {e}"
-            )
-        })?;
+        let dek = match tpm::load_or_create_dek(std::path::Path::new(tpm::STATE_DIR)) {
+            Ok(dek) => dek,
+            Err(e) => {
+                let message = format!(
+                    "template encryption is enabled ([storage] encrypt_templates) but its \
+                     TPM-sealed key is not available, so the daemon is refusing to start rather \
+                     than write unprotected biometric data: {e:#}"
+                );
+                if e.is::<tpm::KeyUnusable>() {
+                    stop_until_fixed(message);
+                }
+                anyhow::bail!(message);
+            }
+        };
         info!("Template encryption enabled (AES-256-GCM under a TPM-sealed key)");
         Some(dek)
     } else {
@@ -294,7 +318,12 @@ async fn run(mut config: Config, mut config_file: Option<Vec<u8>>) -> anyhow::Re
         // Only stores never committed as encrypted may be bound here, so plaintext
         // planted into an encrypted store is still rejected below.
         if recorded_format != Some(users::StoreFormat::Encrypted) {
-            let migrated = db.migrate_legacy_with(&crypto::EmbeddingCipher::new(dek))?;
+            let migrated = match db.migrate_legacy_with(&crypto::EmbeddingCipher::new(dek)) {
+                Err(error) if !retry_may_help(&error) => {
+                    stop_until_fixed(format!("cannot encrypt the existing templates: {error:#}"))
+                }
+                result => result?,
+            };
             if migrated > 0 {
                 info!(
                     migrated,
@@ -302,8 +331,9 @@ async fn run(mut config: Config, mut config_file: Option<Vec<u8>>) -> anyhow::Re
                 );
             }
         }
-        if let Err(e) = db.require_bound_templates() {
-            storage_blocked(e);
+        match db.require_bound_templates() {
+            Err(error) if !retry_may_help(&error) => stop_until_fixed(format!("{error:#}")),
+            result => result?,
         }
     }
 
@@ -455,7 +485,33 @@ async fn run(mut config: Config, mut config_file: Option<Vec<u8>>) -> anyhow::Re
 
 #[cfg(test)]
 mod tests {
-    use super::ir_misconfig_diagnostic;
+    use super::{ir_misconfig_diagnostic, retry_may_help};
+    use gaze_core::config::Config;
+
+    #[test]
+    fn a_malformed_config_is_not_worth_retrying() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("config.toml");
+        for contents in [
+            b"[security\n".as_slice(),
+            b"[cameras]\nrgb = 3\n",
+            b"[security]\nlevel = \"\xff\"\n",
+        ] {
+            std::fs::write(&path, contents).unwrap();
+            let error = Config::load_from(path.to_str().unwrap()).unwrap_err();
+            assert!(!retry_may_help(&error), "{error:#}");
+        }
+    }
+
+    #[test]
+    fn a_failed_read_is_worth_retrying() {
+        let error = anyhow::Error::from(std::io::Error::from_raw_os_error(libc::EIO))
+            .context("reading the config");
+        assert!(retry_may_help(&error));
+        assert!(!retry_may_help(&anyhow::anyhow!(
+            "template cannot be decrypted"
+        )));
+    }
 
     fn no_resolve(_: &str) -> Option<String> {
         None
