@@ -32,16 +32,29 @@ more chance after a rejected password. See
 PAM connects directly to `/run/dbus/system_bus_socket`, ignoring
 `DBUS_SYSTEM_BUS_ADDRESS`. It verifies that the Gaze bus name is owned by UID 0
 and pins requests to that unique owner. A missing, untrusted, or disconnected
-daemon causes password fallback, never a successful face login.
+daemon causes password fallback, never a successful face login. If the daemon
+stops during a scan, the fallback is immediate.
 
 ### Face-only GDM lockout
 
-The packaged `gdm-face` stacks, including NixOS, apply `pam_faillock` before
-scanning, record explicit face rejections, and clear the tally on successful face
-authentication. The system's faillock policy controls the attempt limit and
-unlock interval. Unavailable cameras and unenrolled users fail the face-only
-stack without adding or clearing failures, so automatic scans cannot lock out
-password login merely because face authentication is unavailable.
+The packaged `gdm-face` and `gaze-omarchy-face` stacks, including NixOS, check
+`pam_faillock` before scanning, so an account locked by wrong passwords cannot be
+opened by face either. A matching face clears the recorded failures, as a correct
+password does.
+
+A rejected face is not recorded. Scans start on their own, so counting them would
+let anyone who sits down at the lock screen use up the attempts and lock you out
+of your own password. The lock screen limits face attempts instead: GNOME stops after
+[`max-face-tries`](/guide/gnome#retry-behavior), and Omarchy scans once per lock or
+wake unless you ask again. That limit applies to each prompt, not over time, so
+someone can wake the screen again for more scans, and GNOME's `infinite` mode has no
+limit. The match threshold and liveness check are what keep a wrong face out.
+
+Earlier releases did record rejected faces. An upgrade replaces the packaged file
+unless you edited it. If you did, `gaze doctor` reports **Face lockout** for
+`gdm-face`. Delete the `pam_faillock.so authfail` line and change the control in
+front of `pam_gaze.so` to `[success=1 default=ignore]`. Make both edits together,
+because the number counts the lines a match skips.
 
 ### Network logins are skipped
 

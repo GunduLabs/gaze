@@ -208,6 +208,7 @@ const GAZE_MSG_FACE_NOT_DETECTED = "GAZE_MSG_FACE_NOT_DETECTED";
 const GAZE_MSG_FACE_TOO_DARK = "GAZE_MSG_FACE_TOO_DARK";
 const GAZE_MSG_FACE_TIMED_OUT = "GAZE_MSG_FACE_TIMED_OUT";
 const GAZE_MSG_FACE_UNAVAILABLE = "GAZE_MSG_FACE_UNAVAILABLE";
+const GAZE_MSG_KEYRING_UNAVAILABLE = "GAZE_MSG_KEYRING_UNAVAILABLE";
 const GAZE_MSG_PASSWORD_REQUIRED = "GAZE_MSG_PASSWORD_REQUIRED";
 
 let activeExtensionInstance = null;
@@ -244,6 +245,10 @@ const INTERNAL_ERROR_MAP = new Map([
   [
     GAZE_MSG_FACE_UNAVAILABLE,
     "Face authentication unavailable. Please enter your password.",
+  ],
+  [
+    GAZE_MSG_KEYRING_UNAVAILABLE,
+    "Keyring unlock unavailable. Please enter your password.",
   ],
   [
     GAZE_MSG_PASSWORD_REQUIRED,
@@ -1331,6 +1336,11 @@ export default class GazeFaceAuthExtension extends Extension {
 
                 const internalErr = getInternalErrorMessage(text);
                 if (internalErr || text.startsWith("GAZE_MSG_")) {
+                  // The face matched, so another scan would end the same way.
+                  if (text === GAZE_MSG_KEYRING_UNAVAILABLE) {
+                    this._faceAuthFailed = true;
+                    this._faceEndReason = internalErr;
+                  }
                   const msg =
                     internalErr ||
                     safeGettext("Face authentication failed") ||
@@ -1396,6 +1406,7 @@ export default class GazeFaceAuthExtension extends Extension {
                   (serviceName === FACE_SERVICE_NAME ||
                     this.serviceIsFace?.(serviceName))
                 ) {
+                  if (this._faceEndReason) return;
                   emitQueuePriorityMessage(
                     this,
                     serviceName,
@@ -1486,6 +1497,17 @@ export default class GazeFaceAuthExtension extends Extension {
               // background, and failing it must not fail the whole conversation
               // and take the password prompt down with it.
               emitFilterMessages(this, serviceName, MESSAGE_TYPE.HINT);
+
+              if (this._faceEndReason) {
+                // Stopping queued a blank message that would wipe the reason.
+                emitQueuePriorityMessage(
+                  this,
+                  serviceName,
+                  this._faceEndReason,
+                  MESSAGE_TYPE.ERROR,
+                );
+                this._faceEndReason = null;
+              }
 
               this._faceFailCounter = (this._faceFailCounter ?? 0) + 1;
               this._faceStartPending = false;
@@ -1743,6 +1765,11 @@ export default class GazeFaceAuthExtension extends Extension {
 
               const internalErr = getInternalErrorMessage(text);
               if (internalErr || text.startsWith("GAZE_MSG_")) {
+                // The face matched, so another scan would end the same way.
+                if (text === GAZE_MSG_KEYRING_UNAVAILABLE) {
+                  this._faceAuthFailed = true;
+                  this._faceEndReason = internalErr;
+                }
                 const msg =
                   internalErr ||
                   safeGettext("Face authentication failed") ||
@@ -1832,6 +1859,7 @@ export default class GazeFaceAuthExtension extends Extension {
               }
               const genericErr = getGenericErrorMessage(text);
               if (genericErr && this.serviceIsFace(serviceName)) {
+                if (this._faceEndReason) return;
                 this._queuePriorityMessage(
                   serviceName,
                   genericErr,
@@ -1877,6 +1905,16 @@ export default class GazeFaceAuthExtension extends Extension {
                     this._queueMessage(bgSvc, hint, MESSAGE_TYPE.HINT);
                   }
                 }
+              }
+
+              if (serviceName === FACE_SERVICE_NAME && this._faceEndReason) {
+                // Stopping queued a blank message that would wipe the reason.
+                this._queuePriorityMessage(
+                  serviceName,
+                  this._faceEndReason,
+                  MESSAGE_TYPE.ERROR,
+                );
+                this._faceEndReason = null;
               }
             };
           },

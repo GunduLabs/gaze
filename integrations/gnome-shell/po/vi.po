@@ -99,6 +99,9 @@ msgstr "Hết thời gian xác thực khuôn mặt. Vui lòng nhập mật khẩ
 msgid "Face authentication unavailable. Please enter your password."
 msgstr "Xác thực khuôn mặt không khả dụng. Vui lòng nhập mật khẩu của bạn."
 
+msgid "Keyring unlock unavailable. Please enter your password."
+msgstr "Không thể mở khóa chùm khóa. Vui lòng nhập mật khẩu của bạn."
+
 msgid "Changing Gaze's settings or faces needs your password."
 msgstr "Cần mật khẩu của bạn để thay đổi cài đặt hoặc khuôn mặt của Gaze."
 

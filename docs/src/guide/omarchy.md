@@ -53,8 +53,9 @@ directory at the Gaze plugin path.
   mouse movement while the display is awake does not continuously restart scans.
 - Enter on an empty password field retries. Escape cancels a queued or active
   scan. Typing stops the queued automatic attempt.
-- Password input remains available during a face scan. Each attempt has a
-  twelve-second outer timeout. Gaze's own scan and lockout limits still apply.
+- Password input remains available during a face scan. Gaze ends
+  each scan itself, after any configured start delay and fallback cameras. The
+  plugin stops an attempt that is still running after 60 seconds.
 - The screen does not blank during a face attempt. Face failure text appears
   separately from password errors.
 - If `auth.require_confirmation_lock_screen` is enabled, a recognized face
@@ -64,15 +65,15 @@ directory at the Gaze plugin path.
 
 A visible enrolled face can unlock a newly locked session after the delay. For
 explicit confirmation, enable `auth.require_confirmation_lock_screen` in
-`gaze config`. The UI delay is additional to any configured daemon start delay;
-longer daemon delays may exceed the plugin's timeout and require password unlock.
+`gaze config`. The UI delay is additional to any configured daemon start delay.
 
 ## Authentication boundary
 
 The plugin authenticates against `/etc/pam.d/gaze-omarchy-face`, which is owned by
 the Gaze Omarchy package. Only a successful `pam_gaze.so` result can authenticate
 this service; missing enrollment, daemon errors, and `PAM_IGNORE` fall through
-to `pam_deny.so`. A `pam_faillock` lockout blocks the face lane too. The service
+to `pam_deny.so`. A `pam_faillock` lockout blocks the face lane too, but a rejected
+face [does not count toward one](/guide/pam#face-only-gdm-lockout). The service
 does not include a password stack. Readiness uses
 `HasEnrolledFaces` over the system bus and does not open the camera or verify a face.
 

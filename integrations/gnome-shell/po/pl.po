@@ -99,6 +99,9 @@ msgstr "Upłynął limit czasu uwierzytelniania twarzą. Wprowadź hasło."
 msgid "Face authentication unavailable. Please enter your password."
 msgstr "Uwierzytelnianie twarzą jest niedostępne. Wprowadź hasło."
 
+msgid "Keyring unlock unavailable. Please enter your password."
+msgstr "Odblokowanie bazy kluczy jest niedostępne. Wprowadź hasło."
+
 msgid "Changing Gaze's settings or faces needs your password."
 msgstr "Zmiana ustawień lub twarzy Gaze wymaga hasła."
 

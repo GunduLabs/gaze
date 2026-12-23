@@ -51,6 +51,7 @@ It checks:
 - PAM module installation, permissions, and active PAM stack references
 - GNOME, KDE, or hyprlock integration when running those desktops (on KDE it reports which biometric slot runs Gaze, and whether the login greeter scans before you type or on submit)
 - TPM availability when encrypted template storage is enabled
+- whether an edited `/etc/pam.d/gdm-face` still counts rejected faces toward an account lockout
 - GNOME Keyring unlock: whether it is on, whether its prerequisites are met, whether `/etc/pam.d/gdm-face` still passes the token, and whether the user has a credential enrolled
 
 Every warning or error includes a suggested next step. Errors that can prevent Gaze from working make the command exit with status `1`; warnings are advisory and leave the exit status at `0`.

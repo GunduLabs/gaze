@@ -99,6 +99,9 @@ msgstr "Время аутентификации по лицу истекло. В
 msgid "Face authentication unavailable. Please enter your password."
 msgstr "Аутентификация по лицу недоступна. Введите пароль."
 
+msgid "Keyring unlock unavailable. Please enter your password."
+msgstr "Разблокировка связки ключей недоступна. Введите пароль."
+
 msgid "Changing Gaze's settings or faces needs your password."
 msgstr "Для изменения настроек или лиц Gaze требуется ваш пароль."
 

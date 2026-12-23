@@ -45,6 +45,7 @@ render_stack() {
 
 printf '%s\n' "auth required $faillock preauth" \
     'auth required pam_permit.so' 'session required pam_permit.so' > "$test_dir/lockout-probe"
+printf '%s\n' "auth [default=die] $faillock authfail" > "$test_dir/wrong-password"
 
 for template in "$repo"/packaging/pam/gdm-face{,.arch,.deb,.suse}; do
     auth_keyring=$(sed -n '/^-\{0,1\}auth.*pam_gnome_keyring\.so/p' "$template")
@@ -71,35 +72,22 @@ for template in "$repo"/packaging/pam/gdm-face{,.arch,.deb,.suse}; do
             done
         done
     done
-    # Two rejected faces lock the private account and prevent a later face success.
+    # Rejected faces leave the password usable; a match still clears password failures.
     rm -f -- "$test_dir/tallies/"*
     render_stack "$template" 7 absent removed
-    "$test_dir/driver" "$test_dir" failure
-    "$test_dir/driver" "$test_dir" failure
-    "$test_dir/driver" "$test_dir" failure lockout-probe
-    render_stack "$template" 0 absent removed
-    "$test_dir/driver" "$test_dir" failure
-
-    # A successful face resets the tally; non-decisions neither increment nor clear it.
-    rm -f -- "$test_dir/tallies/"*
-    render_stack "$template" 7 absent removed
-    "$test_dir/driver" "$test_dir" failure
+    for _ in 1 2 3; do "$test_dir/driver" "$test_dir" failure; done
+    "$test_dir/driver" "$test_dir" success lockout-probe
+    "$test_dir/driver" "$test_dir" failure wrong-password
     render_stack "$template" 0 absent removed
     "$test_dir/driver" "$test_dir" success
-    render_stack "$template" 7 absent removed
-    "$test_dir/driver" "$test_dir" failure
+    "$test_dir/driver" "$test_dir" failure wrong-password
     "$test_dir/driver" "$test_dir" success lockout-probe
-    for result in 9 25; do
-        rm -f -- "$test_dir/tallies/"*
-        render_stack "$template" 7 absent removed
-        "$test_dir/driver" "$test_dir" failure
-        render_stack "$template" "$result" absent removed
-        for _ in 1 2 3; do "$test_dir/driver" "$test_dir" failure; done
-        "$test_dir/driver" "$test_dir" success lockout-probe
-        render_stack "$template" 7 absent removed
-        "$test_dir/driver" "$test_dir" failure
-        "$test_dir/driver" "$test_dir" failure lockout-probe
-    done
+
+    # An account locked by wrong passwords refuses a matching face.
+    "$test_dir/driver" "$test_dir" failure wrong-password
+    "$test_dir/driver" "$test_dir" failure lockout-probe
+    "$test_dir/driver" "$test_dir" failure
+    "$test_dir/driver" "$test_dir" failure lockout-probe
 done
 
 # greetd always reaches keyring; it must see a token exactly when Gaze released one.

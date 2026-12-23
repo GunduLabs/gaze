@@ -99,6 +99,9 @@ msgstr "Waktu autentikasi wajah habis. Masukkan kata sandi Anda."
 msgid "Face authentication unavailable. Please enter your password."
 msgstr "Autentikasi wajah tidak tersedia. Masukkan kata sandi Anda."
 
+msgid "Keyring unlock unavailable. Please enter your password."
+msgstr "Pembukaan keyring tidak tersedia. Masukkan kata sandi Anda."
+
 msgid "Changing Gaze's settings or faces needs your password."
 msgstr "Mengubah pengaturan atau wajah Gaze memerlukan kata sandi Anda."
 
