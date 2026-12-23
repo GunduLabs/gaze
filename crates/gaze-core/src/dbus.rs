@@ -707,6 +707,21 @@ pub async fn load_config_from_daemon(proxy: &GazeProxy<'_>) -> anyhow::Result<Co
     })
 }
 
+/// Returns the camera settings including the fallbacks, which the `Config` property cannot carry.
+pub async fn load_cameras_from_daemon(proxy: &GazeProxy<'_>) -> anyhow::Result<CameraConfig> {
+    match proxy.config_toml().await {
+        Ok(text) => Ok(config_from_toml(&text)?.cameras),
+        Err(error) if dbus_is_unknown_method(&error) => {
+            let mut cameras = load_config_from_daemon(proxy).await?.cameras;
+            if let Ok(local) = Config::load() {
+                cameras.inherit_fallback(&local.cameras);
+            }
+            Ok(cameras)
+        }
+        Err(error) => Err(anyhow::Error::new(error).context("Failed to read the configuration")),
+    }
+}
+
 #[derive(Clone, Copy, Default)]
 pub struct KeyringSupport {
     pub gnome: bool,
@@ -794,12 +809,34 @@ pub async fn apply_config_with_keyring_to_daemon(
     proxy: &GazeProxy<'_>,
     config: &Config,
 ) -> anyhow::Result<()> {
-    apply_ir_frame_size_to_daemon(proxy, config).await?;
+    config.cameras.validate()?;
     let unlock_gnome_keyring = config.storage.unlock_gnome_keyring;
     let unlock_kwallet = config.storage.unlock_kwallet;
-    let config = OwnedVariant::try_from(DbusConfig::from(config.clone()))?;
+    let (width, height) = config.cameras.ir_frame_size().unwrap_or((0, 0));
+    let wire = OwnedVariant::try_from(DbusConfig::from(config.clone()))?;
     match proxy
-        .set_config_with_wallets(config.try_clone()?, unlock_gnome_keyring, unlock_kwallet)
+        .set_config_with_ir_frame_size(
+            wire.try_clone()?,
+            unlock_gnome_keyring,
+            unlock_kwallet,
+            width,
+            height,
+        )
+        .await
+    {
+        Ok(()) => return Ok(()),
+        Err(error) if dbus_is_unknown_method(&error) => {}
+        Err(error) => {
+            return Err(anyhow::anyhow!(
+                "gazed did not apply the configuration: {}",
+                dbus_error_message(&error)
+            ));
+        }
+    }
+
+    apply_ir_frame_size_to_daemon(proxy, config).await?;
+    match proxy
+        .set_config_with_wallets(wire.try_clone()?, unlock_gnome_keyring, unlock_kwallet)
         .await
     {
         Ok(()) => return Ok(()),
@@ -812,7 +849,7 @@ pub async fn apply_config_with_keyring_to_daemon(
         }
     }
     proxy
-        .set_config_with_keyring(config, unlock_gnome_keyring)
+        .set_config_with_keyring(wire, unlock_gnome_keyring)
         .await
         .map_err(|e| {
             anyhow::anyhow!(
@@ -1044,6 +1081,7 @@ pub trait Gaze {
     async fn kwallet_enabled(&self) -> zbus::Result<bool>;
     async fn ir_frame_size(&self) -> zbus::Result<(u32, u32)>;
     async fn config_toml(&self) -> zbus::Result<String>;
+    async fn verify_timeout_ms(&self) -> zbus::Result<u32>;
 
     #[zbus(allow_interactive_auth)]
     async fn set_ir_frame_size(&self, width: u32, height: u32) -> zbus::Result<()>;
@@ -1055,6 +1093,16 @@ pub trait Gaze {
         config: OwnedVariant,
         unlock_gnome_keyring: bool,
         unlock_kwallet: bool,
+    ) -> zbus::Result<()>;
+
+    #[zbus(allow_interactive_auth)]
+    async fn set_config_with_ir_frame_size(
+        &self,
+        config: OwnedVariant,
+        unlock_gnome_keyring: bool,
+        unlock_kwallet: bool,
+        width: u32,
+        height: u32,
     ) -> zbus::Result<()>;
 
     async fn enroll_start(&self, face_name: &str) -> zbus::Result<()>;
@@ -1226,6 +1274,142 @@ mod tests {
             .await
             .unwrap();
         assert!(trusted_gaze_proxy_on(&client).await.is_err());
+    }
+
+    #[derive(Clone, Copy, PartialEq)]
+    enum FakeWrite {
+        Accept,
+        Refuse,
+        Unknown,
+    }
+
+    struct FakeDaemon {
+        combined_write: FakeWrite,
+        toml: Option<String>,
+        calls: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    }
+
+    #[zbus::interface(name = "com.gundulabs.Gaze")]
+    impl FakeDaemon {
+        async fn set_config_with_ir_frame_size(
+            &self,
+            _config: OwnedVariant,
+            _unlock_gnome_keyring: bool,
+            _unlock_kwallet: bool,
+            width: u32,
+            height: u32,
+        ) -> zbus::fdo::Result<()> {
+            if self.combined_write == FakeWrite::Unknown {
+                return Err(zbus::fdo::Error::UnknownMethod("older daemon".into()));
+            }
+            self.calls
+                .lock()
+                .unwrap()
+                .push(format!("combined {width}x{height}"));
+            if self.combined_write == FakeWrite::Refuse {
+                return Err(zbus::fdo::Error::AccessDenied("refused".into()));
+            }
+            Ok(())
+        }
+
+        async fn set_ir_frame_size(&self, width: u32, height: u32) {
+            self.calls
+                .lock()
+                .unwrap()
+                .push(format!("size {width}x{height}"));
+        }
+
+        async fn set_config_with_wallets(
+            &self,
+            _config: OwnedVariant,
+            _unlock_gnome_keyring: bool,
+            _unlock_kwallet: bool,
+        ) {
+            self.calls.lock().unwrap().push("wallets".into());
+        }
+
+        async fn config_toml(&self) -> zbus::fdo::Result<String> {
+            self.toml
+                .clone()
+                .ok_or_else(|| zbus::fdo::Error::UnknownMethod("older daemon".into()))
+        }
+
+        #[zbus(property)]
+        async fn config(&self) -> DbusConfig {
+            let mut config = Config::default();
+            config.cameras.rgb = "/dev/video7".into();
+            config.into()
+        }
+    }
+
+    async fn fake_daemon(
+        bus: &TestBus,
+        daemon: FakeDaemon,
+    ) -> (zbus::Connection, GazeProxy<'static>) {
+        let server = zbus::connection::Builder::address(bus.address.as_str())
+            .serve_at("/com/gundulabs/Gaze", daemon)
+            .name("com.gundulabs.Gaze")
+            .build()
+            .await
+            .unwrap();
+        let client = zbus::connection::Builder::address(bus.address.as_str())
+            .build()
+            .await
+            .unwrap();
+        let proxy = GazeProxy::new(&client).await.unwrap();
+        (server, proxy)
+    }
+
+    #[tokio::test]
+    async fn a_settings_write_is_one_request_unless_the_daemon_is_older() {
+        for (combined_write, accepted, expected) in [
+            (FakeWrite::Accept, true, vec!["combined 340x340"]),
+            (FakeWrite::Refuse, false, vec!["combined 340x340"]),
+            (FakeWrite::Unknown, true, vec!["size 340x340", "wallets"]),
+        ] {
+            let Some(bus) = TestBus::new() else { return };
+            let calls = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+            let daemon = FakeDaemon {
+                combined_write,
+                toml: None,
+                calls: calls.clone(),
+            };
+            let (_server, proxy) = fake_daemon(&bus, daemon).await;
+            let mut config = Config::default();
+            config.cameras.set_ir_frame_size(Some((340, 340)));
+            let result = apply_config_with_keyring_to_daemon(&proxy, &config).await;
+            assert_eq!(result.is_ok(), accepted, "{result:?}");
+            assert_eq!(*calls.lock().unwrap(), expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn camera_fallbacks_are_read_from_the_daemon() {
+        let mut config = Config::default();
+        config.cameras.fallback = vec![crate::config::CameraSystem {
+            rgb: "usb:045e:0991".into(),
+            ir: String::new(),
+            ir_frame_width: None,
+            ir_frame_height: None,
+            emitter_enabled: false,
+            ir_source_marker: None,
+            ir_source_driver: None,
+        }];
+        for (toml, systems) in [(Some(config.to_toml().unwrap()), Some(2)), (None, None)] {
+            let Some(bus) = TestBus::new() else { return };
+            let current = toml.is_some();
+            let daemon = FakeDaemon {
+                combined_write: FakeWrite::Accept,
+                toml,
+                calls: Default::default(),
+            };
+            let (_server, proxy) = fake_daemon(&bus, daemon).await;
+            let cameras = load_cameras_from_daemon(&proxy).await.unwrap();
+            if let Some(systems) = systems {
+                assert_eq!(cameras.systems().len(), systems);
+            }
+            assert_eq!(cameras.rgb == "/dev/video7".into(), !current);
+        }
     }
 
     #[tokio::test]

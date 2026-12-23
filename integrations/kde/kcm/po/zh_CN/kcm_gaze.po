@@ -85,6 +85,9 @@ msgstr "正在开始录入…"
 msgid "Enrollment finished without saving."
 msgstr "录入已结束，但未保存。"
 
+msgid "Lost contact with the Gaze daemon"
+msgstr "与 Gaze 守护进程失去连接"
+
 msgid "%1 [%2s]"
 msgstr "%1 [%2s]"
 
@@ -289,8 +292,8 @@ msgstr "录入"
 msgid "Maximum templates"
 msgstr "最大模板数"
 
-msgid "Number of capture sets stored per face"
-msgstr "每张人脸保存的采集组数"
+msgid "Number of capture sets stored per face. 0 means no limit"
+msgstr "每张人脸保存的采集组数。0 表示不限制"
 
 msgid "Minimum face size ratio"
 msgstr "最小人脸尺寸比例"

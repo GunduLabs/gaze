@@ -78,7 +78,9 @@ private:
     void call(const QString &method, const QVariantList &args, GazeBus::Reply done = {});
     void callFaceMethod(const QString &method, const QVariantList &args);
     void finishEnroll(const QString &state, const QString &prompt);
+    void startTest();
     void finishTest(const QString &state, const QString &message = {});
+    void serviceLost();
     void release();
     bool busy() const;
     // Claims the device for the user, runs one method, and reports the first error.

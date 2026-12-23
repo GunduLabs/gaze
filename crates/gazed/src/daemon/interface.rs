@@ -294,6 +294,12 @@ impl AuthDaemon {
             .map_err(|e| fdo::Error::Failed(e.to_string()))
     }
 
+    async fn verify_timeout_ms(&self, #[zbus(header)] header: Header<'_>) -> fdo::Result<u32> {
+        Self::ensure_config_read_access(&header).await?;
+        let cameras = self.current_config().await.cameras;
+        Ok(gaze_core::dbus::verify_client_timeout(&cameras).as_millis() as u32)
+    }
+
     async fn set_ir_frame_size(
         &self,
         #[zbus(signal_emitter)] ctxt: SignalEmitter<'_>,
@@ -1421,20 +1427,29 @@ impl AuthDaemon {
         unlock_kwallet: bool,
     ) -> fdo::Result<()> {
         Self::ensure_authorized(&header, POLKIT_ACTION_MANAGE_CONFIG).await?;
-        let mut config = gaze_core::dbus::config_update_from_property(config, unlock_gnome_keyring)
-            .map_err(|e| fdo::Error::InvalidArgs(e.to_string()))?;
-        config.storage.unlock_kwallet = unlock_kwallet;
-        config
-            .storage
-            .validate_keyring(&config.liveness)
-            .map_err(|e| fdo::Error::InvalidArgs(e.to_string()))?;
-        self.apply_config(move |current| {
-            config
-                .cameras
-                .set_ir_frame_size(current.cameras.ir_frame_size());
-            config.cameras.auto_rotate = current.cameras.auto_rotate;
-            Ok(config)
-        })
+        self.replace_config(config, unlock_gnome_keyring, unlock_kwallet, None)
+            .await?;
+        self.config_invalidate(&ctxt).await.map_err(Into::into)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn set_config_with_ir_frame_size(
+        &self,
+        #[zbus(signal_emitter)] ctxt: SignalEmitter<'_>,
+        #[zbus(header)] header: Header<'_>,
+        config: zbus::OwnedVariant,
+        unlock_gnome_keyring: bool,
+        unlock_kwallet: bool,
+        width: u32,
+        height: u32,
+    ) -> fdo::Result<()> {
+        Self::ensure_authorized(&header, POLKIT_ACTION_MANAGE_CONFIG).await?;
+        self.replace_config(
+            config,
+            unlock_gnome_keyring,
+            unlock_kwallet,
+            Some((width, height)),
+        )
         .await?;
         self.config_invalidate(&ctxt).await.map_err(Into::into)
     }
