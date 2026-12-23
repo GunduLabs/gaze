@@ -1,6 +1,6 @@
 {
   "devDependencies": {
-    "@viteplus/versions": "3.2.0",
+    "@viteplus/versions": "3.3.0",
     "esbuild": "0.28.2",
     "mermaid": "13.0.0",
     "typescript": "7.1.2",
