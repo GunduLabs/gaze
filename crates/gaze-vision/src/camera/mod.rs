@@ -262,7 +262,7 @@ pub fn frame_to_bytes(frame: &Mat) -> anyhow::Result<Vec<u8>> {
 fn video_info_fps(video_info: &gstreamer_video::VideoInfo) -> Option<f64> {
     let fraction = video_info.fps();
     let (num, denom) = (fraction.numer(), fraction.denom());
-    (num > 0 && denom > 0).then(|| num as f64 / denom as f64)
+    (num > 0 && denom > 0).then_some(num as f64 / denom as f64)
 }
 
 fn mirrored_bgr_frame(
