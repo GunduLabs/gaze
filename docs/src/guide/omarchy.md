@@ -7,7 +7,7 @@ The `gaze-omarchy` package integrates Gaze with Omarchy's Quickshell lock screen
 It provides separate face, password and fingerprint PAM conversations. A face
 failure leaves the screen locked and password input available throughout the scan.
 
-Gaze supports Omarchy **4.6.0**. Enablement checks the shell files
+Gaze supports Omarchy **4.6.0** to **4.6.2**. Enablement checks the shell files
 for compatibility. Earlier Omarchy releases using hyprlock should follow the
 [Hyprland guide](/guide/hyprland).
 

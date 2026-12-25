@@ -16,6 +16,23 @@
         "shell/services/PluginRegistry.qml": "d1a7b5c76ba9f55aa30d5a270679d7a36dd896853e2e72982c24ff9c0abecc70",
         "shell/shell.qml": "a4b943244aa023c10f1af4dc933d86903e7b2adc2540326b9031f6b64a8608f2"
       }
+    },
+    {
+      "ref": "v4.6.2",
+      "sha256": {
+        "shell/Commons/Border.qml": "4062986c0226eed4a7e054381ddf3f5bdbe20081a0c2f5efd7803a8606ea4b07",
+        "shell/Commons/Color.qml": "4128a18710f6e52301b026cf909ef860431f6e4a6f73ed9f04d285693c90e5ff",
+        "shell/Commons/Style.qml": "d1518f58bf8d847c23e833c10e34c4205daba38a21ef27a8332c93baf4faa819",
+        "shell/Commons/Util.qml": "7af23c9e3b0aa5cae7cd01f9b4faf11457448b8c050440150510ee48b87d057f",
+        "shell/Ui/BackgroundMedia.qml": "163108e5b22f9afd49b072226cad119c2a0e5a2dc19e024f6884d4a4fe02e568",
+        "shell/Ui/BorderSurface.qml": "e17d8150d0b0e60f431bd6df5e661f5d9fe1f5eec9c2e2420f6eff2179a45baf",
+        "shell/plugins/lock/FingerprintModel.js": "6684762de3e3b88445a165344a9093e8faedb0647137199f16ffd1861db6f87c",
+        "shell/plugins/lock/LockView.qml": "24b0833d34db9e6b21dc83460c31ddd011f7ac7ae2ddf8257d03e641bfb929bd",
+        "shell/plugins/lock/Service.qml": "2b17d5bd3dc248d1a52c9477a529142ac6833227b942f8d215e83e9d0d3c53ce",
+        "shell/plugins/lock/manifest.json": "58af8610a79045dfc09b541a5c2fdfd2e8886624549a49114ba424b4833cc546",
+        "shell/services/PluginRegistry.qml": "d1a7b5c76ba9f55aa30d5a270679d7a36dd896853e2e72982c24ff9c0abecc70",
+        "shell/shell.qml": "d22b2b4e2a6b66f6b6212e8bd675bffd2d3b5f93ba162393be5e221eb6b86bf0"
+      }
     }
   ]
 }
