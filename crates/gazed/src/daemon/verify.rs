@@ -826,12 +826,16 @@ impl AuthDaemon {
                     &mut rx,
                     Some(&mut sleeping),
                     async {
-                        if abort_if_lid_closed && Self::is_lid_closed().await {
+                        // Check lid and seat after all other waits, running the independent read-only
+                        // UPower and logind D-Bus queries concurrently.
+                        let (lid_closed, allowed) = tokio::join!(
+                            async { abort_if_lid_closed && Self::is_lid_closed().await },
+                            Self::seat_camera_available(caller_uid, target_uid),
+                        );
+                        if lid_closed {
                             warn!("Laptop lid is closed, aborting face auth");
                             return false;
                         }
-                        // Check the seat last, after all other waits.
-                        let allowed = Self::seat_camera_available(caller_uid, target_uid).await;
                         if !allowed {
                             warn!("VerifyStart: seat camera access changed before capture");
                         }
