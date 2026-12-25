@@ -351,7 +351,7 @@ pub fn eye_motion_is_live(landmarks: &[[(f32, f32); 5]], min_ratio: Option<f32>)
         .filter_map(|pair| {
             let motion = (dist(pair[0][0], pair[1][0]) + dist(pair[0][1], pair[1][1])) / 2.0;
             let ipd = (dist(pair[0][0], pair[0][1]) + dist(pair[1][0], pair[1][1])) / 2.0;
-            (ipd > f32::EPSILON).then(|| motion / ipd)
+            (ipd > f32::EPSILON).then_some(motion / ipd)
         })
         .fold((0, 0.0_f32), |(pairs, max_ratio), ratio| {
             (pairs + 1, max_ratio.max(ratio))
