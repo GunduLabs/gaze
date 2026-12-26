@@ -1292,14 +1292,27 @@ mod tests {
         }
     }
 
-    struct ScanningDaemon(Arc<tokio::sync::Notify>);
+    struct ScanningDaemon {
+        scanning: Arc<tokio::sync::Notify>,
+        runtime: tokio::runtime::Handle,
+    }
 
     #[zbus::interface(name = "com.gundulabs.Gaze")]
     impl ScanningDaemon {
         fn claim(&self, _username: &str) {}
         fn release(&self) {}
-        fn verify_start_for(&self, _face_name: &str, _pam_service: &str) {
-            self.0.notify_one();
+        fn verify_start_for(
+            &self,
+            _face_name: &str,
+            _pam_service: &str,
+        ) -> zbus::object_server::ResponseDispatchNotifier<()> {
+            let (response, sent) = zbus::object_server::ResponseDispatchNotifier::new(());
+            let scanning = self.scanning.clone();
+            self.runtime.spawn(async move {
+                sent.await;
+                scanning.notify_one();
+            });
+            response
         }
     }
 
@@ -1310,7 +1323,13 @@ mod tests {
         let daemon = bus.connect().await;
         daemon
             .object_server()
-            .at("/com/gundulabs/Gaze", ScanningDaemon(scanning.clone()))
+            .at(
+                "/com/gundulabs/Gaze",
+                ScanningDaemon {
+                    scanning: scanning.clone(),
+                    runtime: tokio::runtime::Handle::current(),
+                },
+            )
             .await
             .unwrap();
         let client = bus.connect().await;
