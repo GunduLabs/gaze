@@ -57,8 +57,8 @@ fn reset_cinnamon_user_settings_cmd() -> String {
 fn remove_gdm_dconf_overrides_cmd() -> String {
     [
         "sudo rm -f /etc/dconf/db/gdm.d/*gaze* &&",
-        "if command -v dconf >/dev/null 2>&1; then",
-        "sudo dconf update >/dev/null 2>&1 || true;",
+        "if command -v dconf >/dev/null 2>&1 && [ -d /etc/dconf/db/gdm.d ]; then",
+        "sudo dconf compile /etc/dconf/db/gdm /etc/dconf/db/gdm.d >/dev/null 2>&1 || true;",
         "fi",
     ]
     .join(" ")
@@ -87,8 +87,8 @@ fn restore_authselect_cmd() -> String {
 
 fn refresh_gnome_system_settings_cmd() -> String {
     [
-        "if command -v dconf >/dev/null 2>&1; then",
-        "sudo dconf update >/dev/null 2>&1 || true;",
+        "if command -v dconf >/dev/null 2>&1 && [ -d /etc/dconf/db/gdm.d ]; then",
+        "sudo dconf compile /etc/dconf/db/gdm /etc/dconf/db/gdm.d >/dev/null 2>&1 || true;",
         "fi;",
         "if command -v glib-compile-schemas >/dev/null 2>&1; then",
         "sudo glib-compile-schemas /usr/share/glib-2.0/schemas >/dev/null 2>&1 || true;",

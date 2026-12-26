@@ -102,7 +102,11 @@ fi
 # default. The denial is silent and can look like a camera failure, so load the
 # policy here; the base package owns it regardless of which desktop is installed.
 if [ -f /usr/share/gaze/gaze-gdm-camera.pp ] && command -v semodule >/dev/null 2>&1; then
-	semodule -i /usr/share/gaze/gaze-gdm-camera.pp >/dev/null 2>&1 || true
+	if ! semodule -i /usr/share/gaze/gaze-gdm-camera.pp >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+		echo "gaze: failed to load the gaze-gdm-camera SELinux policy;" >&2
+		echo "gaze: face authentication at the GDM login screen will not work until you run" >&2
+		echo "gaze:   sudo semodule -i /usr/share/gaze/gaze-gdm-camera.pp" >&2
+	fi
 fi
 
 # The keyring policy lets xdm_t access /etc/shadow and the TPM. `gaze keyring`
