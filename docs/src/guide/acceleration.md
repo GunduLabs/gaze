@@ -26,9 +26,9 @@ as the `openvino` runtime.
 ## AMD setup
 
 [AMD's current Linux guide](https://ryzenai.docs.amd.com/en/latest/linux.html)
-documents Ryzen AI 1.8 for STX/KRK platforms (Strix, Strix Halo, Krackan Point)
-with Ubuntu 24.04 driver packages. Older Phoenix/Hawk Point NPUs and other Linux
-distributions are not included in that documented Linux support target.
+documents Ryzen AI 1.9 for Strix Point and newer processors, with Ubuntu 24.04
+driver packages. Other Linux distributions are not included in that documented
+Linux support target.
 
 To set up AMD acceleration, follow that guide to install AMD's XRT/NPU driver
 packages and Ryzen AI SDK in a root-owned system location such as `/opt/ryzen-ai`.
@@ -39,6 +39,17 @@ Ryzen AI can [compile FP32 models to BF16](https://ryzenai.docs.amd.com/en/lates
 Gaze starts with its existing ONNX models and freezes symbolic input dimensions to
 the actual image sizes used by the pipeline. Model compilation/operator support
 and numerical accuracy still need validation on the particular NPU and SDK version.
+
+### Phoenix and Hawk Point (XDNA 1)
+
+Gaze does not support first-generation XDNA NPUs, found in Phoenix and Hawk Point
+processors such as the Ryzen 7 7840HS and 8840HS, even when the `amdxdna` driver and
+XRT work. [AMD supports only INT8 models on these NPUs](https://ryzenai.docs.amd.com/en/latest/relnotes.html),
+while Gaze relies on BF16 compilation, and AMD's Linux release does not cover them.
+INT8 versions of the models would also need their recognition and liveness accuracy
+validated again.
+
+`auto` skips these NPUs and uses the CPU, and `gaze doctor` reports them as unsupported.
 
 ## Register a runtime
 

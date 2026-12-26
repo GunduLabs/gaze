@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::*;
-use gaze_core::acceleration::{NpuDevice, discover_npus, provider_runtime};
+use gaze_core::acceleration::{NpuDevice, discover_npus, first_provider, provider_runtime};
 use std::path::Path;
 
 fn register_fix(library: &Path) -> String {
@@ -18,13 +18,16 @@ fn active_provider<'a>(config: Option<&'a Config>, devices: &[NpuDevice]) -> Opt
     let inference = &config?.inference;
     match inference.execution_provider.as_str() {
         "cpu" => None,
-        "auto" => devices.first().map(|device| device.provider),
+        "auto" => first_provider(devices),
         provider => Some(provider),
     }
 }
 
 pub(super) fn check_acceleration(report: &mut Report, config: Option<&Config>) {
-    let devices = discover_npus();
+    check_devices(report, config, &discover_npus());
+}
+
+fn check_devices(report: &mut Report, config: Option<&Config>, devices: &[NpuDevice]) {
     let wants_npu = config.is_some_and(|config| {
         config.inference.execution_provider != "cpu" && config.inference.device == "npu"
     });
@@ -35,14 +38,34 @@ pub(super) fn check_acceleration(report: &mut Report, config: Option<&Config>) {
             "Install your vendor's NPU kernel driver and firmware; an Intel or AMD CPU alone does not imply an NPU.",
         );
     }
-    for device in &devices {
+    for device in devices {
+        let Some(provider) = device.provider else {
+            let detail = format!(
+                "{} is an AMD XDNA 1 NPU (Phoenix/Hawk Point), which Gaze does not support",
+                device.node.display()
+            );
+            if wants_npu && first_provider(devices).is_none() {
+                report.warning(
+                    "NPU hardware",
+                    detail,
+                    "Choose cpu/cpu in `gaze config`, then restart gazed.",
+                );
+            } else {
+                report.off(
+                    "NPU hardware",
+                    detail,
+                    "Nothing to set up; Gaze does not need an NPU.",
+                );
+            }
+            continue;
+        };
         report.pass(
             "NPU hardware",
             format!(
                 "{} uses {} ({})",
                 device.node.display(),
                 device.driver,
-                device.provider
+                provider
             ),
         );
         if !device.node.exists() {
@@ -57,7 +80,10 @@ pub(super) fn check_acceleration(report: &mut Report, config: Option<&Config>) {
     let Some(config) = config else {
         return;
     };
-    if let Some(provider) = active_provider(Some(config), &devices) {
+    if let Some(provider) = active_provider(Some(config), devices) {
+        if provider == "vitis" && !devices.is_empty() && first_provider(devices).is_none() {
+            return;
+        }
         let library = provider_runtime(provider);
         if library.is_file() {
             report.pass(
@@ -77,7 +103,10 @@ pub(super) fn check_acceleration(report: &mut Report, config: Option<&Config>) {
         return;
     }
 
-    let mut providers: Vec<&str> = devices.iter().map(|device| device.provider).collect();
+    let mut providers: Vec<&str> = devices
+        .iter()
+        .filter_map(|device| device.provider)
+        .collect();
     providers.sort_unstable();
     providers.dedup();
     for provider in providers {
@@ -117,7 +146,15 @@ mod tests {
         NpuDevice {
             node: PathBuf::from("/dev/accel/accel0"),
             driver: "intel_vpu".to_string(),
-            provider,
+            provider: Some(provider),
+        }
+    }
+
+    fn xdna1() -> NpuDevice {
+        NpuDevice {
+            driver: "amdxdna".to_string(),
+            provider: None,
+            ..device("vitis")
         }
     }
 
@@ -133,6 +170,31 @@ mod tests {
         let config = config_with_provider("auto");
         let devices = vec![device("openvino"), device("vitis")];
         assert_eq!(active_provider(Some(&config), &devices), Some("openvino"));
+    }
+
+    #[test]
+    fn auto_skips_an_unsupported_npu() {
+        let config = config_with_provider("auto");
+        assert_eq!(active_provider(Some(&config), &[xdna1()]), None);
+        let devices = vec![xdna1(), device("openvino")];
+        assert_eq!(active_provider(Some(&config), &devices), Some("openvino"));
+    }
+
+    #[test]
+    fn unsupported_npu_never_suggests_registering_a_runtime() {
+        for (provider, inference_device, level) in [
+            ("cpu", "cpu", Level::Off),
+            ("auto", "npu", Level::Warning),
+            ("vitis", "npu", Level::Warning),
+        ] {
+            let mut config = config_with_provider(provider);
+            config.inference.device = inference_device.to_string();
+            let mut report = Report::default();
+            check_devices(&mut report, Some(&config), &[xdna1()]);
+            assert_eq!(report.checks.len(), 1, "{provider}");
+            assert_eq!(report.count(level), 1, "{provider}");
+            assert!(report.checks[0].message.contains("XDNA 1"), "{provider}");
+        }
     }
 
     #[test]

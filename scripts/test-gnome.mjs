@@ -13,6 +13,7 @@ import {dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import vm from 'node:vm';
 import {test, after} from 'node:test';
+import {Upstream} from './upstream.mjs';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const versions = ['45.0', '46.0', '47.0', '48.0', '49.0', '50.0', '51.0'];
@@ -21,21 +22,22 @@ if (!process.argv[2]) {
     after(() => rm(upstream, {recursive: true, force: true}));
     const common = ['gdm/util.js', 'gdm/authPrompt.js',
         'gdm/batch.js', 'ui/components/polkitAgent.js', 'extensions/extension.js'];
+    const sources = new Upstream('gnome');
     const downloads = await Promise.allSettled(versions.flatMap(version => {
         const files = version === '51.0'
             ? [...common, 'gdm/userVerifier.js', 'gdm/authServices.js', 'gdm/authServicesLegacy.js']
             : common;
         return files.map(async file => {
             const url = `https://raw.githubusercontent.com/GNOME/gnome-shell/${version}/js/${file}`;
-            const response = await fetch(url, {signal: AbortSignal.timeout(30_000)});
-            assert.equal(response.status, 200, url);
+            const body = await sources.download(url, {pinned: true});
             const destination = join(upstream, version, 'js', file);
             await mkdir(dirname(destination), {recursive: true});
-            await writeFile(destination, await response.text());
+            await writeFile(destination, body);
         });
     }));
     for (const result of downloads)
         if (result.status === 'rejected') throw result.reason;
+    await sources.prune();
 }
 
 // Preserve the actual upstream class bodies; replace only their native imports.

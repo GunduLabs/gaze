@@ -14,6 +14,7 @@ import {dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import vm from 'node:vm';
 import {test, after} from 'node:test';
+import {Upstream} from './upstream.mjs';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const POLKIT = 'js/ui/polkitAuthenticationAgent.js';
@@ -23,17 +24,18 @@ const unlockVersions = new Set(['6.7.9-unstable']);
 const upstream = process.argv[2] ?? await mkdtemp(join(tmpdir(), 'gaze-cinnamon-'));
 if (!process.argv[2]) {
     after(() => rm(upstream, {recursive: true, force: true}));
+    const sources = new Upstream('cinnamon');
     const downloads = await Promise.allSettled(versions.flatMap(version =>
         [POLKIT, ...(unlockVersions.has(version) ? [UNLOCK] : [])].map(async file => {
             const url = `https://raw.githubusercontent.com/linuxmint/cinnamon/${version}/${file}`;
-            const response = await fetch(url, {signal: AbortSignal.timeout(30_000)});
-            assert.equal(response.status, 200, url);
+            const body = await sources.download(url, {pinned: true});
             const destination = join(upstream, version, file);
             await mkdir(dirname(destination), {recursive: true});
-            await writeFile(destination, await response.text());
+            await writeFile(destination, body);
         })));
     for (const result of downloads)
         if (result.status === 'rejected') throw result.reason;
+    await sources.prune();
 }
 
 function load(source, exports, globals) {
