@@ -28,6 +28,9 @@ case "$1" in
 current) cat "$state" ;;
 check) [ ! -e "$STUB_ROOT/edited" ] ;;
 show) grep -qx "$2" "$STUB_ROOT/profiles" ;;
+apply-changes)
+    echo apply-changes >>"$STUB_ROOT/calls"
+    ;;
 list) sed 's/^/- /; s/$/ description/' "$STUB_ROOT/profiles" ;;
 select)
     [ ! -e "$STUB_ROOT/refuse" ] || exit 1
@@ -90,6 +93,68 @@ remove_rpm 0 gaze local with-faillock
 grep -q 'authselect select local with-faillock --force' "$root/stderr" || fail 'no repair command after a refusal'
 [ -e "$previous" ] || fail 'a refusal dropped the previous profile'
 echo 'PASS: RPM removal restores the previous authselect profile.'
+
+rm "$root/refuse"
+
+# relocate_scriptlet <name>
+relocate_scriptlet() {
+    relocate "$repo/packaging/scriptlets/$1.sh" |
+        sed -e "s#/usr/share/#$root/usr/share/#g" -e "s#/run/systemd/system#$root/run/systemd/system#g" >"$root/$1.sh"
+}
+
+# scriptlet_calls <name> [argument...]
+scriptlet_calls() {
+    local name=$1
+    shift
+    : >"$root/calls"
+    PATH="$root/bin:$PATH" STUB_ROOT="$root" sh "$root/$name.sh" "$@" >/dev/null 2>&1 || fail "$name fails"
+    cat "$root/calls"
+}
+
+for tool in dconf glib-compile-schemas mount; do
+    printf '#!/bin/sh\necho "%s $*" >>"%s/calls"\n' "$tool" "$root" >"$root/bin/$tool"
+    chmod +x "$root/bin/$tool"
+done
+cat >"$root/bin/unshare" <<'STUB'
+#!/bin/sh
+[ ! -e "$STUB_ROOT/no-namespaces" ] || exit 1
+shift
+exec "$@"
+STUB
+chmod +x "$root/bin/unshare"
+
+mkdir -p "$root/etc/dconf/db/distro.d"
+relocate_scriptlet postinst-rpm
+echo 'gaze with-silent-lastlog' >"$root/selected"
+expect 'hidden dconf' "mount --bind /usr/bin/true /usr/bin/dconf
+apply-changes
+dconf compile $root/etc/dconf/db/distro $root/etc/dconf/db/distro.d" "$(scriptlet_calls postinst-rpm 2)"
+touch "$root/no-namespaces"
+expect 'no mount namespaces' 'apply-changes' "$(scriptlet_calls postinst-rpm 2)"
+rm "$root/no-namespaces"
+echo 'sssd' >"$root/selected"
+expect 'another active profile' '' "$(scriptlet_calls postinst-rpm 2)"
+echo 'PASS: RPM upgrades reapply the authselect profile without a dconf reload.'
+
+mkdir -p "$root/run/systemd/system" "$root/etc/dconf/db/gdm.d"
+override="$root/etc/dconf/db/gdm.d/99-gaze"
+touch "$override"
+relocate_scriptlet postinst-gnome-extension
+relocate_scriptlet postrm-gnome-extension
+refresh="dconf compile $root/etc/dconf/db/gdm $root/etc/dconf/db/gdm.d
+glib-compile-schemas $root/usr/share/glib-2.0/schemas"
+expect 'extension install' "$refresh" "$(scriptlet_calls postinst-gnome-extension 2)"
+for arg in 1 upgrade; do
+    expect "extension upgrade ($arg)" '' "$(scriptlet_calls postrm-gnome-extension "$arg")"
+done
+[ -e "$override" ] || fail 'an upgrade dropped the GDM override'
+for arg in 0 remove; do
+    touch "$override"
+    expect "extension removal ($arg)" "$refresh" "$(scriptlet_calls postrm-gnome-extension "$arg")"
+    [ ! -e "$override" ] || fail 'removal kept the GDM override'
+done
+rm -r "$root/run"
+echo 'PASS: the GNOME extension only recompiles the GDM dconf database.'
 
 relocate "$repo/packaging/scriptlets/postinst-kde.sh" >"$root/postinst-kde.sh"
 printf '#!/bin/sh\necho "helper ran"\n' >"$root/usr/bin/gaze-kde-pam"
