@@ -76,10 +76,23 @@ configure_pam_suse() {
 
 # Regenerate PAM files after a Gaze profile update, but only when Gaze is
 # already selected. Never replace another active authselect profile.
-if command -v authselect >/dev/null 2>&1 &&
-	authselect current --raw 2>/dev/null | grep -q '^gaze\([[:space:]]\|$\)'; then
-	authselect apply-changes >/dev/null 2>&1 || true
-fi
+apply_authselect_profile() {
+	command -v authselect >/dev/null 2>&1 || return 0
+	authselect current --raw 2>/dev/null | grep -q '^gaze\([[:space:]]\|$\)' || return 0
+
+	# authselect runs `dconf update`, which makes every open GNOME session reload all its
+	# settings and can crash the shell. Hide dconf from it and compile the database quietly.
+	if unshare -m true >/dev/null 2>&1; then
+		unshare -m sh -c 'mount --bind /usr/bin/true /usr/bin/dconf; authselect apply-changes' >/dev/null 2>&1 || true
+		if [ -d /etc/dconf/db/distro.d ] && command -v dconf >/dev/null 2>&1; then
+			dconf compile /etc/dconf/db/distro /etc/dconf/db/distro.d >/dev/null 2>&1 || true
+		fi
+	else
+		authselect apply-changes >/dev/null 2>&1 || true
+	fi
+}
+
+apply_authselect_profile
 
 if is_suse; then
 	configure_pam_suse

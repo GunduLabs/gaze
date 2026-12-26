@@ -57,6 +57,8 @@ ensure_greeter_dconf_profile gdm /usr/share/gaze/dconf-profile-gdm || true
 ensure_greeter_dconf_profile Debian-gdm "" || true
 
 if [ -d /run/systemd/system ]; then
-    dconf update >/dev/null 2>&1 || true
+    if [ -d /etc/dconf/db/gdm.d ]; then
+        dconf compile /etc/dconf/db/gdm /etc/dconf/db/gdm.d >/dev/null 2>&1 || true
+    fi
     glib-compile-schemas /usr/share/glib-2.0/schemas >/dev/null 2>&1 || true
 fi
