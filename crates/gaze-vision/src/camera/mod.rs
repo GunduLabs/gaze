@@ -19,6 +19,10 @@ pub use v4l2::{MisroutedIrNode, misrouted_ir_node};
 const REALTEK_IR_YUY2_WIDTH: u32 = 640;
 const REALTEK_IR_YUY2_HEIGHT: u32 = 480;
 const CAPTURE_FRAME_HEIGHT: i32 = 480;
+/// Cap GStreamer RGB/fallback negotiation at 30 fps. Face authentication scales frames to 480p
+/// and does not benefit from 60 fps, while high-framerate modes (e.g. 1080p60 MJPG on the Dell
+/// WB7022) can conflict with a 30 fps IR sensor on the same ISP.
+const MAX_CAPTURE_FPS: u32 = 30;
 const REQUIRED_CAMERA_ELEMENTS: [&str; 7] = [
     "appsink",
     "decodebin",
@@ -730,8 +734,38 @@ impl Camera {
         force_ir_yuy2: bool,
         frame_size: Option<(u32, u32)>,
     ) -> anyhow::Result<Self> {
+        let cap_fps = !force_ir_yuy2;
+        match Self::open_pipeline(
+            src_element,
+            camera_source,
+            force_ir_yuy2,
+            frame_size,
+            cap_fps,
+        ) {
+            Err(err)
+                if cap_fps
+                    && !device_is_busy(&format!("{err:#}"))
+                    && !libcamera_camera_missing(&format!("{err:#}")) =>
+            {
+                warn!(
+                    "Capped {MAX_CAPTURE_FPS} fps negotiation failed for {camera_source} ({err:#}); \
+                     falling back to uncapped framerate"
+                );
+                Self::open_pipeline(src_element, camera_source, false, frame_size, false)
+            }
+            result => result,
+        }
+    }
+
+    fn open_pipeline(
+        src_element: &str,
+        camera_source: &str,
+        force_ir_yuy2: bool,
+        frame_size: Option<(u32, u32)>,
+        cap_fps: bool,
+    ) -> anyhow::Result<Self> {
         gstreamer::init()?;
-        let pipeline_str = camera_pipeline(src_element, force_ir_yuy2, frame_size);
+        let pipeline_str = camera_pipeline(src_element, force_ir_yuy2, frame_size, cap_fps);
         info!("Attempting to open GStreamer camera: {}", pipeline_str);
 
         let pipeline = gstreamer::parse::launch(&pipeline_str)
@@ -988,6 +1022,7 @@ fn camera_pipeline(
     src_element: &str,
     force_ir_yuy2: bool,
     frame_size: Option<(u32, u32)>,
+    cap_fps: bool,
 ) -> String {
     if force_ir_yuy2 {
         // Dell/Realtek single-node RGB/IR modules silently stay in RGB mode unless the
@@ -1000,8 +1035,13 @@ fn camera_pipeline(
         let size = frame_size
             .map(|(width, height)| format!(",width={width},height={height}"))
             .unwrap_or_default();
+        let fps = if cap_fps {
+            format!(",framerate=[1/1,{MAX_CAPTURE_FPS}/1]")
+        } else {
+            String::new()
+        };
         format!(
-            "{src_element} ! video/x-raw{size},pixel-aspect-ratio=1/1; image/jpeg{size} ! decodebin ! videoconvert ! videoscale ! appsink name=gaze_sink"
+            "{src_element} ! video/x-raw{size},pixel-aspect-ratio=1/1{fps}; image/jpeg{size}{fps} ! decodebin ! videoconvert ! videoscale ! appsink name=gaze_sink"
         )
     }
 }
@@ -1275,12 +1315,12 @@ mod tests {
 
     #[test]
     fn realtek_ir_pipeline_forces_required_uncompressed_mode() {
-        let pipeline = camera_pipeline("v4l2src device=/dev/video0", true, None);
+        let pipeline = camera_pipeline("v4l2src device=/dev/video0", true, None, false);
         assert!(pipeline.contains("video/x-raw,format=YUY2,width=640,height=480"));
         assert!(!pipeline.contains("image/jpeg"));
 
-        let rgb_pipeline = camera_pipeline("v4l2src device=/dev/video0", false, None);
-        assert!(rgb_pipeline.contains("image/jpeg"));
+        let rgb_pipeline = camera_pipeline("v4l2src device=/dev/video0", false, None, true);
+        assert!(rgb_pipeline.contains("image/jpeg,framerate=[1/1,30/1]"));
     }
 
     #[test]
@@ -1374,12 +1414,31 @@ mod tests {
 
     #[test]
     fn ir_frame_size_constrains_raw_and_jpeg_caps() {
-        let pipeline = camera_pipeline("v4l2src device=/dev/video2", false, Some((340, 340)));
-        assert!(pipeline.contains("video/x-raw,width=340,height=340,pixel-aspect-ratio=1/1;"));
-        assert!(pipeline.contains("image/jpeg,width=340,height=340 ! decodebin"));
+        let pipeline = camera_pipeline("v4l2src device=/dev/video2", false, Some((340, 340)), true);
+        assert!(pipeline.contains(
+            "video/x-raw,width=340,height=340,pixel-aspect-ratio=1/1,framerate=[1/1,30/1];"
+        ));
+        assert!(
+            pipeline.contains("image/jpeg,width=340,height=340,framerate=[1/1,30/1] ! decodebin")
+        );
 
-        let forced = camera_pipeline("v4l2src device=/dev/video2", true, Some((340, 340)));
+        let uncapped =
+            camera_pipeline("v4l2src device=/dev/video2", false, Some((340, 340)), false);
+        assert!(uncapped.contains("video/x-raw,width=340,height=340,pixel-aspect-ratio=1/1;"));
+        assert!(uncapped.contains("image/jpeg,width=340,height=340 ! decodebin"));
+
+        let forced = camera_pipeline("v4l2src device=/dev/video2", true, Some((340, 340)), false);
         assert!(forced.contains("video/x-raw,format=YUY2,width=340,height=340,"));
+    }
+
+    #[test]
+    fn high_framerate_only_source_falls_back_to_uncapped_caps() {
+        let mut camera = Camera::open(
+            "videotestsrc num-buffers=3 ! capsfilter caps=video/x-raw,width=640,height=480,framerate=60/1",
+        )
+        .expect("fallback pipeline for >30 fps source");
+        let frame = camera.next().expect("videotestsrc frame");
+        assert_eq!((frame.cols(), frame.rows()), (640, 480));
     }
 
     #[test]
