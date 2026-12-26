@@ -229,6 +229,16 @@ fn share_compiled_db(path: &std::path::Path) -> std::io::Result<()> {
     }
 }
 
+/// `dconf update` would make every open GNOME session reload all its settings.
+fn compile_db_command(
+    compiled: &std::path::Path,
+    keyfiles: &std::path::Path,
+) -> std::process::Command {
+    let mut command = std::process::Command::new("dconf");
+    command.arg("compile").arg(compiled).arg(keyfiles);
+    command
+}
+
 pub(super) fn write_gdm_face_auth(enabled: bool) -> fdo::Result<bool> {
     let path = std::path::Path::new(GDM_FACE_OVERRIDE_PATH);
     // Already in the requested state elsewhere, so don't write a read-only /etc.
@@ -249,17 +259,17 @@ pub(super) fn write_gdm_face_auth(enabled: bool) -> fdo::Result<bool> {
         std::fs::remove_file(path).map_err(|e| gdm_override_error("remove", path, e))?;
     }
 
-    let status = with_shared_umask(std::process::Command::new("dconf").arg("update"))
-        .status()
-        .map_err(|e| fdo::Error::Failed(format!("Failed to run dconf update: {e}")))?;
-    if !status.success() {
-        return Err(fdo::Error::Failed(format!(
-            "dconf update exited with status {}",
-            status.code().unwrap_or(-1)
-        )));
-    }
-    if let Some(db) = path.parent().and_then(std::path::Path::parent) {
-        let compiled = db.join(GDM_DCONF_PROFILE);
+    if let Some(keyfiles) = path.parent().filter(|dir| dir.is_dir()) {
+        let compiled = keyfiles.with_file_name(GDM_DCONF_PROFILE);
+        let status = with_shared_umask(&mut compile_db_command(&compiled, keyfiles))
+            .status()
+            .map_err(|e| fdo::Error::Failed(format!("Failed to run dconf compile: {e}")))?;
+        if !status.success() {
+            return Err(fdo::Error::Failed(format!(
+                "dconf compile exited with status {}",
+                status.code().unwrap_or(-1)
+            )));
+        }
         share_compiled_db(&compiled).map_err(|e| gdm_override_error("share", &compiled, e))?;
     }
 
@@ -564,7 +574,7 @@ mod tests {
     use gaze_core::config::SecurityLevel;
 
     #[test]
-    fn dconf_update_runs_with_a_shared_umask_under_a_private_one() {
+    fn dconf_runs_with_a_shared_umask_under_a_private_one() {
         use std::os::unix::process::CommandExt;
         let mut command = std::process::Command::new("sh");
         command.args(["-c", "umask"]);
@@ -576,6 +586,19 @@ mod tests {
         }
         let output = with_shared_umask(&mut command).output().unwrap();
         assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "0022");
+    }
+
+    #[test]
+    fn only_the_gdm_database_is_recompiled() {
+        let keyfiles = std::path::Path::new(GDM_FACE_OVERRIDE_PATH)
+            .parent()
+            .unwrap();
+        let command = compile_db_command(&keyfiles.with_file_name(GDM_DCONF_PROFILE), keyfiles);
+        assert_eq!(command.get_program(), "dconf");
+        assert_eq!(
+            command.get_args().collect::<Vec<_>>(),
+            ["compile", "/etc/dconf/db/gdm", "/etc/dconf/db/gdm.d"]
+        );
     }
 
     #[test]
