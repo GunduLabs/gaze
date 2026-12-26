@@ -12,6 +12,7 @@ use std::sync::OnceLock;
 
 /// Embedded catalogs, keyed by POSIX locale name (`ll` or `ll_CC`).
 const CATALOGS: &[(&str, &str)] = &[
+    ("ar", include_str!("../po/ar.po")),
     ("cs", include_str!("../po/cs.po")),
     ("de", include_str!("../po/de.po")),
     ("es", include_str!("../po/es.po")),

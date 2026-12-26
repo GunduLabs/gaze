@@ -89,10 +89,10 @@ using [Hardware Acceleration](/guide/acceleration), then restart the daemon afte
 
 ## Language
 
-`gaze-gui` follows your desktop language. It ships English, Brazilian Portuguese,
-Czech, French, German, Indonesian, Italian, Japanese, Korean, Polish, Russian,
-Simplified and Traditional Chinese, Spanish, Turkish, and Vietnamese; any other
-language falls back to English. To pick a language for this app only, set
+`gaze-gui` follows your desktop language. It ships English, Arabic, Brazilian
+Portuguese, Czech, French, German, Indonesian, Italian, Japanese, Korean, Polish,
+Russian, Simplified and Traditional Chinese, Spanish, Turkish, and Vietnamese; any
+other language falls back to English. To pick a language for this app only, set
 `GAZE_GUI_LANG`:
 
 ```bash
