@@ -112,11 +112,26 @@ enable_plugin() {
 		mkdir -p "$(dirname "$PLUGIN_LINK")"
 		ln -s "$SOURCE" "$PLUGIN_LINK"
 	fi
+	run omarchy-shell shell rescanPlugins || fail 'Cannot rescan the Omarchy plugins.'
+	wait_for_plugin || fail 'Omarchy did not find the Gaze plugin. Run gaze-omarchy enable again.'
 	run omarchy plugin enable "$PLUGIN_ID" || fail 'Plugin enable failed. Run gaze-omarchy disable to restore the stock locker.'
 	# Recheck before restarting an authentication service.
 	unlocked_status
 	run omarchy restart shell || fail 'Restart the Omarchy shell while unlocked to load the plugin.'
 	printf 'Gaze Omarchy lock enabled. Enroll with gaze add-face default, then run gaze test.\n'
+}
+
+wait_for_plugin() {
+	remaining=20
+	while [ "$remaining" -gt 0 ]; do
+		if catalog=$(run omarchy plugin list --json 2>/dev/null) &&
+			printf '%s\n' "$catalog" | jq -e --arg id "$PLUGIN_ID" 'any(.[]; .id == $id)' >/dev/null; then
+			return 0
+		fi
+		remaining=$((remaining - 1))
+		sleep 0.2
+	done
+	return 1
 }
 
 wait_for_stock() {
