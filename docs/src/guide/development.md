@@ -427,6 +427,20 @@ The harness simulates native widgets, GObject signals, and D-Bus. Test actual
 GDM login, lock screen unlock, and Polkit prompts in a GNOME desktop session
 before treating a new Shell release as fully verified.
 
+### Caching upstream downloads
+
+The GNOME, KDE and Cinnamon tests retry failed downloads. Set
+`GAZE_UPSTREAM_CACHE` to a directory to also keep the downloaded files between
+runs, as CI does:
+
+```bash
+GAZE_UPSTREAM_CACHE=.upstream-cache node scripts/test-kde.mjs
+```
+
+Files from a fixed release are read from the cache. Files from a distribution's
+current branch are downloaded every time, and the test falls back to the cached
+copy with a warning when the host is unavailable.
+
 ## Iterating on the Cinnamon extension
 
 The extension source lives in `integrations/cinnamon/`. Cinnamon reads its settings

@@ -170,7 +170,16 @@ jobs:
         with:
           node-version: "26.15.1"
 
+      - name: Restore upstream sources
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .upstream-cache
+          key: upstream-gnome-${{ hashFiles('scripts/test-gnome.mjs', 'scripts/upstream.mjs') }}
+          restore-keys: upstream-gnome-
+
       - name: Test supported GNOME Shell versions
+        env:
+          GAZE_UPSTREAM_CACHE: .upstream-cache
         run: node scripts/test-gnome.mjs
 
   kde:
@@ -192,7 +201,21 @@ jobs:
       - name: Test KCM navigation
         run: node scripts/test-kcm.mjs
 
+      - name: Identify week
+        id: week
+        run: echo "id=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+
+      # KDE sources follow live distribution branches, so refresh the saved copy weekly.
+      - name: Restore upstream sources
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .upstream-cache
+          key: upstream-kde-${{ steps.week.outputs.id }}-${{ hashFiles('scripts/test-kde.mjs', 'scripts/upstream.mjs') }}
+          restore-keys: upstream-kde-
+
       - name: Test supported KDE distributions
+        env:
+          GAZE_UPSTREAM_CACHE: .upstream-cache
         run: node scripts/test-kde.mjs
 
   cinnamon:
@@ -211,7 +234,16 @@ jobs:
         with:
           node-version: "26.15.1"
 
+      - name: Restore upstream sources
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .upstream-cache
+          key: upstream-cinnamon-${{ hashFiles('scripts/test-cinnamon.mjs', 'scripts/upstream.mjs') }}
+          restore-keys: upstream-cinnamon-
+
       - name: Test supported Cinnamon versions
+        env:
+          GAZE_UPSTREAM_CACHE: .upstream-cache
         run: node scripts/test-cinnamon.mjs
 
   package:
