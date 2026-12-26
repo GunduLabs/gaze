@@ -6,6 +6,7 @@
   <id>com.gundulabs.Gaze</id>
   <name>Gaze</name>
   <summary>Enroll faces and configure facial authentication</summary>
+  <summary xml:lang="ar">سجّل الوجوه واضبط الاستيثاق بالوجه</summary>
   <summary xml:lang="cs">Registrace obličejů a nastavení ověřování obličejem</summary>
   <summary xml:lang="de">Gesichter registrieren und Gesichtsauthentifizierung einrichten</summary>
   <summary xml:lang="es">Registre rostros y configure la autenticación facial</summary>
@@ -26,6 +27,7 @@
   <launchable type="desktop-id">com.gundulabs.Gaze.desktop</launchable>
   <description>
     <p>Enroll and manage faces, test face authentication, and adjust every Gaze setting.</p>
+    <p xml:lang="ar">سجّل الوجوه وأدِرها، واختبر الاستيثاق بالوجه، واضبط جميع إعدادات Gaze.</p>
     <p xml:lang="cs">Registrujte a spravujte obličeje, zkoušejte ověření obličejem a upravujte všechna nastavení Gaze.</p>
     <p xml:lang="de">Gesichter registrieren und verwalten, die Gesichtsauthentifizierung testen und alle Einstellungen von Gaze anpassen.</p>
     <p xml:lang="es">Registre y gestione rostros, pruebe la autenticación facial y ajuste toda la configuración de Gaze.</p>

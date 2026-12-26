@@ -10,6 +10,7 @@
 
   <action id="com.gundulabs.gaze.clear-duress">
     <description>Clear a Gaze duress lockout</description>
+    <description xml:lang="ar">إزالة حظر Gaze الناتج عن إشارة الإكراه</description>
     <description xml:lang="cs">Zrušit uzamčení Gaze po signálu nátlaku</description>
     <description xml:lang="de">Gaze-Nötigungssperre aufheben</description>
     <description xml:lang="es">Quitar el bloqueo por coacción de Gaze</description>
@@ -26,6 +27,7 @@
     <description xml:lang="zh_CN">解除 Gaze 胁迫锁定</description>
     <description xml:lang="zh_TW">解除 Gaze 脅迫鎖定</description>
     <message>Authentication is required to re-enable face authentication after a duress signal.</message>
+    <message xml:lang="ar">الاستيثاق مطلوب لإعادة تفعيل الاستيثاق بالوجه بعد إشارة إكراه.</message>
     <message xml:lang="cs">Pro opětovné povolení ověření obličejem po signálu nátlaku je vyžadováno ověření.</message>
     <message xml:lang="de">Zum erneuten Aktivieren der Gesichtsauthentifizierung nach einem Nötigungssignal ist eine Authentifizierung erforderlich.</message>
     <message xml:lang="es">Se requiere autenticación para volver a activar la autenticación facial después de una señal de coacción.</message>
@@ -50,6 +52,7 @@
 
   <action id="com.gundulabs.gaze.manage-faces">
     <description>Manage face enrollments for Gaze</description>
+    <description xml:lang="ar">إدارة الوجوه المسجّلة في Gaze</description>
     <description xml:lang="cs">Spravovat obličeje zaregistrované v Gaze</description>
     <description xml:lang="de">Gesichtsregistrierungen für Gaze verwalten</description>
     <description xml:lang="es">Gestionar los rostros registrados en Gaze</description>
@@ -66,6 +69,7 @@
     <description xml:lang="zh_CN">管理 Gaze 的人脸录入</description>
     <description xml:lang="zh_TW">管理 Gaze 的臉部註冊</description>
     <message>Authentication is required to manage Gaze face enrollments.</message>
+    <message xml:lang="ar">الاستيثاق مطلوب لإدارة الوجوه المسجّلة في Gaze.</message>
     <message xml:lang="cs">Pro správu obličejů zaregistrovaných v Gaze je vyžadováno ověření.</message>
     <message xml:lang="de">Zum Verwalten der Gaze-Gesichtsregistrierungen ist eine Authentifizierung erforderlich.</message>
     <message xml:lang="es">Se requiere autenticación para gestionar los rostros registrados en Gaze.</message>
@@ -90,6 +94,7 @@
 
   <action id="com.gundulabs.gaze.manage-config">
     <description>Manage daemon configuration for Gaze</description>
+    <description xml:lang="ar">إدارة إعدادات خدمة Gaze</description>
     <description xml:lang="cs">Spravovat konfiguraci služby Gaze</description>
     <description xml:lang="de">Daemon-Konfiguration für Gaze verwalten</description>
     <description xml:lang="es">Gestionar la configuración del servicio de Gaze</description>
@@ -106,6 +111,7 @@
     <description xml:lang="zh_CN">管理 Gaze 的守护进程配置</description>
     <description xml:lang="zh_TW">管理 Gaze 的服務設定</description>
     <message>Authentication is required to change Gaze daemon configuration.</message>
+    <message xml:lang="ar">الاستيثاق مطلوب لتغيير إعدادات خدمة Gaze.</message>
     <message xml:lang="cs">Pro změnu konfigurace služby Gaze je vyžadováno ověření.</message>
     <message xml:lang="de">Zum Ändern der Konfiguration des Gaze-Daemons ist eine Authentifizierung erforderlich.</message>
     <message xml:lang="es">Se requiere autenticación para cambiar la configuración del servicio de Gaze.</message>
@@ -131,6 +137,7 @@
 
   <action id="com.gundulabs.gaze.manage-gdm-profile">
     <description>Manage GDM login authentication for Gaze</description>
+    <description xml:lang="ar">إدارة تسجيل الدخول بالوجه عبر GDM في Gaze</description>
     <description xml:lang="cs">Spravovat ověřování Gaze při přihlášení přes GDM</description>
     <description xml:lang="de">GDM-Anmeldeauthentifizierung für Gaze verwalten</description>
     <description xml:lang="es">Gestionar la autenticación de inicio de sesión de GDM para Gaze</description>
@@ -147,6 +154,7 @@
     <description xml:lang="zh_CN">管理 Gaze 的 GDM 登录认证</description>
     <description xml:lang="zh_TW">管理 Gaze 的 GDM 登入驗證</description>
     <message>Authentication is required to change Gaze face authentication at the GDM login screen.</message>
+    <message xml:lang="ar">الاستيثاق مطلوب لتغيير إعداد تسجيل الدخول بالوجه في Gaze على شاشة GDM.</message>
     <message xml:lang="cs">Pro změnu ověřování obličejem Gaze na přihlašovací obrazovce GDM je vyžadováno ověření.</message>
     <message xml:lang="de">Zum Ändern der Gaze-Gesichtsauthentifizierung auf dem GDM-Anmeldebildschirm ist eine Authentifizierung erforderlich.</message>
     <message xml:lang="es">Se requiere autenticación para cambiar la autenticación facial de Gaze en la pantalla de inicio de sesión de GDM.</message>
@@ -171,6 +179,7 @@
 
   <action id="com.gundulabs.gaze.manage-kde-pam">
     <description>Manage KDE lock screen and login authentication for Gaze</description>
+    <description xml:lang="ar">إدارة فتح القفل وتسجيل الدخول بالوجه في KDE لتطبيق Gaze</description>
     <description xml:lang="cs">Spravovat ověřování Gaze na zamykací a přihlašovací obrazovce KDE</description>
     <description xml:lang="de">Gaze-Authentifizierung für KDE-Sperrbildschirm und -Anmeldung verwalten</description>
     <description xml:lang="es">Gestionar la autenticación de Gaze en el bloqueo y el inicio de sesión de KDE</description>
@@ -187,6 +196,7 @@
     <description xml:lang="zh_CN">管理 Gaze 的 KDE 锁屏和登录认证</description>
     <description xml:lang="zh_TW">管理 Gaze 的 KDE 鎖定畫面與登入驗證</description>
     <message>Authentication is required to change Gaze face authentication on the KDE lock screen or login screen.</message>
+    <message xml:lang="ar">الاستيثاق مطلوب لتغيير إعداد فتح القفل أو تسجيل الدخول بالوجه في KDE لتطبيق Gaze.</message>
     <message xml:lang="cs">Pro změnu ověřování obličejem Gaze na zamykací nebo přihlašovací obrazovce KDE je vyžadováno ověření.</message>
     <message xml:lang="de">Zum Ändern der Gaze-Gesichtsauthentifizierung auf dem KDE-Sperr- oder Anmeldebildschirm ist eine Authentifizierung erforderlich.</message>
     <message xml:lang="es">Se requiere autenticación para cambiar la autenticación facial de Gaze en la pantalla de bloqueo o de inicio de sesión de KDE.</message>
