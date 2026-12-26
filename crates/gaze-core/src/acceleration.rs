@@ -19,8 +19,10 @@ pub const SYSTEM_RUNTIMES: &[&str] = &[
 pub struct NpuDevice {
     pub node: PathBuf,
     pub driver: String,
-    pub provider: &'static str,
+    pub provider: Option<&'static str>,
 }
+
+const XDNA1_PCI_ID: &str = "0x1502";
 
 pub fn provider_for_driver(driver: &str) -> Option<&'static str> {
     match driver {
@@ -28,6 +30,10 @@ pub fn provider_for_driver(driver: &str) -> Option<&'static str> {
         "amdxdna" => Some("vitis"),
         _ => None,
     }
+}
+
+pub fn first_provider(devices: &[NpuDevice]) -> Option<&'static str> {
+    devices.iter().find_map(|device| device.provider)
 }
 
 pub fn discover_npus() -> Vec<NpuDevice> {
@@ -54,10 +60,13 @@ fn discover_npus_at(sysfs: &Path, nodes: &Path) -> Vec<NpuDevice> {
             continue;
         };
         if let Some(provider) = provider_for_driver(driver) {
+            let xdna1 = driver == "amdxdna"
+                && std::fs::read_to_string(entry.path().join("device/device"))
+                    .is_ok_and(|id| id.trim() == XDNA1_PCI_ID);
             devices.push(NpuDevice {
                 node: nodes.join(name),
                 driver: driver.to_string(),
-                provider,
+                provider: (!xdna1).then_some(provider),
             });
         }
     }
@@ -111,9 +120,27 @@ mod tests {
         std::fs::create_dir_all(root.join("accel3/device")).unwrap();
         let devices = discover_npus_at(root, Path::new("/dev/accel"));
         assert_eq!(devices.len(), 2);
-        assert_eq!(devices[0].provider, "openvino");
-        assert_eq!(devices[1].provider, "vitis");
+        assert_eq!(devices[0].provider, Some("openvino"));
+        assert_eq!(devices[1].provider, Some("vitis"));
         assert_eq!(devices[1].node, Path::new("/dev/accel/accel1"));
+    }
+
+    #[test]
+    fn xdna1_is_discovered_without_a_provider() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        for (name, id) in [("accel0", "0x1502\n"), ("accel1", "0x17f0\n")] {
+            let device = root.join(name).join("device");
+            std::fs::create_dir_all(&device).unwrap();
+            symlink("/sys/bus/pci/drivers/amdxdna", device.join("driver")).unwrap();
+            std::fs::write(device.join("device"), id).unwrap();
+        }
+        let devices = discover_npus_at(root, Path::new("/dev/accel"));
+        assert_eq!(devices.len(), 2);
+        assert_eq!(devices[0].provider, None);
+        assert_eq!(devices[1].provider, Some("vitis"));
+        assert_eq!(first_provider(&devices[..1]), None);
+        assert_eq!(first_provider(&devices), Some("vitis"));
     }
 
     #[test]

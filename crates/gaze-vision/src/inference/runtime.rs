@@ -27,7 +27,7 @@ fn requested_provider<'a>(
     devices: &[acceleration::NpuDevice],
 ) -> &'a str {
     if config.execution_provider == "auto" {
-        devices.first().map_or("cpu", |device| device.provider)
+        acceleration::first_provider(devices).unwrap_or("cpu")
     } else {
         &config.execution_provider
     }
@@ -254,8 +254,13 @@ pub fn initialize_runtime(config: &InferenceConfig) -> anyhow::Result<&'static R
                         errors.join("; "),
                         acceleration::RUNTIME_DIR
                     ))
-                } else if config.execution_provider == "auto" && devices.is_empty() {
-                    Some("no supported NPU driver found in /sys/class/accel; using CPU".to_string())
+                } else if config.execution_provider == "auto" && provider == "cpu" {
+                    Some(if devices.is_empty() {
+                        "no supported NPU driver found in /sys/class/accel; using CPU".to_string()
+                    } else {
+                        "AMD XDNA 1 NPUs (Phoenix/Hawk Point) are not supported; using CPU"
+                            .to_string()
+                    })
                 } else {
                     None
                 };
@@ -294,14 +299,22 @@ mod tests {
         let device = acceleration::NpuDevice {
             node: "/dev/accel/accel0".into(),
             driver: "amdxdna".into(),
-            provider: "vitis",
+            provider: Some("vitis"),
+        };
+        let xdna1 = acceleration::NpuDevice {
+            provider: None,
+            ..device.clone()
         };
         let auto = InferenceConfig {
             execution_provider: "auto".into(),
             device: "npu".into(),
         };
         assert_eq!(requested_provider(&auto, &[]), "cpu");
-        assert_eq!(requested_provider(&auto, &[device]), "vitis");
+        assert_eq!(
+            requested_provider(&auto, std::slice::from_ref(&xdna1)),
+            "cpu"
+        );
+        assert_eq!(requested_provider(&auto, &[xdna1, device]), "vitis");
         let explicit = InferenceConfig {
             execution_provider: "openvino".into(),
             device: "npu".into(),
