@@ -1,6 +1,7 @@
 {
     "KPlugin": {
         "Description": "Facial authentication",
+        "Description[ar]": "الاستيثاق بالوجه",
         "Description[cs]": "Ověřování obličejem",
         "Description[de]": "Gesichtsauthentifizierung",
         "Description[es]": "Autenticación facial",
@@ -20,6 +21,7 @@
         "Name": "Gaze"
     },
     "X-KDE-Keywords": "face,facial,authentication,recognition,unlock,gaze,camera,login,biometric",
+    "X-KDE-Keywords[ar]": "وجه,استيثاق,مصادقة,تسجيل الدخول,بيومتري",
     "X-KDE-Keywords[cs]": "obličej,tvář,odemknutí,ověření,přihlášení,biometrie",
     "X-KDE-Keywords[de]": "Gesicht,Gesichtserkennung,Entsperrung,Authentifizierung,Anmeldung,biometrisch",
     "X-KDE-Keywords[es]": "rostro,cara,facial,desbloqueo,autenticación,inicio de sesión,biometría",

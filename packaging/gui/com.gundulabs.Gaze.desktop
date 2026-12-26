@@ -4,6 +4,7 @@
 [Desktop Entry]
 Name=Gaze
 Comment=Enroll faces and configure facial authentication
+Comment[ar]=سجّل الوجوه واضبط الاستيثاق بالوجه
 Comment[cs]=Registrace obličejů a nastavení ověřování obličejem
 Comment[de]=Gesichter registrieren und Gesichtsauthentifizierung einrichten
 Comment[es]=Registre rostros y configure la autenticación facial
@@ -25,6 +26,7 @@ Terminal=false
 Type=Application
 Categories=Settings;Security;
 Keywords=face;auth;login;biometric;
+Keywords[ar]=وجه;استيثاق;مصادقة;تسجيل الدخول;بيومتري;
 Keywords[cs]=obličej;tvář;odemknutí;ověření;přihlášení;biometrie;
 Keywords[de]=Gesicht;Gesichtserkennung;Entsperrung;Authentifizierung;Anmeldung;biometrisch;
 Keywords[es]=rostro;cara;facial;desbloqueo;autenticación;inicio de sesión;biometría;

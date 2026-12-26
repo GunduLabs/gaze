@@ -1,0 +1,163 @@
+# SPDX-FileCopyrightText: 2026 Gundu Labs
+# SPDX-License-Identifier: GPL-3.0-or-later
+msgid ""
+msgstr ""
+"Project-Id-Version: gaze\n"
+"Language: ar\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=6; plural=(n==0 ? 0 : n==1 ? 1 : n==2 ? 2 : n%100>=3 && n%100<=10 ? 3 : n%100>=11 ? 4 : 5);\n"
+
+msgid "Enrollment"
+msgstr "التسجيل"
+
+msgid "Behavior"
+msgstr "السلوك"
+
+msgid "Face authentication"
+msgstr "الاستيثاق بالوجه"
+
+msgid "Face authentication for unlocking this session. This does not affect the GDM login screen (see below). Settings are stored in your current dconf profile."
+msgstr "فتح قفل هذه الجلسة بالوجه. لا يؤثر هذا على شاشة تسجيل الدخول GDM (انظر أدناه). تُحفظ الإعدادات في ملف تعريف dconf الحالي الخاص بك."
+
+msgid "Enable face authentication (lock screen)"
+msgstr "تفعيل فتح قفل الشاشة بالوجه"
+
+msgid "Face retry mode"
+msgstr "وضع إعادة محاولة التعرّف على الوجه"
+
+msgid "Disabled"
+msgstr "معطّل"
+
+msgid "Fixed tries"
+msgstr "عدد محدد من المحاولات"
+
+msgid "Infinite"
+msgstr "بلا حد"
+
+msgid "Maximum face tries"
+msgstr "الحد الأقصى لمحاولات التعرّف على الوجه"
+
+msgid "Enrolled faces"
+msgstr "الوجوه المسجّلة"
+
+msgid "Checking…"
+msgstr "جارٍ التحقق…"
+
+msgid "Open Gaze"
+msgstr "فتح Gaze"
+
+msgid "Could not open the Gaze app. Run gaze-gui from a terminal."
+msgstr "تعذّر فتح تطبيق Gaze. شغّل gaze-gui من نافذة الأوامر (Terminal)."
+
+msgid "A face is enrolled for this account."
+msgstr "يوجد وجه مسجّل لهذا الحساب."
+
+msgid "No face is enrolled yet, so face unlock has nothing to match. Open Gaze to enroll one."
+msgstr "لا يوجد وجه مسجّل بعد، لذلك لن يعمل فتح القفل بالوجه. افتح Gaze لتسجيل وجه."
+
+msgid "Gaze daemon unavailable."
+msgstr "خدمة Gaze غير متاحة."
+
+msgid "GDM login screen"
+msgstr "شاشة تسجيل الدخول GDM"
+
+msgid "Enable face authentication at the GDM login screen. Requires administrator authorization. Note: GNOME keyring is normally unlocked by your password, so logging in with face only may leave it locked."
+msgstr "تفعيل تسجيل الدخول بالوجه على شاشة GDM. يتطلب ذلك الاستيثاق بصلاحيات المدير. ملاحظة: تُفتح حلقة مفاتيح GNOME عادةً بكلمة السر، لذلك قد تبقى مقفلة إذا سجّلت الدخول بالوجه فقط."
+
+msgid "Enable face authentication at GDM login"
+msgstr "تفعيل تسجيل الدخول بالوجه عبر GDM"
+
+msgid "Administrator authorization is required to enable face authentication at the GDM login screen."
+msgstr "يلزم الاستيثاق بصلاحيات المدير لتفعيل تسجيل الدخول بالوجه على شاشة GDM."
+
+msgid "Administrator authorization is required to disable face authentication at the GDM login screen."
+msgstr "يلزم الاستيثاق بصلاحيات المدير لتعطيل تسجيل الدخول بالوجه على شاشة GDM."
+
+msgid "Could not update GDM login face authentication: {error}"
+msgstr "تعذّر تحديث إعداد تسجيل الدخول بالوجه عبر GDM: {error}"
+
+msgid "Face auth enabled at the GDM login screen. Restart GDM (or reboot) for it to take effect."
+msgstr "فُعّل تسجيل الدخول بالوجه على شاشة GDM. أعد تشغيل GDM (أو الجهاز) لتطبيق التغيير."
+
+msgid "Face auth disabled at the GDM login screen. Restart GDM (or reboot) for it to take effect."
+msgstr "عُطّل تسجيل الدخول بالوجه على شاشة GDM. أعد تشغيل GDM (أو الجهاز) لتطبيق التغيير."
+
+msgid "Face not recognized. Please enter your password."
+msgstr "لم يتم التعرّف على الوجه. يُرجى إدخال كلمة السر."
+
+msgid "Face not detected. Please enter your password."
+msgstr "لم يُكتشف وجه. يُرجى إدخال كلمة السر."
+
+msgid "Too dark for face authentication. Please enter your password."
+msgstr "الإضاءة غير كافية للتحقق من الوجه. يُرجى إدخال كلمة السر."
+
+msgid "Face authentication timed out. Please enter your password."
+msgstr "انتهت مهلة التحقق من الوجه. يُرجى إدخال كلمة السر."
+
+msgid "Face authentication unavailable. Please enter your password."
+msgstr "التحقق من الوجه غير متاح. يُرجى إدخال كلمة السر."
+
+msgid "Keyring unlock unavailable. Please enter your password."
+msgstr "فتح حلقة المفاتيح غير متاح. يُرجى إدخال كلمة السر."
+
+msgid "Changing Gaze's settings or faces needs your password."
+msgstr "يتطلب تغيير إعدادات Gaze أو الوجوه إدخال كلمة السر."
+
+msgid "Sorry, face authentication did not work. Please try again."
+msgstr "عذرًا، لم ينجح التحقق من الوجه. يُرجى المحاولة مجددًا."
+
+msgid "You reached the maximum face authentication attempts, please try another method"
+msgstr "بلغت الحد الأقصى لمحاولات التحقق من الوجه، يُرجى تجربة طريقة أخرى"
+
+msgid "(or look at the camera)"
+msgstr "(أو انظر إلى الكاميرا)"
+
+msgid "(or look at the camera or swipe finger)"
+msgstr "(أو انظر إلى الكاميرا أو مرّر إصبعك)"
+
+msgid "(or look at the camera or place finger on reader)"
+msgstr "(أو انظر إلى الكاميرا أو ضع إصبعك على القارئ)"
+
+msgid "(or swipe finger across reader)"
+msgstr "(أو مرّر إصبعك على القارئ)"
+
+msgid "(or place finger on reader)"
+msgstr "(أو ضع إصبعك على القارئ)"
+
+msgid "Password"
+msgstr "كلمة السر"
+
+msgid "Face verified. Press Enter or click Authenticate to confirm."
+msgstr "تم التحقق من الوجه. اضغط Enter أو انقر على «استوثق» للتأكيد."
+
+msgid "Face authentication failed"
+msgstr "فشل التحقق من الوجه"
+
+msgid "Confirm Face Unlock"
+msgstr "تأكيد فتح القفل بالوجه"
+
+msgid "Failed to show confirmation prompt"
+msgstr "فشل عرض طلب التأكيد"
+
+msgid "Please look at the camera..."
+msgstr "يُرجى النظر إلى الكاميرا..."
+
+msgid "Need more light..."
+msgstr "الإضاءة غير كافية..."
+
+msgid "Face is clipped. Please move back..."
+msgstr "جزء من الوجه خارج الإطار. يُرجى الابتعاد قليلًا..."
+
+msgid "Please center your face..."
+msgstr "يُرجى وضع وجهك في المنتصف..."
+
+msgid "Please come closer..."
+msgstr "يُرجى الاقتراب أكثر..."
+
+msgid "Please back up..."
+msgstr "يُرجى الابتعاد قليلًا..."
+
+msgid "Hold still..."
+msgstr "اثبت مكانك..."
