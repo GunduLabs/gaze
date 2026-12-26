@@ -16,6 +16,7 @@ import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import {gunzipSync, zstdDecompressSync} from 'node:zlib';
 import {test, after} from 'node:test';
+import {Upstream, warnCached} from './upstream.mjs';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const helper = join(repo, 'integrations/kde/gaze-kde-pam');
@@ -36,52 +37,16 @@ const SUSE_MIRRORS = ['https://download.opensuse.org/tumbleweed/repo/oss',
 const KDE = 'https://invent.kde.org/plasma';
 const KDE_MIRROR = 'https://raw.githubusercontent.com/KDE';
 
-// These hosts throttle shared CI addresses, so limit concurrent downloads and retry failures.
-const slots = Array(6).fill(Promise.resolve());
-let nextSlot = 0;
+const sources = new Upstream('kde');
 
-function throttled(task) {
-    const slot = nextSlot++ % slots.length;
-    const result = slots[slot].then(task);
-    slots[slot] = result.catch(() => {});
-    return result;
+// Hosts with a mirror should move on to it at once when they refuse a request.
+function download(url, options = {}) {
+    if (!url.startsWith(`${KDE}/`)) return sources.download(url, options);
+    const mirror = url.replace(KDE, KDE_MIRROR).replace('/-/raw/', '/');
+    return sources.download(url, {...options, mirror, retryForbidden: false});
 }
 
-async function download(url, {optional = false, binary = false} = {}) {
-    return throttled(async () => {
-        try {
-            return await fetchWithRetry(url, optional, binary);
-        } catch (error) {
-            if (!url.startsWith(`${KDE}/`)) throw error;
-            const mirror = url.replace(KDE, KDE_MIRROR).replace('/-/raw/', '/');
-            return fetchWithRetry(mirror, optional, binary).catch(mirrorError => {
-                throw new Error(`${error.message}; ${mirrorError.message}`, {cause: error});
-            });
-        }
-    });
-}
-
-// A 403 can be throttling, but hosts with a mirror should move on to it at once.
-function retryable(url, status) {
-    if (status === 403) return ![KDE, ...SUSE_MIRRORS].some(host => url.startsWith(`${host}/`));
-    return status >= 500 || status === 429;
-}
-
-async function fetchWithRetry(url, optional, binary) {
-    for (let attempt = 1; ; attempt++) {
-        try {
-            const response = await fetch(url, {signal: AbortSignal.timeout(60_000)});
-            if (optional && response.status === 404) return null;
-            if (response.status === 200) return binary ? Buffer.from(await response.arrayBuffer()) : await response.text();
-            if (!retryable(url, response.status)) assert.fail(`${url}: HTTP ${response.status}`);
-            throw new Error(`HTTP ${response.status}`);
-        } catch (error) {
-            if (error instanceof assert.AssertionError) throw error;
-            if (attempt === 4) throw new Error(`${url}: ${error.message}`, {cause: error});
-            await new Promise(resolve => setTimeout(resolve, 2_000 * attempt));
-        }
-    }
-}
+const pinned = url => ({url, pinned: true});
 
 function field(source, pattern, url) {
     const match = source.match(pattern);
@@ -111,8 +76,8 @@ const arch = async () => {
     const sddm = field(await download(sddmUrl), /^pkgver=(\S+)/m, sddmUrl);
     return [
         ...SLOTS.map(name => [`vendor/${name}`, `${ARCH}/kscreenlocker/-/raw/main/${name}.pam`]),
-        ['vendor/plasmalogin', `${KDE}/plasma-login-manager/-/raw/v${plm}/data/pam/arch/plasmalogin`],
-        ['etc/sddm', `https://raw.githubusercontent.com/sddm/sddm/v${sddm}/services/sddm.pam`],
+        ['vendor/plasmalogin', pinned(`${KDE}/plasma-login-manager/-/raw/v${plm}/data/pam/arch/plasmalogin`)],
+        ['etc/sddm', pinned(`https://raw.githubusercontent.com/sddm/sddm/v${sddm}/services/sddm.pam`)],
         ...['system-auth', 'system-login', 'system-local-login']
             .map(name => [`etc/${name}`, `${ARCH}/pambase/-/raw/main/${name}`]),
     ];
@@ -127,9 +92,9 @@ const fedora = branch => async () => {
     return [
         ...SLOTS.map(name => [`etc/${name}`, `${FEDORA}/plasma-workspace/raw/${branch}/f/${name}`]),
         ['etc/sddm', `${FEDORA}/sddm/raw/${branch}/f/sddm.pam`],
-        ['vendor/plasmalogin', `${KDE}/plasma-login-manager/-/raw/${plm}/data/pam/fedora/plasmalogin`],
+        ['vendor/plasmalogin', pinned(`${KDE}/plasma-login-manager/-/raw/${plm}/data/pam/fedora/plasmalogin`)],
         ...['password-auth', 'fingerprint-auth', 'smartcard-auth', 'postlogin'].map(name => [`authselect/${name}`,
-            `https://raw.githubusercontent.com/authselect/authselect/${authselect}/profiles/local/${name}`]),
+            pinned(`https://raw.githubusercontent.com/authselect/authselect/${authselect}/profiles/local/${name}`)]),
     ];
 };
 
@@ -137,10 +102,10 @@ const debian = suite => async () => {
     const [kscreenlocker, sddm, pam] = await Promise.all(['kscreenlocker', 'sddm', 'pam']
         .map(pkg => debianSource(pkg, suite)));
     return [
-        ...SLOTS.map(name => [`etc/${name}`, `${kscreenlocker}/debian/pam.d/${name}`]),
-        ['etc/sddm', `${sddm}/debian/sddm.pam`],
-        ['debian/common-auth', `${pam}/debian/local/common-auth`],
-        ['debian/unix', `${pam}/debian/pam-configs/unix`],
+        ...SLOTS.map(name => [`etc/${name}`, pinned(`${kscreenlocker}/debian/pam.d/${name}`)]),
+        ['etc/sddm', pinned(`${sddm}/debian/sddm.pam`)],
+        ['debian/common-auth', pinned(`${pam}/debian/local/common-auth`)],
+        ['debian/unix', pinned(`${pam}/debian/pam-configs/unix`)],
     ];
 };
 
@@ -152,23 +117,27 @@ async function ubuntuSource(pkg, series) {
     after(() => rm(dir, {recursive: true, force: true}));
     const remote = `${UBUNTU}/${pkg}`;
     await git('git', ['init', '--quiet', '--bare', dir]);
-    await throttled(async () => {
-        for (let attempt = 1; ; attempt++) {
-            try {
-                await git('git', ['-C', dir, 'fetch', '--quiet', '--depth=1', remote, `refs/heads/ubuntu/${series}`]);
-                return;
-            } catch (error) {
-                if (attempt === 4) throw new Error(`${remote} ubuntu/${series}: ${error.stderr || error.message}`, {cause: error});
-                await new Promise(resolve => setTimeout(resolve, 2_000 * attempt));
-            }
-        }
-    });
+    const source = `${remote} ubuntu/${series}`;
+    let outage = null;
+    await sources.throttled(() => sources.retry(source, () =>
+        git('git', ['-C', dir, 'fetch', '--quiet', '--depth=1', remote, `refs/heads/ubuntu/${series}`])))
+        .catch(error => { outage = error; });
     return async (path, optional = false) => {
+        const key = `${source} ${path}`;
+        if (outage) {
+            const cached = await sources.recall(key);
+            if (!cached && optional) return null;
+            if (!cached) throw outage;
+            warnCached(outage.message);
+            return {content: cached.toString('utf8')};
+        }
         try {
-            return {content: (await git('git', ['-C', dir, 'show', `FETCH_HEAD:${path}`], {maxBuffer: 1 << 24})).stdout};
+            const {stdout} = await git('git', ['-C', dir, 'show', `FETCH_HEAD:${path}`], {maxBuffer: 1 << 24});
+            await sources.remember(key, stdout);
+            return {content: stdout};
         } catch (error) {
             if (optional) return null;
-            throw new Error(`${remote} ubuntu/${series}: missing ${path}`, {cause: error});
+            throw new Error(`${source}: missing ${path}`, {cause: error});
         }
     };
 }
@@ -221,15 +190,25 @@ async function suseRpm(pkg) {
     const errors = [];
     for (const mirror of SUSE_MIRRORS) {
         try {
-            const names = [...new Set((await download(`${mirror}/x86_64/?P=${pkg}-*`)).match(pattern) ?? [])]
+            const names = [...new Set((await download(`${mirror}/x86_64/?P=${pkg}-*`,
+                {cache: false, retryForbidden: false})).match(pattern) ?? [])]
                 .sort((a, b) => a.localeCompare(b, undefined, {numeric: true}));
             assert.ok(names.length, `no ${pkg} package listed`);
-            return rpmFiles(await download(`${mirror}/x86_64/${names.at(-1)}`, {binary: true}));
+            const rpm = await download(`${mirror}/x86_64/${names.at(-1)}`,
+                {binary: true, pinned: true, key: names.at(-1), retryForbidden: false});
+            const files = rpmFiles(rpm);
+            await sources.remember(pkg, names.at(-1));
+            return files;
         } catch (error) {
             errors.push(`${mirror}: ${error.message}`);
         }
     }
-    throw new Error(`${pkg}: ${errors.join('; ')}`);
+    const message = `${pkg}: ${errors.join('; ')}`;
+    const name = await sources.recall(pkg);
+    const rpm = name && await sources.recall(name.toString('utf8'));
+    if (!rpm) throw new Error(message);
+    warnCached(message);
+    return rpmFiles(rpm);
 }
 
 const tumbleweed = async () => {
@@ -264,10 +243,9 @@ const upstream = process.argv[2] ?? await mkdtemp(join(tmpdir(), 'gaze-kde-'));
 if (!process.argv[2]) {
     after(() => rm(upstream, {recursive: true, force: true}));
     const downloads = await Promise.allSettled(Object.entries(targets).map(async ([name, target]) => {
-        await Promise.all((await target.files()).map(async ([file, url, optional]) => {
-            const body = url.content ?? await download(url, {optional});
-            if (body === null) return;
-            assert.doesNotMatch(body, /^\s*</, `${url}: got an HTML page instead of a source file`);
+        await Promise.all((await target.files()).map(async ([file, source]) => {
+            const {url, content, ...options} = typeof source === 'string' ? {url: source} : source;
+            const body = content ?? await download(url, options);
             const destination = join(upstream, name, file);
             await mkdir(dirname(destination), {recursive: true});
             await writeFile(destination, body);
@@ -275,6 +253,7 @@ if (!process.argv[2]) {
     }));
     for (const result of downloads)
         if (result.status === 'rejected') throw result.reason;
+    await sources.prune();
 }
 
 function renderAuthselect(source, features) {
