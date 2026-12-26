@@ -4,6 +4,7 @@
 target/
 dist/
 vendor/
+.upstream-cache/
 
 .flatpak-cache/
 .flatpak-builder/
