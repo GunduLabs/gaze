@@ -19,6 +19,11 @@ pub use v4l2::{MisroutedIrNode, misrouted_ir_node};
 const REALTEK_IR_YUY2_WIDTH: u32 = 640;
 const REALTEK_IR_YUY2_HEIGHT: u32 = 480;
 const CAPTURE_FRAME_HEIGHT: i32 = 480;
+/// Frames are scaled to 480p, so faster modes only cost CPU, and 1080p60 on the Dell WB7022
+/// starves its 30 fps IR sensor. v4l2src ranks rate above size, so without the height limit
+/// capping the rate would select 4K30 instead.
+const MAX_RGB_CAPTURE_FPS: u32 = 30;
+const MAX_RGB_CAPTURE_HEIGHT: u32 = 1080;
 const REQUIRED_CAMERA_ELEMENTS: [&str; 7] = [
     "appsink",
     "decodebin",
@@ -97,6 +102,24 @@ impl PrewarmedIrCamera {
 fn device_is_busy(detail: &str) -> bool {
     let detail = detail.to_ascii_lowercase();
     detail.contains("busy") || detail.contains("already in use")
+}
+
+/// PipeWire words a failed negotiation several ways, so this rules out the errors that other
+/// capture modes cannot fix instead of matching the ones they can.
+fn other_modes_may_work(detail: &str) -> bool {
+    let lower = detail.to_ascii_lowercase();
+    !device_is_busy(detail)
+        && !libcamera_camera_missing(detail)
+        && ![
+            "no such file",
+            "no such device",
+            "cannot identify device",
+            "permission denied",
+            "target not found",
+            "could not find any supported camera",
+        ]
+        .iter()
+        .any(|reason| lower.contains(reason))
 }
 
 fn retry_while_busy<T>(
@@ -505,7 +528,7 @@ impl Camera {
         if parse_libcamera_spec(camera_source).is_some()
             || pipewire_libcamera_target(camera_source).is_some()
         {
-            return Self::open_libcamera_source(camera_source, frame_size);
+            return Self::open_libcamera_source(camera_source, want_color, frame_size);
         }
         let Some(node) = resolve_privileged_node(camera_source, want_color, opt_in.enabled) else {
             let err = if camera_disconnected(camera_source, want_color, opt_in.enabled) {
@@ -565,7 +588,13 @@ impl Camera {
         let src_element = format!("v4l2src device={node}");
         Self::open_with_frame_size_fallback(camera_source, frame_size, |size| {
             retry_while_busy(&node, PRIVILEGED_BUSY_RETRY_DELAY, || {
-                Self::open_source_element(&src_element, camera_source, force_ir_yuy2, size)
+                Self::open_source_element(
+                    &src_element,
+                    camera_source,
+                    want_color,
+                    force_ir_yuy2,
+                    size,
+                )
             })
         })
         .or_else(|err| Self::open_libcamera_fallback(camera_source, want_color, Some(&node), err))
@@ -573,6 +602,7 @@ impl Camera {
 
     fn open_libcamera_source(
         camera_source: &str,
+        want_color: bool,
         frame_size: Option<(u32, u32)>,
     ) -> anyhow::Result<Self> {
         gstreamer::init()?;
@@ -589,7 +619,7 @@ impl Camera {
                         )
                     })?;
                     let src_element = libcamera_source_element(&name);
-                    Self::open_source_element(&src_element, camera_source, false, size)
+                    Self::open_source_element(&src_element, camera_source, want_color, false, size)
                 },
             )
         })
@@ -618,7 +648,7 @@ impl Camera {
         warn!(
             "Privileged V4L2 capture of {camera_source:?} failed ({err:#}); trying {src_element}"
         );
-        Self::open_source_element(&src_element, camera_source, false, None).map_err(
+        Self::open_source_element(&src_element, camera_source, want_color, false, None).map_err(
             |libcamera_err| {
                 let libcamera_err = format!("{libcamera_err:#}");
                 let hint = libcamera_negotiation_hint(&libcamera_err).unwrap_or_default();
@@ -662,7 +692,7 @@ impl Camera {
 
         let fallback = v4l2_fallback_for(&src_element);
         match Self::open_with_frame_size_fallback(camera_source, frame_size, |size| {
-            Self::open_source_element(&src_element, camera_source, force_ir_yuy2, size)
+            Self::open_source_element(&src_element, camera_source, want_color, force_ir_yuy2, size)
         }) {
             Err(err) if fallback != V4l2Fallback::None => {
                 warn!("Opening the PipeWire camera failed ({err:#}); trying a direct V4L2 device");
@@ -680,7 +710,13 @@ impl Camera {
                 let force_ir_yuy2 = node_requires_forced_ir_yuy2(&node, want_color);
                 let src_element = format!("v4l2src device={node}");
                 Self::open_with_frame_size_fallback(camera_source, frame_size, |size| {
-                    Self::open_source_element(&src_element, camera_source, force_ir_yuy2, size)
+                    Self::open_source_element(
+                        &src_element,
+                        camera_source,
+                        want_color,
+                        force_ir_yuy2,
+                        size,
+                    )
                 })
             }
             result => result,
@@ -727,11 +763,38 @@ impl Camera {
     fn open_source_element(
         src_element: &str,
         camera_source: &str,
+        want_color: bool,
         force_ir_yuy2: bool,
         frame_size: Option<(u32, u32)>,
     ) -> anyhow::Result<Self> {
+        let limit_modes = want_color && !force_ir_yuy2;
+        match Self::open_pipeline(
+            src_element,
+            camera_source,
+            force_ir_yuy2,
+            frame_size,
+            limit_modes,
+        ) {
+            Err(err) if limit_modes && other_modes_may_work(&format!("{err:#}")) => {
+                warn!(
+                    "Opening {camera_source} at up to {MAX_RGB_CAPTURE_HEIGHT} lines and \
+                     {MAX_RGB_CAPTURE_FPS} fps failed ({err:#}); trying its other modes"
+                );
+                Self::open_pipeline(src_element, camera_source, false, frame_size, false)
+            }
+            result => result,
+        }
+    }
+
+    fn open_pipeline(
+        src_element: &str,
+        camera_source: &str,
+        force_ir_yuy2: bool,
+        frame_size: Option<(u32, u32)>,
+        limit_modes: bool,
+    ) -> anyhow::Result<Self> {
         gstreamer::init()?;
-        let pipeline_str = camera_pipeline(src_element, force_ir_yuy2, frame_size);
+        let pipeline_str = camera_pipeline(src_element, force_ir_yuy2, frame_size, limit_modes);
         info!("Attempting to open GStreamer camera: {}", pipeline_str);
 
         let pipeline = gstreamer::parse::launch(&pipeline_str)
@@ -988,6 +1051,7 @@ fn camera_pipeline(
     src_element: &str,
     force_ir_yuy2: bool,
     frame_size: Option<(u32, u32)>,
+    limit_modes: bool,
 ) -> String {
     if force_ir_yuy2 {
         // Dell/Realtek single-node RGB/IR modules silently stay in RGB mode unless the
@@ -1000,8 +1064,13 @@ fn camera_pipeline(
         let size = frame_size
             .map(|(width, height)| format!(",width={width},height={height}"))
             .unwrap_or_default();
+        let limits = if limit_modes {
+            format!(",height=[1,{MAX_RGB_CAPTURE_HEIGHT}],framerate=[1/1,{MAX_RGB_CAPTURE_FPS}/1]")
+        } else {
+            String::new()
+        };
         format!(
-            "{src_element} ! video/x-raw{size},pixel-aspect-ratio=1/1; image/jpeg{size} ! decodebin ! videoconvert ! videoscale ! appsink name=gaze_sink"
+            "{src_element} ! video/x-raw{size},pixel-aspect-ratio=1/1{limits}; image/jpeg{size}{limits} ! decodebin ! videoconvert ! videoscale ! appsink name=gaze_sink"
         )
     }
 }
@@ -1275,12 +1344,12 @@ mod tests {
 
     #[test]
     fn realtek_ir_pipeline_forces_required_uncompressed_mode() {
-        let pipeline = camera_pipeline("v4l2src device=/dev/video0", true, None);
+        let pipeline = camera_pipeline("v4l2src device=/dev/video0", true, None, false);
         assert!(pipeline.contains("video/x-raw,format=YUY2,width=640,height=480"));
         assert!(!pipeline.contains("image/jpeg"));
 
-        let rgb_pipeline = camera_pipeline("v4l2src device=/dev/video0", false, None);
-        assert!(rgb_pipeline.contains("image/jpeg"));
+        let rgb_pipeline = camera_pipeline("v4l2src device=/dev/video0", false, None, true);
+        assert!(rgb_pipeline.contains("image/jpeg,height=[1,1080],framerate=[1/1,30/1]"));
     }
 
     #[test]
@@ -1374,12 +1443,60 @@ mod tests {
 
     #[test]
     fn ir_frame_size_constrains_raw_and_jpeg_caps() {
-        let pipeline = camera_pipeline("v4l2src device=/dev/video2", false, Some((340, 340)));
+        let pipeline =
+            camera_pipeline("v4l2src device=/dev/video2", false, Some((340, 340)), false);
         assert!(pipeline.contains("video/x-raw,width=340,height=340,pixel-aspect-ratio=1/1;"));
         assert!(pipeline.contains("image/jpeg,width=340,height=340 ! decodebin"));
 
-        let forced = camera_pipeline("v4l2src device=/dev/video2", true, Some((340, 340)));
+        let forced = camera_pipeline("v4l2src device=/dev/video2", true, Some((340, 340)), false);
         assert!(forced.contains("video/x-raw,format=YUY2,width=340,height=340,"));
+    }
+
+    #[test]
+    fn rgb_sources_beyond_the_limits_still_open() {
+        for (size, fps) in [("width=640,height=480", 60), ("width=2592,height=1944", 30)] {
+            let source = format!(
+                "videotestsrc num-buffers=3 ! capsfilter caps=video/x-raw,{size},framerate={fps}/1"
+            );
+            let mut camera = Camera::open(&source).expect("fallback pipeline");
+            let frame = camera.next().expect("videotestsrc frame");
+            assert_eq!(frame.rows(), CAPTURE_FRAME_HEIGHT, "{source}");
+            assert_eq!(camera.fps(), f64::from(fps), "{source}");
+        }
+    }
+
+    #[test]
+    fn only_rgb_capture_is_limited() {
+        let source = "videotestsrc num-buffers=3 ! capsfilter caps=\"video/x-raw,framerate=60/1;video/x-raw,framerate=30/1\"";
+        for (camera, fps) in [
+            (Camera::open(source), 30.0),
+            (Camera::open_ir(source, None), 60.0),
+        ] {
+            let mut camera = camera.expect("videotestsrc pipeline");
+            camera.next().expect("videotestsrc frame");
+            assert_eq!(camera.fps(), fps);
+        }
+    }
+
+    #[test]
+    fn other_modes_are_not_tried_for_a_camera_that_cannot_open() {
+        for detail in [
+            "Cannot identify device '/dev/video9'. (system error: No such file or directory)",
+            "Could not open device '/dev/video0' (system error: Permission denied)",
+            "Device '/dev/video0' is busy",
+            "stream error: target not found",
+            "Could not find a camera named 'x'",
+            "Could not find any supported camera on this system.",
+        ] {
+            assert!(!other_modes_may_work(detail), "{detail}");
+        }
+        for detail in [
+            "streaming stopped, reason not-negotiated (-4)",
+            "stream error: no more input formats",
+            "stream error: error use input buffers: -22 (Invalid argument)",
+        ] {
+            assert!(other_modes_may_work(detail), "{detail}");
+        }
     }
 
     #[test]
