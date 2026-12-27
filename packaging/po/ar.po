@@ -1,0 +1,55 @@
+# SPDX-FileCopyrightText: 2026 Gundu Labs
+# SPDX-License-Identifier: GPL-3.0-or-later
+msgid ""
+msgstr ""
+"Project-Id-Version: gaze\n"
+"Language: ar\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=6; plural=(n==0 ? 0 : n==1 ? 1 : n==2 ? 2 : n%100>=3 && n%100<=10 ? 3 : n%100>=11 ? 4 : 5);\n"
+
+msgid "Clear a Gaze duress lockout"
+msgstr "إزالة حظر Gaze الناتج عن إشارة الإكراه"
+
+msgid "Authentication is required to re-enable face authentication after a duress signal."
+msgstr "الاستيثاق مطلوب لإعادة تفعيل الاستيثاق بالوجه بعد إشارة إكراه."
+
+msgid "Manage face enrollments for Gaze"
+msgstr "إدارة الوجوه المسجّلة في Gaze"
+
+msgid "Authentication is required to manage Gaze face enrollments."
+msgstr "الاستيثاق مطلوب لإدارة الوجوه المسجّلة في Gaze."
+
+msgid "Manage daemon configuration for Gaze"
+msgstr "إدارة إعدادات خدمة Gaze"
+
+msgid "Authentication is required to change Gaze daemon configuration."
+msgstr "الاستيثاق مطلوب لتغيير إعدادات خدمة Gaze."
+
+msgid "Manage GDM login authentication for Gaze"
+msgstr "إدارة تسجيل الدخول بالوجه عبر GDM في Gaze"
+
+msgid "Authentication is required to change Gaze face authentication at the GDM login screen."
+msgstr "الاستيثاق مطلوب لتغيير إعداد تسجيل الدخول بالوجه في Gaze على شاشة GDM."
+
+msgid "Enroll faces and configure facial authentication"
+msgstr "سجّل الوجوه واضبط الاستيثاق بالوجه"
+
+msgid "face;auth;login;biometric;"
+msgstr "وجه;استيثاق;مصادقة;تسجيل الدخول;بيومتري;"
+
+msgid "Enroll and manage faces, test face authentication, and adjust every Gaze setting."
+msgstr "سجّل الوجوه وأدِرها، واختبر الاستيثاق بالوجه، واضبط جميع إعدادات Gaze."
+
+msgid "Facial authentication"
+msgstr "الاستيثاق بالوجه"
+
+msgid "Gaze Settings"
+msgstr "إعدادات Gaze"
+
+msgid "Manage KDE lock screen and login authentication for Gaze"
+msgstr "إدارة فتح القفل وتسجيل الدخول بالوجه في KDE لتطبيق Gaze"
+
+msgid "Authentication is required to change Gaze face authentication on the KDE lock screen or login screen."
+msgstr "الاستيثاق مطلوب لتغيير إعداد فتح القفل أو تسجيل الدخول بالوجه في KDE لتطبيق Gaze."

@@ -183,6 +183,25 @@ If `/etc/gaze/config.toml.pacsave` exists, restore your settings from it. The
 AUR packages install under the names `gaze-bin` and `gaze-gui-bin`, which do not
 collide, so this cannot happen again once you are on them.
 
+### GNOME freezes or logs you out during a package upgrade (Fedora)
+
+Upgrading from 0.7.0 or earlier makes every open GNOME session reload all of its
+settings several times, which can freeze the desktop for a minute or two and then
+crash GNOME Shell. If `dnf` was running in a terminal inside that session, it is
+killed partway through the upgrade.
+
+Later releases no longer do this, but the first upgrade away from 0.7.0 or earlier
+still runs the old package's cleanup script once. Run that upgrade outside the
+desktop: save your work, log out, switch to a text console with `Ctrl+Alt+F3`, log
+in, and run:
+
+```bash
+sudo dnf upgrade --refresh
+```
+
+If an earlier upgrade was cut off, `dnf check --duplicates` lists any packages left
+installed twice.
+
 ### Installer reports library versions the repositories do not provide (Arch-compatible) {#aur-library-versions}
 
 The AUR packages are built against current Arch Linux libraries, and OpenCV's

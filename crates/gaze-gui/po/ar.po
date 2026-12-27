@@ -1,0 +1,736 @@
+# SPDX-FileCopyrightText: 2026 Gundu Labs
+# SPDX-License-Identifier: GPL-3.0-or-later
+msgid ""
+msgstr ""
+"Project-Id-Version: gaze\n"
+"Language: ar\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=6; plural=(n==0 ? 0 : n==1 ? 1 : n==2 ? 2 : n%100>=3 && n%100<=10 ? 3 : n%100>=11 ? 4 : 5);\n"
+
+msgid "Face authentication could not run"
+msgstr "تعذّر تشغيل التحقق من الوجه"
+
+msgid "Face not recognized"
+msgstr "لم يتم التعرّف على الوجه"
+
+msgid "Too dark for face authentication"
+msgstr "الإضاءة غير كافية للتحقق من الوجه"
+
+msgid "No face detected"
+msgstr "لم يُكتشف أي وجه"
+
+msgid "Move your face into the frame and try again"
+msgstr "حرّك وجهك إلى داخل الإطار وحاول مجددًا"
+
+msgid "Close"
+msgstr "إغلاق"
+
+msgid "Remove “{name}”?"
+msgstr "إزالة «{name}»؟"
+
+msgid "Gaze will stop recognizing this face. You can enroll it again later."
+msgstr "سيتوقف Gaze عن التعرّف على هذا الوجه. يمكنك تسجيله مجددًا لاحقًا."
+
+msgid "Cancel"
+msgstr "إلغاء"
+
+msgid "Remove"
+msgstr "إزالة"
+
+msgid "Daemon Failed"
+msgstr "فشلت الخدمة"
+
+msgid "Gaze could not start. Run gaze doctor. On a new install, check that TPM 2.0 is enabled; settings cannot be changed here until the service starts."
+msgstr "تعذّر بدء تشغيل Gaze. شغّل gaze doctor. إذا كان التثبيت جديدًا، فتأكد من تفعيل TPM 2.0؛ لا يمكن تغيير الإعدادات هنا حتى تبدأ الخدمة."
+
+msgid "Daemon Disabled"
+msgstr "الخدمة معطّلة"
+
+msgid "The Gaze daemon is turned off. Turn it on with:"
+msgstr "خدمة Gaze متوقفة عن العمل. فعّلها بالأمر:"
+
+msgid "Daemon Stopped"
+msgstr "الخدمة متوقفة"
+
+msgid "The Gaze daemon is not running. Start it with:"
+msgstr "خدمة Gaze لا تعمل. ابدأها بالأمر:"
+
+msgid "Daemon Not Installed"
+msgstr "الخدمة غير مثبّتة"
+
+msgid "The gazed service is missing. Install the gaze package for your distribution."
+msgstr "خدمة gazed غير موجودة. ثبّت حزمة gaze الخاصة بتوزيعتك."
+
+msgid "Daemon Starting"
+msgstr "جارٍ بدء الخدمة"
+
+msgid "The Gaze daemon is starting up. Its first start downloads face models, which can take a few minutes."
+msgstr "جارٍ بدء تشغيل خدمة Gaze. في أول تشغيل تُنزَّل نماذج الوجوه، وقد يستغرق ذلك بضع دقائق."
+
+msgid "Connecting to the Gaze daemon…"
+msgstr "جارٍ الاتصال بخدمة Gaze…"
+
+msgid "Enrollment was not authorized"
+msgstr "لم يُصرَّح بالتسجيل"
+
+msgid "Could not start enrollment: {error}"
+msgstr "تعذّر بدء التسجيل: {error}"
+
+msgid "Could not start enrollment"
+msgstr "تعذّر بدء التسجيل"
+
+msgid "ready"
+msgstr "جاهز"
+
+msgid "needs captures"
+msgstr "يحتاج إلى لقطات"
+
+msgid "unused"
+msgstr "غير مستخدم"
+
+msgid "Enroll a new face"
+msgstr "تسجيل وجه جديد"
+
+msgid "Settings"
+msgstr "الإعدادات"
+
+msgid "Connecting…"
+msgstr "جارٍ الاتصال…"
+
+msgid "Loading from the Gaze daemon…"
+msgstr "جارٍ التحميل من خدمة Gaze…"
+
+msgid "Enrolled Faces"
+msgstr "الوجوه المسجّلة"
+
+msgid "Rename a face, add captures to improve it, or remove it."
+msgstr "أعد تسمية وجه، أو أضف لقطات لتحسينه، أو أزله."
+
+msgid "Recognition"
+msgstr "التعرّف"
+
+msgid "Test recognition"
+msgstr "اختبار التعرّف"
+
+msgid "Not tested in this session yet."
+msgstr "لم يُختبر في هذه الجلسة بعد."
+
+msgid "Test"
+msgstr "اختبار"
+
+msgid "Look at the camera and check that Gaze recognizes you"
+msgstr "انظر إلى الكاميرا وتأكد من أن Gaze يتعرّف عليك"
+
+msgid "Setup Checklist"
+msgstr "قائمة خطوات الإعداد"
+
+msgid "Work through these once before using face unlock on your desktop."
+msgstr "أكمل هذه الخطوات مرة واحدة قبل استخدام فتح القفل بالوجه على سطح المكتب."
+
+msgid "Choose your camera"
+msgstr "اختر الكاميرا"
+
+msgid "Pick the camera in Settings, then check it in the enrollment preview"
+msgstr "اختر الكاميرا من الإعدادات، ثم تحقق منها في معاينة التسجيل"
+
+msgid "Enroll a face"
+msgstr "سجّل وجهًا"
+
+msgid "Capture your face from a few angles"
+msgstr "التقط لقطات لوجهك من عدة زوايا"
+
+msgid "Confirm that Gaze recognizes you"
+msgstr "تأكد من أن Gaze يتعرّف عليك"
+
+msgid "Check desktop integration"
+msgstr "تحقق من التكامل مع سطح المكتب"
+
+msgid "Run gaze doctor before trying screen unlock"
+msgstr "شغّل gaze doctor قبل تجربة فتح قفل الشاشة"
+
+msgid "Enroll a Face"
+msgstr "تسجيل وجه"
+
+msgid "Running gaze doctor…"
+msgstr "جارٍ تشغيل gaze doctor…"
+
+msgid "Run gaze doctor in a terminal on your Linux host to check desktop integration. If the installer requested a reboot, do that before testing screen unlock. Login and keyring unlock are optional, separate settings."
+msgstr "شغّل gaze doctor في نافذة الأوامر (Terminal) على جهاز لينكس للتحقق من التكامل مع سطح المكتب. إذا طلب المثبّت إعادة التشغيل، فأعد التشغيل قبل اختبار فتح قفل الشاشة. تسجيل الدخول وفتح حلقة المفاتيح إعدادان اختياريان ومنفصلان."
+
+msgid "Desktop setup checks"
+msgstr "فحوصات إعداد سطح المكتب"
+
+msgid "Look at the camera…"
+msgstr "انظر إلى الكاميرا…"
+
+msgid "Reconnecting to the Gaze daemon…"
+msgstr "جارٍ إعادة الاتصال بخدمة Gaze…"
+
+msgid "Could not access the camera: {error}. Close other camera apps and retry; run gaze doctor if it persists."
+msgstr "تعذّر الوصول إلى الكاميرا: {error}. أغلق تطبيقات الكاميرا الأخرى وحاول مجددًا؛ وإذا استمرت المشكلة فشغّل gaze doctor."
+
+msgid "Could not start recognition. Run gaze doctor and check that a usable face profile is enrolled."
+msgstr "تعذّر بدء التعرّف. شغّل gaze doctor وتأكد من وجود وجه مسجّل صالح للاستخدام."
+
+msgid "Face recognized. Next: check desktop integration before trying screen unlock."
+msgstr "تم التعرّف على الوجه. الخطوة التالية: تحقق من التكامل مع سطح المكتب قبل تجربة فتح قفل الشاشة."
+
+msgid "Lost contact with the Gaze daemon"
+msgstr "انقطع الاتصال بخدمة Gaze"
+
+msgid "Recognition timed out without a result. Retry, or run gaze doctor to check the camera and service"
+msgstr "انتهت مهلة التعرّف دون نتيجة. حاول مجددًا، أو شغّل gaze doctor لفحص الكاميرا والخدمة"
+
+msgid "Unsupported CPU"
+msgstr "المعالج غير مدعوم"
+
+msgid "Could Not Load Faces"
+msgstr "تعذّر تحميل الوجوه"
+
+msgid "No Faces Enrolled"
+msgstr "لا توجد وجوه مسجّلة"
+
+msgid "Choose your camera in Settings, then enroll a face. The capture window lets you check the camera before starting."
+msgstr "اختر الكاميرا من الإعدادات، ثم سجّل وجهًا. تتيح لك نافذة الالتقاط التحقق من الكاميرا قبل البدء."
+
+msgid "1 capture"
+msgstr "لقطة واحدة"
+
+msgid "{count} captures"
+msgstr "عدد اللقطات: {count}"
+
+msgid "Rename"
+msgstr "إعادة تسمية"
+
+msgid "Improve this face"
+msgstr "تحسين هذا الوجه"
+
+msgid "Delete"
+msgstr "حذف"
+
+msgid "New face name"
+msgstr "الاسم الجديد للوجه"
+
+msgid "A face with this name already exists"
+msgstr "يوجد وجه بهذا الاسم بالفعل"
+
+msgid "Failed to rename face"
+msgstr "فشلت إعادة تسمية الوجه"
+
+msgid "Renamed “{old}” to “{new}”"
+msgstr "تم تغيير اسم «{old}» إلى «{new}»"
+
+msgid "Failed to remove face"
+msgstr "فشلت إزالة الوجه"
+
+msgid "Camera Not Activated"
+msgstr "الكاميرا غير مفعّلة"
+
+msgid "No Face"
+msgstr "لا يوجد وجه"
+
+msgid "Need More Light"
+msgstr "الإضاءة غير كافية"
+
+msgid "Not Centered"
+msgstr "الوجه ليس في المنتصف"
+
+msgid "Face Clipped"
+msgstr "جزء من الوجه خارج الإطار"
+
+msgid "Come Closer"
+msgstr "اقترب أكثر"
+
+msgid "Back Up"
+msgstr "ابتعد قليلًا"
+
+msgid "Ready"
+msgstr "جاهز"
+
+msgid "The camera could not be opened: {error}"
+msgstr "تعذّر فتح الكاميرا: {error}"
+
+msgid "Main cameras"
+msgstr "الكاميرات الرئيسية"
+
+msgid "Fallback cameras {index}"
+msgstr "الكاميرات الاحتياطية {index}"
+
+msgid "Improve “{name}”"
+msgstr "تحسين «{name}»"
+
+msgid "Add Face"
+msgstr "إضافة وجه"
+
+msgid "Infrared camera"
+msgstr "كاميرا الأشعة تحت الحمراء"
+
+msgid "RGB camera"
+msgstr "كاميرا RGB"
+
+msgid "Infrared camera · preview starts when capture does"
+msgstr "كاميرا الأشعة تحت الحمراء · تبدأ المعاينة عند بدء الالتقاط"
+
+msgid "Face name"
+msgstr "اسم الوجه"
+
+msgid "Camera"
+msgstr "الكاميرا"
+
+msgid "{camera} · preview starts when capture does"
+msgstr "‏{camera} · تبدأ المعاينة عند بدء الالتقاط"
+
+msgid "Start Capture"
+msgstr "بدء الالتقاط"
+
+msgid "Done — test recognition next"
+msgstr "تم — الخطوة التالية: اختبر التعرّف"
+
+msgid "Cancel Enrollment?"
+msgstr "إلغاء التسجيل؟"
+
+msgid "This will discard any partial captures."
+msgstr "سيؤدي هذا إلى تجاهل اللقطات غير المكتملة."
+
+msgid "Resume"
+msgstr "استئناف"
+
+msgid "Discard"
+msgstr "تجاهل"
+
+msgid "{camera} · starting capture"
+msgstr "‏{camera} · جارٍ بدء الالتقاط"
+
+msgid "Starting enrollment…"
+msgstr "جارٍ بدء التسجيل…"
+
+msgid "Failed to connect to enrollment stream. Try again."
+msgstr "فشل الاتصال ببث التسجيل. حاول مجددًا."
+
+msgid "Failed to connect to capture stream. Try again."
+msgstr "فشل الاتصال ببث الالتقاط. حاول مجددًا."
+
+msgid "Could not claim camera: {error}. Try again."
+msgstr "تعذّر حجز الكاميرا: {error}. حاول مجددًا."
+
+msgid "{camera} · live preview unavailable, look at the camera"
+msgstr "‏{camera} · المعاينة المباشرة غير متاحة، انظر إلى الكاميرا"
+
+msgid "Enrollment timed out. Close this window and try again."
+msgstr "انتهت مهلة التسجيل. أغلق هذه النافذة وحاول مجددًا."
+
+msgid "Lost contact with the Gaze daemon. Close this window and try again."
+msgstr "انقطع الاتصال بخدمة Gaze. أغلق هذه النافذة وحاول مجددًا."
+
+msgid "Face saved. Use Test in the main window, then check desktop integration."
+msgstr "تم حفظ الوجه. استخدم «اختبار» في النافذة الرئيسية، ثم تحقق من التكامل مع سطح المكتب."
+
+msgid "Enrollment finished without saving."
+msgstr "انتهى التسجيل دون حفظ."
+
+msgid "Lost contact with the Gaze daemon."
+msgstr "انقطع الاتصال بخدمة Gaze."
+
+msgid "Try Again"
+msgstr "حاول مجددًا"
+
+msgid "Failed to apply config: {error}"
+msgstr "فشل تطبيق الإعدادات: {error}"
+
+msgid "Configured as {source}, which this list cannot show"
+msgstr "مضبوط على {source}، ولا يمكن عرضه في هذه القائمة"
+
+msgid "CPU, automatic NPU, Intel OpenVINO, or AMD Ryzen AI. Restart the Gaze daemon after changing this"
+msgstr "المعالج، أو NPU تلقائي، أو Intel OpenVINO، أو AMD Ryzen AI. أعد تشغيل خدمة Gaze بعد تغيير هذا الإعداد"
+
+msgid "Configured as {provider}/{device}, which this build cannot show"
+msgstr "مضبوط على {provider}/{device}، ولا يمكن لهذه النسخة عرضه"
+
+msgid "Ordered fallback: {sources}. Selecting a camera replaces this list."
+msgstr "ترتيب الكاميرات الاحتياطية: {sources}. اختيار كاميرا يحل محل هذه القائمة."
+
+msgid "Finding cameras…"
+msgstr "جارٍ البحث عن الكاميرات…"
+
+msgid "Settings will appear when the camera scan finishes."
+msgstr "ستظهر الإعدادات عند انتهاء البحث عن الكاميرات."
+
+msgid "Primary camera"
+msgstr "الكاميرا الأساسية"
+
+msgid "None"
+msgstr "بدون"
+
+msgid "None (IR only)"
+msgstr "بدون (الأشعة تحت الحمراء فقط)"
+
+msgid "Could not list cameras"
+msgstr "تعذّر عرض قائمة الكاميرات"
+
+msgid "Close other camera applications and try Settings again. Run gaze doctor if the problem continues."
+msgstr "أغلق تطبيقات الكاميرا الأخرى وافتح الإعدادات مجددًا. شغّل gaze doctor إذا استمرت المشكلة."
+
+msgid "Settings are locked"
+msgstr "الإعدادات مقفلة"
+
+msgid "Unlock…"
+msgstr "فتح القفل…"
+
+msgid "Everyday"
+msgstr "الإعدادات العامة"
+
+msgid "Advanced"
+msgstr "الإعدادات المتقدمة"
+
+msgid "Changes save automatically after unlocking."
+msgstr "تُحفظ التغييرات تلقائيًا بعد فتح القفل."
+
+msgid "Security"
+msgstr "الأمان"
+
+msgid "Security level"
+msgstr "مستوى الأمان"
+
+msgid "Medium is recommended. Changing the recognition model requires re-enrolling existing profiles. Custom controls are in Advanced"
+msgstr "يُنصح بالمستوى المتوسط. يتطلب تغيير نموذج التعرّف إعادة تسجيل الوجوه الموجودة. توجد خيارات التخصيص في «الإعدادات المتقدمة»"
+
+msgid "Detector level"
+msgstr "مستوى الكاشف"
+
+msgid "Recognizer level"
+msgstr "مستوى نموذج التعرّف"
+
+msgid "RGB recognizer threshold"
+msgstr "الحد الأدنى للتعرّف بكاميرا RGB"
+
+msgid "Minimum RGB similarity for a match"
+msgstr "الحد الأدنى للتشابه في صور RGB لاعتبار الوجه مطابقًا"
+
+msgid "IR recognizer threshold"
+msgstr "الحد الأدنى للتعرّف بكاميرا الأشعة تحت الحمراء"
+
+msgid "Minimum IR similarity for a match"
+msgstr "الحد الأدنى للتشابه في صور الأشعة تحت الحمراء لاعتبار الوجه مطابقًا"
+
+msgid "Hardware"
+msgstr "العتاد"
+
+msgid "Inference execution provider"
+msgstr "مزوّد تنفيذ الاستدلال"
+
+msgid "OpenVINO inference device"
+msgstr "جهاز الاستدلال في OpenVINO"
+
+msgid "The Intel device used for all ONNX models"
+msgstr "جهاز Intel المستخدم لجميع نماذج ONNX"
+
+msgid "RGB camera source"
+msgstr "مصدر كاميرا RGB"
+
+msgid "IR camera source"
+msgstr "مصدر كاميرا الأشعة تحت الحمراء"
+
+msgid "IR frame size override"
+msgstr "تجاوز أبعاد صورة الأشعة تحت الحمراء"
+
+msgid "Force one resolution if the IR feed is green or corrupted on auto"
+msgstr "افرض دقة واحدة إذا كانت صورة الأشعة تحت الحمراء خضراء أو مشوّهة في الوضع التلقائي"
+
+msgid "Width"
+msgstr "العرض"
+
+msgid "Height"
+msgstr "الارتفاع"
+
+msgid "Force IR emitter"
+msgstr "فرض تشغيل باعث الأشعة تحت الحمراء"
+
+msgid "Override emitter control, only if the IR emitter stays off on its own"
+msgstr "تجاوز التحكم في الباعث، فقط إذا لم يعمل باعث الأشعة تحت الحمراء من تلقاء نفسه"
+
+msgid "Parallel RGB + IR capture"
+msgstr "التقاط RGB والأشعة تحت الحمراء معًا"
+
+msgid "Faster hybrid authentication, but some webcams cannot stream both sensors at once"
+msgstr "استيثاق هجين أسرع، لكن بعض الكاميرات لا تستطيع البث من المستشعرين في الوقت نفسه"
+
+msgid "Darkness cutoff"
+msgstr "حد الظلام"
+
+msgid "Reject frames below this mean brightness (0–255)"
+msgstr "رفض الصور التي يقل متوسط سطوعها عن هذه القيمة (0–255)"
+
+msgid "Enrollment"
+msgstr "التسجيل"
+
+msgid "Maximum templates"
+msgstr "الحد الأقصى للقوالب"
+
+msgid "Number of capture sets stored per face. 0 means no limit"
+msgstr "عدد مجموعات اللقطات المحفوظة لكل وجه. القيمة 0 تعني بلا حد"
+
+msgid "Minimum face size ratio"
+msgstr "الحد الأدنى لنسبة حجم الوجه"
+
+msgid "Smallest accepted face during enrollment; lower allows more distance"
+msgstr "أصغر حجم وجه مقبول أثناء التسجيل؛ القيمة الأقل تسمح بمسافة أبعد"
+
+msgid "Liveness Anti-Spoofing"
+msgstr "منع الانتحال بالتحقق من الحيوية"
+
+msgid "Enable liveness spoof prevention"
+msgstr "تفعيل منع الانتحال بالتحقق من الحيوية"
+
+msgid "Check camera images and natural movement for signs of a photo or screen"
+msgstr "فحص صور الكاميرا والحركة الطبيعية بحثًا عن علامات تدل على استخدام صورة أو شاشة"
+
+msgid "Liveness threshold"
+msgstr "الحد الأدنى للحيوية"
+
+msgid "Minimum spoof prevention confidence"
+msgstr "الحد الأدنى للثقة في منع الانتحال"
+
+msgid "Maximum liveness duration"
+msgstr "المدة القصوى للتحقق من الحيوية"
+
+msgid "Usable face time per camera before falling back to your password"
+msgstr "مدة ظهور الوجه بوضوح لكل كاميرا قبل الرجوع إلى كلمة السر"
+
+msgid "Authentication"
+msgstr "الاستيثاق"
+
+msgid "Abort if SSH"
+msgstr "الإيقاف عند استخدام SSH"
+
+msgid "Prevent authentication over SSH connections"
+msgstr "منع الاستيثاق عبر اتصالات SSH"
+
+msgid "Abort if lid closed"
+msgstr "الإيقاف عند إغلاق الغطاء"
+
+msgid "Prevent authentication when the laptop lid is closed"
+msgstr "منع الاستيثاق عندما يكون غطاء الحاسوب المحمول مغلقًا"
+
+msgid "Require a suspend first"
+msgstr "اشتراط تعليق الجهاز أولًا"
+
+msgid "Prevent authentication until the system has suspended and resumed once"
+msgstr "منع الاستيثاق حتى يُعلَّق النظام ويُستأنف مرة واحدة"
+
+msgid "Require confirmation on lock screen"
+msgstr "طلب التأكيد على شاشة القفل"
+
+msgid "Confirm after matching where supported. On KDE lock/login screens this uses your password instead of face unlock"
+msgstr "أكّد بعد مطابقة الوجه حيثما كان ذلك مدعومًا. على شاشات القفل وتسجيل الدخول في KDE تُستخدم كلمة السر بدلًا من فتح القفل بالوجه"
+
+msgid "Require confirmation for elevated authentication"
+msgstr "طلب التأكيد عند الاستيثاق بصلاحيات المدير"
+
+msgid "Require pressing Enter or clicking OK to authorize after face matches for sudo, polkit, and similar prompts"
+msgstr "طلب الضغط على Enter أو النقر على «موافق» لتأكيد الاستيثاق بعد مطابقة الوجه في sudo و polkit والطلبات المشابهة"
+
+msgid "Resume grace period (ms)"
+msgstr "مهلة السماح عند الاستئناف (مللي ثانية)"
+
+msgid "Delay face authentication on wake from suspend"
+msgstr "تأخير الاستيثاق بالوجه عند الاستيقاظ من وضع التعليق"
+
+msgid "Start delay (ms)"
+msgstr "تأخير البدء (مللي ثانية)"
+
+msgid "Use 3000–5000 ms on KDE or hyprlock to give yourself time to step away after locking"
+msgstr "استخدم 3000–5000 مللي ثانية على KDE أو hyprlock ليكون لديك وقت للابتعاد بعد القفل"
+
+msgid "Start delay applies to"
+msgstr "تطبيق تأخير البدء على"
+
+msgid "Which prompts wait for the start delay"
+msgstr "الطلبات التي تنتظر تأخير البدء"
+
+msgid "Hybrid combining policy"
+msgstr "سياسة الجمع بين الكاميرتين"
+
+msgid "Combining policy when both RGB and IR cameras are active"
+msgstr "سياسة الجمع عندما تكون كاميرا RGB وكاميرا الأشعة تحت الحمراء مفعّلتين"
+
+msgid "Storage"
+msgstr "التخزين"
+
+msgid "Encrypt face templates"
+msgstr "تشفير قوالب الوجوه"
+
+msgid "Encrypt face templates at rest with a TPM-sealed key"
+msgstr "تشفير قوالب الوجوه المخزّنة بمفتاح محمي بواسطة TPM"
+
+msgid "Unlock GNOME Keyring"
+msgstr "فتح GNOME Keyring"
+
+msgid "Use an enrolled password after liveness-protected GDM or greetd face login. Needs liveness and template encryption, and keeps both on while enabled"
+msgstr "استخدام كلمة سر مسجّلة بعد تسجيل الدخول بالوجه عبر GDM أو greetd مع التحقق من الحيوية. يتطلب تفعيل التحقق من الحيوية وتشفير القوالب، ويُبقي كليهما مفعّلين ما دام هذا الخيار مفعّلًا"
+
+msgid "Unlock KWallet"
+msgstr "فتح KWallet"
+
+msgid "Use an enrolled password after liveness-protected KDE login; enroll with gaze keyring --kwallet. Needs liveness and template encryption, and keeps both on while enabled"
+msgstr "استخدام كلمة سر مسجّلة بعد تسجيل الدخول بالوجه إلى KDE مع التحقق من الحيوية؛ سجّلها بالأمر gaze keyring --kwallet. يتطلب تفعيل التحقق من الحيوية وتشفير القوالب، ويُبقي كليهما مفعّلين ما دام هذا الخيار مفعّلًا"
+
+msgid "Set up password…"
+msgstr "إعداد كلمة السر…"
+
+msgid "Finish password unlock setup"
+msgstr "إكمال إعداد فتح القفل بكلمة السر"
+
+msgid "The switch enables this feature. Enroll your password from a terminal as your desktop user; then check your login integration. Passwords stay on this machine, protected by the TPM."
+msgstr "يفعّل هذا المفتاح الميزة. سجّل كلمة السر من نافذة الأوامر (Terminal) بحسابك العادي الذي تستخدمه على سطح المكتب، ثم تحقق من التكامل مع تسجيل الدخول. تبقى كلمات السر محفوظة على هذا الجهاز ومحمية بواسطة TPM."
+
+msgid "1. Wait for Settings to show Saved.\n2. Run: {command}\n3. Run: gaze doctor\n4. Reopen Settings to refresh password status."
+msgstr "1. انتظر حتى تظهر حالة «تم الحفظ» في الإعدادات.\n2. شغّل الأمر: {command}\n3. شغّل الأمر: gaze doctor\n4. أعد فتح الإعدادات لتحديث حالة كلمة السر."
+
+msgid "Cameras"
+msgstr "الكاميرات"
+
+msgid "Choose a camera, then use Enroll a Face to preview and check it."
+msgstr "اختر كاميرا، ثم استخدم «تسجيل وجه» لمعاينتها والتحقق منها."
+
+msgid "Lock screen and password prompts"
+msgstr "شاشة القفل وطلبات كلمة السر"
+
+msgid "Preparing and saving settings… Model downloads may take a few minutes."
+msgstr "جارٍ تجهيز الإعدادات وحفظها… قد يستغرق تنزيل النماذج بضع دقائق."
+
+msgid "Recognition model change cancelled; reopen Settings to confirm"
+msgstr "أُلغي تغيير نموذج التعرّف؛ أعد فتح الإعدادات للتأكد"
+
+msgid "Re-enroll faces after this change?"
+msgstr "هل تريد إعادة تسجيل الوجوه بعد هذا التغيير؟"
+
+msgid "Existing captures cannot match with the new recognition model. They remain on disk. After saving, use Improve this face to capture new samples for every profile you use."
+msgstr "لا يمكن مطابقة اللقطات الحالية مع نموذج التعرّف الجديد. ستبقى محفوظة على القرص. بعد الحفظ، استخدم «تحسين هذا الوجه» لالتقاط عينات جديدة لكل وجه تستخدمه."
+
+msgid "Keep current model"
+msgstr "الإبقاء على النموذج الحالي"
+
+msgid "Change model"
+msgstr "تغيير النموذج"
+
+msgid "Model change cancelled. Current settings restored"
+msgstr "أُلغي تغيير النموذج. تمت استعادة الإعدادات الحالية"
+
+msgid "Saved. gazed restarts by itself if the new provider needs a different runtime. Then run gaze doctor --benchmark to verify acceleration; CPU fallback may be active."
+msgstr "تم الحفظ. تعيد خدمة gazed تشغيل نفسها إذا احتاج المزوّد الجديد إلى بيئة تشغيل مختلفة. بعد ذلك شغّل gaze doctor --benchmark للتحقق من التسريع؛ فقد يكون النظام قد عاد إلى استخدام المعالج."
+
+msgid "Saved. Use Improve this face on each existing profile to re-enroll, then test recognition."
+msgstr "تم الحفظ. استخدم «تحسين هذا الوجه» مع كل وجه موجود لإعادة تسجيله، ثم اختبر التعرّف."
+
+msgid "Saved. Changes are active."
+msgstr "تم الحفظ. التغييرات سارية الآن."
+
+msgid "Could not read the current configuration from the Gaze daemon"
+msgstr "تعذّرت قراءة الإعدادات الحالية من خدمة Gaze"
+
+msgid "Try again"
+msgstr "حاول مجددًا"
+
+msgid "Password stored"
+msgstr "كلمة السر محفوظة"
+
+msgid "Password not enrolled"
+msgstr "كلمة السر غير مسجّلة"
+
+msgid "Password status unavailable"
+msgstr "حالة كلمة السر غير متاحة"
+
+msgid "{state}. After enabling, run {command} in a terminal to enroll or replace it. Run gaze doctor to check login integration. Requires liveness and encryption."
+msgstr "{state}. بعد التفعيل، شغّل {command} في نافذة الأوامر (Terminal) لتسجيل كلمة السر أو استبدالها. شغّل gaze doctor للتحقق من التكامل مع تسجيل الدخول. يتطلب تفعيل التحقق من الحيوية والتشفير."
+
+msgid "Failed to load configuration: {error}"
+msgstr "فشل تحميل الإعدادات: {error}"
+
+msgid "Settings stay locked: {error}"
+msgstr "ستبقى الإعدادات مقفلة: {error}"
+
+msgid "Low"
+msgstr "منخفض"
+
+msgid "Medium"
+msgstr "متوسط"
+
+msgid "High"
+msgstr "مرتفع"
+
+msgid "Maximum"
+msgstr "الأقصى"
+
+msgid "Custom"
+msgstr "مخصّص"
+
+msgid "Standard"
+msgstr "قياسي"
+
+msgid "Accurate"
+msgstr "دقيق"
+
+msgid "Default"
+msgstr "الافتراضي"
+
+msgid "Or"
+msgstr "إحداهما تكفي"
+
+msgid "Fallback on dark"
+msgstr "كلتاهما، أو الأشعة تحت الحمراء وحدها في الظلام"
+
+msgid "And"
+msgstr "كلتاهما معًا"
+
+msgid "Never (capture RGB, then IR)"
+msgstr "أبدًا (التقاط RGB ثم الأشعة تحت الحمراء)"
+
+msgid "Auto (parallel when the camera allows it)"
+msgstr "تلقائي (معًا إذا سمحت الكاميرا بذلك)"
+
+msgid "Always (capture RGB and IR at once)"
+msgstr "دائمًا (التقاط RGB والأشعة تحت الحمراء في الوقت نفسه)"
+
+msgid "All face authentication (including sudo)"
+msgstr "كل عمليات الاستيثاق بالوجه (بما فيها sudo)"
+
+msgid "Screen lockers only"
+msgstr "شاشات القفل فقط"
+
+msgid "Automatic (NPU)"
+msgstr "تلقائي (NPU)"
+
+msgid "Face the camera"
+msgstr "واجه الكاميرا"
+
+msgid "Tilt your face slightly up"
+msgstr "ارفع وجهك قليلًا"
+
+msgid "Tilt your face slightly down"
+msgstr "اخفض وجهك قليلًا"
+
+msgid "Turn your face slightly left"
+msgstr "أدر وجهك قليلًا إلى اليسار"
+
+msgid "Turn your face slightly right"
+msgstr "أدر وجهك قليلًا إلى اليمين"
+
+msgid "Database error during enrollment"
+msgstr "خطأ في قاعدة البيانات أثناء التسجيل"
+
+msgid "Camera error during enrollment"
+msgstr "خطأ في الكاميرا أثناء التسجيل"
+
+msgid "Enrollment cancelled"
+msgstr "أُلغي التسجيل"
+
+msgid "Captured"
+msgstr "تم الالتقاط"
+
+msgid "Completed"
+msgstr "اكتمل"
+
+msgid "Run gaze doctor for recovery steps."
+msgstr "شغّل gaze doctor لمعرفة خطوات الإصلاح."

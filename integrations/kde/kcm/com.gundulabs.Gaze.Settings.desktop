@@ -4,6 +4,7 @@
 [Desktop Entry]
 Type=Application
 Name=Gaze Settings
+Name[ar]=إعدادات Gaze
 Name[cs]=Nastavení Gaze
 Name[de]=Gaze-Einstellungen
 Name[es]=Configuración de Gaze
@@ -20,6 +21,7 @@ Name[vi]=Cài đặt Gaze
 Name[zh_CN]=Gaze 设置
 Name[zh_TW]=Gaze 設定
 Comment=Enroll faces and configure facial authentication
+Comment[ar]=سجّل الوجوه واضبط الاستيثاق بالوجه
 Comment[cs]=Registrace obličejů a nastavení ověřování obličejem
 Comment[de]=Gesichter registrieren und Gesichtsauthentifizierung einrichten
 Comment[es]=Registre rostros y configure la autenticación facial
@@ -40,6 +42,7 @@ Icon=com.gundulabs.Gaze.Settings
 Terminal=false
 Categories=Qt;KDE;Settings;Security;
 Keywords=face;facial;authentication;recognition;unlock;gaze;camera;login;biometric;
+Keywords[ar]=وجه;استيثاق;مصادقة;تسجيل الدخول;بيومتري;
 Keywords[cs]=obličej;tvář;odemknutí;ověření;přihlášení;biometrie;
 Keywords[de]=Gesicht;Gesichtserkennung;Entsperrung;Authentifizierung;Anmeldung;biometrisch;
 Keywords[es]=rostro;cara;facial;desbloqueo;autenticación;inicio de sesión;biometría;

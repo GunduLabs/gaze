@@ -5,6 +5,7 @@
 Type=Application
 Name=Gaze
 Comment=Enroll faces and configure facial authentication
+Comment[ar]=سجّل الوجوه واضبط الاستيثاق بالوجه
 Comment[cs]=Registrace obličejů a nastavení ověřování obličejem
 Comment[de]=Gesichter registrieren und Gesichtsauthentifizierung einrichten
 Comment[es]=Registre rostros y configure la autenticación facial
