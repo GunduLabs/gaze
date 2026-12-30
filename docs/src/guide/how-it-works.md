@@ -197,7 +197,7 @@ seconds rather than running forever.
 | Matched, but liveness did not pass | `Face verification failed` plus the liveness note | Face not recognized. Enter your password. | `PAM_AUTH_ERR` |
 | Ended too dark | `Face verification failed` | Too dark for face authentication. Enter your password. | `PAM_AUTHINFO_UNAVAIL` |
 | Ended with no face | `Face verification failed` | Face not detected. Enter your password. | `PAM_AUTHINFO_UNAVAIL` |
-| The camera never ran, or the daemon could not be reached | `Face verification failed` | Face authentication unavailable. Enter your password. | `PAM_AUTHINFO_UNAVAIL` |
+| The camera never ran, or the daemon could not be reached | `Face verification failed` | Face authentication unavailable. | `PAM_AUTHINFO_UNAVAIL` |
 | PAM budget spent | n/a, PAM only | Face authentication timed out. Enter your password. | `PAM_AUTHINFO_UNAVAIL` |
 
 Only a face that was actually judged returns `PAM_AUTH_ERR`. Every other ending returns
