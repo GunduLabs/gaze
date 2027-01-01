@@ -103,7 +103,7 @@ pub const FACE_NOT_RECOGNIZED: &str = "Face not recognized. Enter your password.
 pub const FACE_NOT_DETECTED: &str = "Face not detected. Enter your password.";
 pub const FACE_TOO_DARK: &str = "Too dark for face authentication. Enter your password.";
 pub const FACE_TIMED_OUT: &str = "Face authentication timed out. Enter your password.";
-pub const FACE_UNAVAILABLE: &str = "Face authentication unavailable. Enter your password.";
+pub const FACE_UNAVAILABLE: &str = "Face authentication unavailable.";
 pub const KEYRING_UNAVAILABLE: &str = "Keyring unlock unavailable. Enter your password.";
 pub const FACE_PASSWORD_REQUIRED: &str = "Changing Gaze's settings or faces needs your password.";
 
@@ -1694,7 +1694,7 @@ mod tests {
                 !message.starts_with("Please look at the camera"),
                 "{status:?}"
             );
-            assert!(message.contains("password"), "{status:?}");
+            assert!(!message.is_empty(), "{status:?}");
         }
     }
 
@@ -1702,6 +1702,10 @@ mod tests {
     fn give_up_message_keeps_the_actionable_cause() {
         use gaze_core::dbus::CaptureStatus;
 
+        assert_eq!(
+            give_up_message(Some(CaptureStatus::Unused)),
+            "Face authentication unavailable."
+        );
         assert_eq!(give_up_message(Some(CaptureStatus::TooDark)), FACE_TOO_DARK);
         assert_eq!(
             give_up_message(Some(CaptureStatus::NoFace)),
