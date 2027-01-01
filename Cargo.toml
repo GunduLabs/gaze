@@ -30,7 +30,7 @@ gaze-security = { path = "crates/gaze-security" }
 gaze-vision = { path = "crates/gaze-vision", default-features = false }
 
 aes-gcm = "0.11.1"
-anyhow = "1.0.105"
+anyhow = "1.0.106"
 clap = "4.6.10"
 clap_complete = "4.6.12"
 console = "0.16.8"
@@ -79,7 +79,7 @@ tss-esapi = "7.7.0"
 ureq = "3.6.1"
 uuid = "1.30.1"
 which = "8.0.7"
-zbus = "6.11.1"
+zbus = "6.12.0"
 zeroize = "1.9.2"
 zip = "9.10.1"
 
