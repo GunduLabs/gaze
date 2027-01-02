@@ -326,6 +326,7 @@ impl PreparedConfig {
         current: &Config,
         requested: &Config,
         current_models: &ModelSessions,
+        store: &Mutex<UserDatabase>,
     ) -> fdo::Result<Self> {
         let reload = ModelReloads::between(current, requested);
         let add_rgb = rgb_models_needed(requested) && current_models.rgb.is_none();
@@ -415,9 +416,13 @@ impl PreparedConfig {
         };
         let cipher = if current.storage.encrypt_templates != requested.storage.encrypt_templates {
             let state_dir = std::path::Path::new(crate::tpm::STATE_DIR);
-            let dek = crate::tpm::load_or_create_dek(state_dir).map_err(|e| {
-                fdo::Error::Failed(format!("cannot change template encryption: {e}"))
-            })?;
+            let dek = store
+                .blocking_lock()
+                .has_encrypted_templates()
+                .and_then(|exist| crate::tpm::load_or_create_dek(state_dir, exist))
+                .map_err(|e| {
+                    fdo::Error::Failed(format!("cannot change template encryption: {e:#}"))
+                })?;
             Some(crate::crypto::EmbeddingCipher::new(&dek))
         } else {
             None
@@ -471,6 +476,7 @@ impl AuthDaemon {
         update: impl FnOnce(Config) -> fdo::Result<Config> + Send + 'static,
     ) -> fdo::Result<()> {
         let db = self.db.clone();
+        let prepare_db = db.clone();
         let models = self.models.clone();
         let current_models = models.clone();
         let liveness = self.liveness.clone();
@@ -511,7 +517,8 @@ impl AuthDaemon {
                         .lock()
                         .unwrap_or_else(|error| error.into_inner())
                         .clone();
-                    let prepared = PreparedConfig::load(&current, &requested, &loaded)?;
+                    let prepared =
+                        PreparedConfig::load(&current, &requested, &loaded, &prepare_db)?;
                     Ok((requested, prepared))
                 },
                 move |requested, prepared| {
