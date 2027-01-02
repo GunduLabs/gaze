@@ -2139,6 +2139,13 @@ mod tests {
                 "{deadline:?} must fire before {backstop:?}"
             );
         }
+
+        let mut config = gaze_core::config::Config::default();
+        config.liveness.max_seconds = gaze_core::config::MAX_LIVENESS_MAX_SECONDS;
+        assert!(
+            gaze_core::dbus::verify_client_timeout(&config).as_secs_f64()
+                > config.liveness.max_seconds
+        );
     }
 
     // Before the usable deadline existed this case ran forever.
