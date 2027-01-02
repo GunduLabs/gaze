@@ -130,7 +130,8 @@ while the attempt is held ends it as usual.
 12. **IR.** When RGB and IR share a hardware function (or `cameras.parallel_capture = "never"`),
     the IR phase waits for RGB to release the camera, then engages the emitter if one is
     configured. Otherwise IR starts alongside RGB. If a parallel attempt loses a camera stream,
-    gazed retries it one camera at a time and keeps that pair serial until it restarts. Windows Hello emitters
+    gazed retries it one camera at a time and keeps that pair serial until it restarts, unless
+    a camera also fails on its own because it is busy or broken. Windows Hello emitters
     strobe, so the IR path tolerates a run of dark frames and only reports darkness after 8
     consecutive ones. Once the stream alternates between black gaps and lit frames, a lit frame
     reaches the detector even below `cameras.dark_luma_threshold`, as long as its mean luma is
