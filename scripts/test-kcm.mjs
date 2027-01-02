@@ -89,3 +89,13 @@ test('every way to confirm a rename respects the condition', () => {
 test('the discard prompt closes when enrollment ends behind it', () => {
     assert.match(source, /onEnrollingChanged: if \(!enrolling\) cancelEnrollDialog\.close\(\)/);
 });
+
+test('capture does not start when it was cancelled while the claim was pending', async () => {
+    const module = await readFile(new URL('../integrations/kde/kcm/gazekcm.cpp', import.meta.url), 'utf8');
+    const claimAnd = module.match(/void GazeKcm::claimAnd\(([\s\S]*?)\n\}/)?.[1];
+    assert.ok(claimAnd, 'find claimAnd');
+    const cancelled = claimAnd.indexOf('if (!active())');
+    assert.ok(cancelled > 0, 'the claim reply checks for a cancelled attempt');
+    assert.ok(cancelled < claimAnd.indexOf('call(method, args'), 'the check comes before capture starts');
+    assert.match(claimAnd.slice(cancelled), /^if \(!active\(\)\) \{\s*if \(!busy\(\)\) \{\s*release\(\);/);
+});
