@@ -235,6 +235,8 @@ fn remove_rpm_repo_and_key_cmd(repo_file: &str) -> String {
     )
 }
 
+const REMOVE_PACMAN_REPO_SED: &str = r"/^[[:space:]]*\[gaze\]/,/^[[:space:]]*\[/{/^[[:space:]]*\[gaze\]/d;/^[[:space:]]*\(\[\|#\|$\)/!d}";
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum PackageManager {
     Apt,
@@ -306,9 +308,10 @@ fn append_package_manager_uninstall_steps(
             plan.push(("Remove pacman packages", remove_pacman_packages_cmd()));
             plan.push((
                 "Remove old pacman repo entry",
-                "sudo sed -i '/^\\[gaze\\]/,/^$/d' /etc/pacman.conf && \\
-                  sudo rm -f /etc/pacman.d/gaze-mirrorlist"
-                    .into(),
+                format!(
+                    "sudo sed -i '{REMOVE_PACMAN_REPO_SED}' /etc/pacman.conf && \\
+                      sudo rm -f /etc/pacman.d/gaze-mirrorlist"
+                ),
             ));
         }
     }
@@ -923,6 +926,37 @@ mod tests {
                 .output()
                 .unwrap();
             assert_eq!(String::from_utf8_lossy(&output.stdout), expected);
+        }
+    }
+
+    #[test]
+    fn pacman_repo_removal_keeps_every_other_section() {
+        let gaze =
+            "[gaze]\nSigLevel = Optional TrustAll\nInclude = /etc/pacman.d/gaze-mirrorlist\n";
+        let core = "[core]\nInclude = /etc/pacman.d/mirrorlist\n";
+        let extra = "# more packages\n[extra]\nInclude = /etc/pacman.d/mirrorlist\n";
+        let split = gaze.replace("Include", "\nInclude");
+        for (before, after) in [
+            (format!("{core}\n{gaze}"), format!("{core}\n")),
+            (format!("{core}{gaze}{extra}"), format!("{core}{extra}")),
+            (format!("{gaze}{core}{extra}"), format!("{core}{extra}")),
+            (
+                format!("{core}{gaze} \n{extra}"),
+                format!("{core} \n{extra}"),
+            ),
+            (format!("{split}{core}"), format!("\n{core}")),
+            (format!("{core}{extra}"), format!("{core}{extra}")),
+        ] {
+            let temp = tempfile::tempdir().unwrap();
+            let conf = temp.path().join("pacman.conf");
+            std::fs::write(&conf, &before).unwrap();
+            let status = std::process::Command::new("sed")
+                .args(["-i", REMOVE_PACMAN_REPO_SED])
+                .arg(&conf)
+                .status()
+                .unwrap();
+            assert!(status.success());
+            assert_eq!(std::fs::read_to_string(&conf).unwrap(), after, "{before}");
         }
     }
 
