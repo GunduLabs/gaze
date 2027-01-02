@@ -799,7 +799,8 @@ pub fn build_window(app: &libadwaita::Application, username: &str) {
 
                     let mut diagnostics = proxy.receive_verify_diagnostic().await.ok();
 
-                    let cameras = load_cameras_from_daemon(&proxy).await.unwrap_or_default();
+                    let client_timeout =
+                        gaze_core::dbus::load_verify_client_timeout(&proxy).await;
 
                     if proxy.verify_start("any").await.is_err() {
                         let _ = proxy.release().await;
@@ -812,8 +813,7 @@ pub fn build_window(app: &libadwaita::Application, username: &str) {
 
                     // Without a deadline of its own the button stays stuck for as long as the
                     // daemon withholds a verdict.
-                    let deadline =
-                        glib::timeout_future(gaze_core::dbus::verify_client_timeout(&cameras));
+                    let deadline = glib::timeout_future(client_timeout);
                     let mut deadline = std::pin::pin!(deadline);
                     let mut text = loop {
                         match futures::future::select(stream.next(), deadline.as_mut()).await {

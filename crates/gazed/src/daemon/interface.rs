@@ -296,8 +296,8 @@ impl AuthDaemon {
 
     async fn verify_timeout_ms(&self, #[zbus(header)] header: Header<'_>) -> fdo::Result<u32> {
         Self::ensure_config_read_access(&header).await?;
-        let cameras = self.current_config().await.cameras;
-        Ok(gaze_core::dbus::verify_client_timeout(&cameras).as_millis() as u32)
+        let config = self.current_config().await;
+        Ok(gaze_core::dbus::verify_client_timeout(&config).as_millis() as u32)
     }
 
     async fn set_ir_frame_size(
