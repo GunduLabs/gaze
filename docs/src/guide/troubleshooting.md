@@ -409,6 +409,13 @@ widescreen (16:9) camera, re-enroll your faces once: older releases stretched
 widescreen frames to 4:3, so templates enrolled before the fix will not match
 undistorted frames as well as freshly enrolled ones.
 
+Older releases also gave the recognition model red and blue swapped, which lowered RGB
+scores. Faces enrolled before that fix keep working, but `gaze list-faces` and the GUI
+point them out because new captures match more reliably. Run `gaze refine-face <name>`
+until the notice is gone: each run replaces the oldest capture set once the face has
+`enrollment.max_templates` of them. With `max_templates = 0` nothing is replaced, so
+remove the face and add it again. IR captures are not affected.
+
 If `gaze test --verbose` shows a high RGB score but a low IR score for a face
 enrolled with both cameras, re-enroll that face once. Gaze 0.6.2 and earlier could
 save IR captures taken while the IR camera's exposure was still settling, and those
