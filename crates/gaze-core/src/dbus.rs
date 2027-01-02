@@ -577,8 +577,15 @@ pub async fn gazed_unit_state_on(connection: &zbus::Connection) -> anyhow::Resul
 pub const VERIFY_CLIENT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
 pub const ENROLLMENT_CLIENT_DEADLINE: std::time::Duration = std::time::Duration::from_secs(240);
 
-pub fn verify_client_timeout(cameras: &CameraConfig) -> std::time::Duration {
-    VERIFY_CLIENT_TIMEOUT + cameras.fallback_budget()
+pub fn verify_client_timeout(config: &Config) -> std::time::Duration {
+    VERIFY_CLIENT_TIMEOUT + config.liveness.time_beyond_default() + config.cameras.fallback_budget()
+}
+
+pub async fn load_verify_client_timeout(proxy: &GazeProxy<'_>) -> std::time::Duration {
+    match proxy.verify_timeout_ms().await {
+        Ok(ms) => std::time::Duration::from_millis(ms.into()),
+        Err(_) => verify_client_timeout(&Config::load().unwrap_or_default()),
+    }
 }
 
 pub async fn connect_gaze() -> zbus::Result<GazeProxy<'static>> {
@@ -859,6 +866,26 @@ pub async fn apply_config_with_keyring_to_daemon(
         })
 }
 
+pub async fn apply_config_changes_to_daemon(
+    proxy: &GazeProxy<'_>,
+    base: &Config,
+    config: &Config,
+    keyring_supported: bool,
+) -> anyhow::Result<()> {
+    config.cameras.validate()?;
+    match proxy.update_config(config.changes_since(base)?).await {
+        Ok(()) => Ok(()),
+        Err(error) if dbus_is_unknown_method(&error) && keyring_supported => {
+            apply_config_with_keyring_to_daemon(proxy, config).await
+        }
+        Err(error) if dbus_is_unknown_method(&error) => apply_config_to_daemon(proxy, config).await,
+        Err(error) => Err(anyhow::anyhow!(
+            "gazed did not apply the configuration: {}",
+            dbus_error_message(&error)
+        )),
+    }
+}
+
 pub async fn get_pam_internal(proxy: &GazeProxy<'_>) -> Vec<String> {
     proxy.pam_internal().await.unwrap_or_default()
 }
@@ -1105,6 +1132,9 @@ pub trait Gaze {
         height: u32,
     ) -> zbus::Result<()>;
 
+    #[zbus(allow_interactive_auth)]
+    async fn update_config(&self, changes: Vec<(String, String)>) -> zbus::Result<()>;
+
     async fn enroll_start(&self, face_name: &str) -> zbus::Result<()>;
     async fn enroll_start_on(&self, face_name: &str, camera_system: u32) -> zbus::Result<()>;
     async fn enroll_stop(&self) -> zbus::Result<()>;
@@ -1290,6 +1320,55 @@ mod tests {
         calls: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
     }
 
+    struct PartialUpdateDaemon(std::sync::Arc<std::sync::Mutex<Config>>);
+
+    #[zbus::interface(name = "com.gundulabs.Gaze")]
+    impl PartialUpdateDaemon {
+        async fn update_config(&self, changes: Vec<(String, String)>) -> zbus::fdo::Result<()> {
+            let mut stored = self.0.lock().unwrap();
+            *stored = stored
+                .with_changes(&changes)
+                .map_err(|e| zbus::fdo::Error::InvalidArgs(e.to_string()))?;
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn overlapping_writes_from_two_clients_are_both_kept() {
+        let Some(bus) = TestBus::new() else { return };
+        let base = Config::default();
+        let stored = std::sync::Arc::new(std::sync::Mutex::new(base.clone()));
+        let (_server, proxy) = fake_daemon(&bus, PartialUpdateDaemon(stored.clone())).await;
+        let level = base.with_key("security.level", "high").unwrap();
+        let templates = base.with_key("enrollment.max_templates", "7").unwrap();
+        for config in [&level, &templates] {
+            apply_config_changes_to_daemon(&proxy, &base, config, true)
+                .await
+                .unwrap();
+        }
+        let stored = stored.lock().unwrap();
+        assert_eq!(stored.security.level, "high");
+        assert_eq!(stored.enrollment.max_templates, 7);
+    }
+
+    #[tokio::test]
+    async fn a_partial_update_falls_back_to_the_whole_config_on_an_older_daemon() {
+        let Some(bus) = TestBus::new() else { return };
+        let calls = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let daemon = FakeDaemon {
+            combined_write: FakeWrite::Accept,
+            toml: None,
+            calls: calls.clone(),
+        };
+        let (_server, proxy) = fake_daemon(&bus, daemon).await;
+        let base = Config::default();
+        let config = base.with_key("enrollment.max_templates", "7").unwrap();
+        apply_config_changes_to_daemon(&proxy, &base, &config, true)
+            .await
+            .unwrap();
+        assert_eq!(*calls.lock().unwrap(), ["combined 0x0"]);
+    }
+
     #[zbus::interface(name = "com.gundulabs.Gaze")]
     impl FakeDaemon {
         async fn set_config_with_ir_frame_size(
@@ -1345,7 +1424,7 @@ mod tests {
 
     async fn fake_daemon(
         bus: &TestBus,
-        daemon: FakeDaemon,
+        daemon: impl zbus::object_server::Interface,
     ) -> (zbus::Connection, GazeProxy<'static>) {
         let server = zbus::connection::Builder::address(bus.address.as_str())
             .serve_at("/com/gundulabs/Gaze", daemon)

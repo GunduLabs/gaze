@@ -47,6 +47,7 @@ impl VerifyFrameBudget {
 
 pub(super) enum VerifyMsg {
     PhaseStarted(Spectrum),
+    RgbYielded,
     Diagnostic(String),
     Status(Spectrum, CaptureStatus, Option<ndarray::Array1<f32>>, f64),
     Success(Spectrum, ndarray::Array1<f32>),
@@ -150,6 +151,13 @@ fn remember_parallel_capture_failure(key: &str) {
     }
 }
 
+fn forget_parallel_capture_failure(key: &str) {
+    PARALLEL_CAPTURE_FAILED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .retain(|failed| failed != key);
+}
+
 pub(super) fn retries_serially(
     serial_capture: bool,
     run_rgb: bool,
@@ -165,6 +173,17 @@ pub(super) fn ir_waits_for_rgb(run_rgb: bool, serial_capture: bool) -> bool {
 
 pub(super) fn rgb_yields_camera_on_budget(run_ir: bool, serial_capture: bool) -> bool {
     run_ir && serial_capture
+}
+
+pub(super) fn rgb_budget_hands_over_to_ir(
+    policy: &str,
+    run_ir: bool,
+    serial_capture: bool,
+    spectrum: Spectrum,
+) -> bool {
+    spectrum == Spectrum::Rgb
+        && policy == "or"
+        && rgb_yields_camera_on_budget(run_ir, serial_capture)
 }
 
 pub(super) fn hybrid_auth_passed(
@@ -912,6 +931,7 @@ impl AuthDaemon {
                 // Signals that the RGB phase released its camera so the IR thread can take it,
                 // letting single-function UVC devices (e.g. Logitech Brio) run hybrid verify.
                 let rgb_phase_done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let rgb_yield = Arc::new(std::sync::atomic::AtomicBool::new(false));
 
                 let mut prewarmed_ir = warm_ir
                     .lock()
@@ -940,6 +960,7 @@ impl AuthDaemon {
                     let liveness_threshold = liveness_cfg.effective_threshold();
                     let rgb_device_clone = rgb_device.clone();
                     let rgb_phase_done_clone = rgb_phase_done.clone();
+                    let rgb_yield_clone = rgb_yield.clone();
                     let hybrid_policy_clone = hybrid_policy.clone();
                     let orientation_clone = orientation.clone();
                     let eye_state_arc = eye_state_arc.clone();
@@ -962,6 +983,10 @@ impl AuthDaemon {
                         // without a match, so the IR spectrum can still be captured.
                         let rgb_deadline = rgb_yields_camera_on_budget(run_ir, serial_capture)
                             .then(|| Instant::now() + VERIFY_SERIAL_RGB_BUDGET);
+                        let handoff_due = || {
+                            rgb_yield_clone.load(std::sync::atomic::Ordering::Relaxed)
+                                || rgb_deadline.is_some_and(|deadline| Instant::now() >= deadline)
+                        };
                         let mut yielded_to_ir = false;
 
                         let mut cam = match Camera::open_rgb_privileged(
@@ -992,16 +1017,12 @@ impl AuthDaemon {
                         let mut attention = AttentionTracker::default();
                         let mut attention_blocked = false;
 
-                        while let Some(frame) = cam.next_interruptible(&stop_clone) {
-                            if stop_clone.load(std::sync::atomic::Ordering::Relaxed) {
-                                break;
-                            }
-                            if let Some(deadline) = rgb_deadline
-                                && Instant::now() >= deadline
-                            {
-                                // Serial mode hands the camera to the IR phase even without a
-                                // match, so hybrid auth can still capture the IR spectrum.
-                                yielded_to_ir = true;
+                        while let Some(frame) = cam.next_until(|| {
+                            stop_clone.load(std::sync::atomic::Ordering::Relaxed) || handoff_due()
+                        }) {
+                            // Serial mode hands the camera to the IR phase even without a
+                            // match, so hybrid auth can still capture the IR spectrum.
+                            if stop_clone.load(std::sync::atomic::Ordering::Relaxed) || handoff_due() {
                                 break;
                             }
 
@@ -1197,7 +1218,15 @@ impl AuthDaemon {
                             }
                         }
 
-                        if !yielded_to_ir && !stop_clone.load(std::sync::atomic::Ordering::Relaxed) {
+                        yielded_to_ir |= handoff_due();
+                        if stop_clone.load(std::sync::atomic::Ordering::Relaxed) {
+                            return;
+                        }
+                        if yielded_to_ir {
+                            if serial_capture {
+                                let _ = tx.blocking_send(VerifyMsg::RgbYielded);
+                            }
+                        } else {
                             // A device taken by another program only fails once it tries to stream,
                             // so this is where "already in use" surfaces.
                             let reason = cam.take_stream_error().unwrap_or_else(|| {
@@ -1597,6 +1626,9 @@ impl AuthDaemon {
                                 let _ = Self::verify_status(&ctxt, VerifyResult::VerifyNoMatch, Vec::new(), rgb_status, ir_status).await;
                                 break;
                             };
+                            if serial_capture && matches!(msg, VerifyMsg::Unavailable(..)) {
+                                forget_parallel_capture_failure(&parallel_key);
+                            }
                             match msg {
                                 VerifyMsg::PhaseStarted(spectrum) => {
                                     if frame_budget.phase_started(spectrum, serial_capture) {
@@ -1604,6 +1636,12 @@ impl AuthDaemon {
                                         last_usable_at = Instant::now();
                                         dark_since = None;
                                     }
+                                }
+                                VerifyMsg::RgbYielded => {
+                                    info!("VerifyStart: RGB handed the camera to IR without a match");
+                                    last_face_at = Instant::now();
+                                    last_usable_at = Instant::now();
+                                    dark_since = None;
                                 }
                                 VerifyMsg::Diagnostic(message) => {
                                     let _ = Self::verify_diagnostic(&ctxt, &message).await;
@@ -1638,7 +1676,13 @@ impl AuthDaemon {
 
                                     if has_face {
                                         last_usable_at = Instant::now();
-                                        if frame_budget.frame_spent(spectrum, liveness_cfg.effective_max_frames(fps)) {
+                                        let budget_spent = frame_budget.frame_spent(spectrum, liveness_cfg.effective_max_frames(fps));
+                                        let hands_over = budget_spent
+                                            && rgb_budget_hands_over_to_ir(&hybrid_policy, run_ir, serial_capture, spectrum);
+                                        if hands_over {
+                                            rgb_yield.store(true, std::sync::atomic::Ordering::Relaxed);
+                                        }
+                                        if budget_spent && !hands_over {
                                             stop_flag.store(true, std::sync::atomic::Ordering::Relaxed);
                                             let final_scores = hybrid_scores!();
                                             let matched = final_scores
@@ -2105,6 +2149,13 @@ mod tests {
                 "{deadline:?} must fire before {backstop:?}"
             );
         }
+
+        let mut config = gaze_core::config::Config::default();
+        config.liveness.max_seconds = gaze_core::config::MAX_LIVENESS_MAX_SECONDS;
+        assert!(
+            gaze_core::dbus::verify_client_timeout(&config).as_secs_f64()
+                > config.liveness.max_seconds
+        );
     }
 
     // Before the usable deadline existed this case ran forever.
@@ -2270,6 +2321,43 @@ mod tests {
         remember_parallel_capture_failure(key);
         assert!(parallel_capture_failed(key));
         assert!(!parallel_capture_failed("other-pair|/dev/video9"));
+    }
+
+    #[test]
+    fn a_pair_captures_in_parallel_again_once_its_failure_is_forgotten() {
+        let key = "busy-pair|/dev/video9";
+        let other = "broken-pair|/dev/video9";
+        remember_parallel_capture_failure(key);
+        remember_parallel_capture_failure(other);
+        forget_parallel_capture_failure(key);
+        assert!(!parallel_capture_failed(key));
+        assert!(parallel_capture_failed(other));
+    }
+
+    #[test]
+    fn a_spent_rgb_budget_hands_over_only_where_ir_alone_can_pass() {
+        assert!(rgb_budget_hands_over_to_ir("or", true, true, Spectrum::Rgb));
+        assert!(!rgb_budget_hands_over_to_ir("or", true, true, Spectrum::Ir));
+        assert!(!rgb_budget_hands_over_to_ir(
+            "or",
+            true,
+            false,
+            Spectrum::Rgb
+        ));
+        assert!(!rgb_budget_hands_over_to_ir(
+            "or",
+            false,
+            true,
+            Spectrum::Rgb
+        ));
+        for policy in ["and", "fallback_on_dark", "default", ""] {
+            assert!(!rgb_budget_hands_over_to_ir(
+                policy,
+                true,
+                true,
+                Spectrum::Rgb
+            ));
+        }
     }
 
     #[test]

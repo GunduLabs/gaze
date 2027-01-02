@@ -130,7 +130,8 @@ while the attempt is held ends it as usual.
 12. **IR.** When RGB and IR share a hardware function (or `cameras.parallel_capture = "never"`),
     the IR phase waits for RGB to release the camera, then engages the emitter if one is
     configured. Otherwise IR starts alongside RGB. If a parallel attempt loses a camera stream,
-    gazed retries it one camera at a time and keeps that pair serial until it restarts. Windows Hello emitters
+    gazed retries it one camera at a time and keeps that pair serial until it restarts, unless
+    a camera also fails on its own because it is busy or broken. Windows Hello emitters
     strobe, so the IR path tolerates a run of dark frames and only reports darkness after 8
     consecutive ones. Once the stream alternates between black gaps and lit frames, a lit frame
     reaches the detector even below `cameras.dark_luma_threshold`, as long as its mean luma is
@@ -155,11 +156,11 @@ entirely is still bounded.
 | Dark stream | 1 s | the first `TooDark` after warm-up | Attempt ends. "Need more light". |
 | No face | 5 s | the last frame with a face in it | Attempt ends. "Face not detected". |
 | No usable frame | 8 s | the last frame that produced an embedding | Attempt ends. Bounds a face that stays badly framed. |
-| Serial RGB budget | 4 s | the RGB phase start | RGB hands the camera to IR even without a match. Only when IR also runs and capture is serial. Under `or`, RGB hands over right after warm-up if it has only seen dark frames. |
-| Frame budget | `liveness.max_seconds` x camera fps, minimum 6 frames (default 2.0 s, so 60 frames at 30 fps) | frames counted only while a usable face is in view, per spectrum | Attempt ends. Logged as `frame budget spent`. |
+| Serial RGB budget | 4 s | the RGB phase start | RGB hands the camera to IR even without a match, or without any frames at all. Only when IR also runs and capture is serial. Under `or`, RGB hands over right after warm-up if it has only seen dark frames. |
+| Frame budget | `liveness.max_seconds` x camera fps, minimum 6 frames (default 2.0 s, so 60 frames at 30 fps) | frames counted only while a usable face is in view, per spectrum | Attempt ends. Logged as `frame budget spent`. Under `or` with serial capture, a spent RGB budget hands the camera to IR instead. |
 | PAM setup | 5 s | connecting to the daemon | PAM stops waiting for a daemon that is running but not answering, and moves on to your password without scanning. |
-| PAM backstop | 12 s plus the start delay | the PAM prompt | PAM stops waiting. "Face authentication timed out". |
-| Client backstop | 20 s | the DBus call | The CLI or GUI stops waiting on the daemon. |
+| PAM backstop | 12 s plus the start delay and any `liveness.max_seconds` above 2 | the PAM prompt | PAM stops waiting. "Face authentication timed out". |
+| Client backstop | 20 s plus any `liveness.max_seconds` above 2 | the DBus call | The CLI or GUI stops waiting on the daemon. |
 | PAM release | 2 s | the end of the scan | PAM stops waiting for the daemon to confirm it gave the camera back. |
 | Claim | 5 min | the claim | An unreleased claim is reclaimed. |
 

@@ -11,8 +11,7 @@ use gaze_core::config::{
     SecurityLevel,
 };
 use gaze_core::dbus::{
-    GazeProxy, apply_config_to_daemon, apply_config_with_keyring_to_daemon, connect_gaze,
-    load_config_with_keyring_from_daemon,
+    GazeProxy, apply_config_changes_to_daemon, connect_gaze, load_config_with_keyring_from_daemon,
 };
 use gaze_vision::camera::{CameraChoice, is_listed_source, source_index};
 use gtk4::glib;
@@ -330,6 +329,13 @@ fn set_camera_row_subtitle(row: &libadwaita::ComboRow, options: &[CameraChoice],
     }
 }
 
+// Setting a switch to the value it already has ends its click animation, which drops the click.
+fn show_switch(switch: &gtk4::Switch, active: bool) {
+    if switch.is_active() != active {
+        switch.set_active(active);
+    }
+}
+
 fn populate_config_rows(cfg: &Config, rows: &ConfigRows, choices: CameraChoices<'_>) {
     rows.inference_execution_provider
         .set_selected(cfg.inference.execution_provider_index());
@@ -359,7 +365,7 @@ fn populate_config_rows(cfg: &Config, rows: &ConfigRows, choices: CameraChoices<
         &rows.hybrid,
     );
 
-    let seed = cfg.security.custom_form();
+    let seed = cfg.security.custom_draft();
     rows.detector
         .set_selected(SecurityLevel::model_quality_index(&seed.detector));
     rows.recognizer
@@ -389,7 +395,7 @@ fn populate_config_rows(cfg: &Config, rows: &ConfigRows, choices: CameraChoices<
         .set_enable_expansion(ir_frame_size.is_some());
     rows.ir_frame_size
         .set_visible(!cfg.cameras.ir.is_empty() || ir_frame_size.is_some());
-    rows.emitter.set_active(cfg.cameras.emitter_enabled);
+    show_switch(&rows.emitter, cfg.cameras.emitter_enabled);
     rows.parallel_capture
         .set_selected(cfg.cameras.parallel_capture_index());
     rows.dark_luma_threshold
@@ -398,22 +404,25 @@ fn populate_config_rows(cfg: &Config, rows: &ConfigRows, choices: CameraChoices<
         .set_value(cfg.enrollment.max_templates as f64);
     rows.min_face_size_ratio
         .set_value(cfg.enrollment.min_face_size_ratio);
-    rows.liveness_enabled.set_active(cfg.liveness.enabled);
+    show_switch(&rows.liveness_enabled, cfg.liveness.enabled);
     rows.liveness_threshold.set_value(cfg.liveness.threshold);
     rows.liveness_max_seconds
         .set_value(cfg.liveness.max_seconds);
-    rows.require_confirm_lock_screen
-        .set_active(cfg.auth.require_confirmation_lock_screen);
-    rows.require_confirm_elevation
-        .set_active(cfg.auth.require_confirmation_elevation);
+    show_switch(
+        &rows.require_confirm_lock_screen,
+        cfg.auth.require_confirmation_lock_screen,
+    );
+    show_switch(
+        &rows.require_confirm_elevation,
+        cfg.auth.require_confirmation_elevation,
+    );
     rows.hybrid
         .set_selected(SecurityLevel::hybrid_policy_index_for_value(
             &seed.hybrid_policy,
         ));
-    rows.abort_ssh.set_active(cfg.auth.abort_if_ssh);
-    rows.abort_lid.set_active(cfg.auth.abort_if_lid_closed);
-    rows.abort_first_resume
-        .set_active(cfg.auth.abort_before_first_resume);
+    show_switch(&rows.abort_ssh, cfg.auth.abort_if_ssh);
+    show_switch(&rows.abort_lid, cfg.auth.abort_if_lid_closed);
+    show_switch(&rows.abort_first_resume, cfg.auth.abort_before_first_resume);
     rows.resume_grace.set_value(cfg.auth.resume_grace_ms as f64);
     rows.start_delay.set_value(cfg.auth.start_delay_ms as f64);
     rows.start_delay_scope
@@ -421,11 +430,9 @@ fn populate_config_rows(cfg: &Config, rows: &ConfigRows, choices: CameraChoices<
             cfg.auth.start_delay_scope(),
         ));
     set_start_delay_scope_row_visible(&rows.start_delay, &rows.start_delay_scope);
-    rows.encrypt_templates
-        .set_active(cfg.storage.encrypt_templates);
-    rows.unlock_gnome_keyring
-        .set_active(cfg.storage.unlock_gnome_keyring);
-    rows.unlock_kwallet.set_active(cfg.storage.unlock_kwallet);
+    show_switch(&rows.encrypt_templates, cfg.storage.encrypt_templates);
+    show_switch(&rows.unlock_gnome_keyring, cfg.storage.unlock_gnome_keyring);
+    show_switch(&rows.unlock_kwallet, cfg.storage.unlock_kwallet);
 
     set_liveness_config_rows_visible(
         &rows.liveness_enabled,
@@ -945,6 +952,7 @@ fn build_config_dialog(
 
     let is_loading = Rc::new(Cell::new(true));
     let keyring_supported = Rc::new(Cell::new(false));
+    let synced = Rc::new(RefCell::new(Config::default()));
     let inference_touched = Rc::new(Cell::new(false));
     let camera_touched = Rc::new(Cell::new(false));
     let ir_touched = Rc::new(Cell::new(false));
@@ -988,11 +996,13 @@ fn build_config_dialog(
             let window = window.downgrade();
             let proxy_cell = proxy_cell.clone();
             let keyring_supported = keyring_supported.clone();
+            let synced = synced.clone();
             move |cfg: Config| {
                 let save_status = save_status.clone();
                 let window = window.clone();
                 let proxy_cell = proxy_cell.clone();
                 let keyring_supported = keyring_supported.clone();
+                let synced = synced.clone();
                 Box::pin(async move {
                     save_status.set_text(tr(
                         "Preparing and saving settings… Model downloads may take a few minutes.",
@@ -1021,17 +1031,21 @@ fn build_config_dialog(
                             );
                         }
                     }
-                    let result = if keyring_supported.get() {
-                        apply_config_with_keyring_to_daemon(&proxy, &cfg).await
-                    } else {
-                        apply_config_to_daemon(&proxy, &cfg).await
-                    };
+                    let base = synced.borrow().clone();
+                    let result = apply_config_changes_to_daemon(
+                        &proxy,
+                        &base,
+                        &cfg,
+                        keyring_supported.get(),
+                    )
+                    .await;
                     if result.is_err() {
                         // The connection is cached for the life of the dialog, so a daemon that
                         // restarted would fail every later write too, silently losing each edit.
                         *proxy_cell.borrow_mut() = None;
                     }
                     if result.is_ok() {
+                        *synced.borrow_mut() = cfg.clone();
                         let message = if before.inference.execution_provider
                             != cfg.inference.execution_provider
                             || before.inference.device != cfg.inference.device
@@ -1241,7 +1255,7 @@ fn build_config_dialog(
             let hybrid_policy = SecurityLevel::hybrid_policy_from_index(hybrid_idx);
 
             if let Some(level) = SecurityLevel::preset_from_index(level_row.selected() as usize) {
-                cfg.security = level;
+                cfg.security.level = level.level;
             } else if level_row.selected() == SecurityLevel::CUSTOM_LEVEL_INDEX {
                 let det = SecurityLevel::model_quality_from_index(detector_row.selected() as usize);
                 let rec =
@@ -1522,6 +1536,10 @@ fn build_config_dialog(
         proxy_cell,
         #[strong]
         overlay,
+        #[strong]
+        synced,
+        #[strong]
+        apply_queue,
         #[weak]
         unlock_gnome_keyring_row,
         #[weak]
@@ -1535,7 +1553,6 @@ fn build_config_dialog(
                 return;
             }
             load_in_flight.set(true);
-            is_loading.set(true);
             glib::MainContext::default().spawn_local(glib::clone!(
                 #[strong]
                 load_in_flight,
@@ -1557,6 +1574,10 @@ fn build_config_dialog(
                 proxy_cell,
                 #[strong]
                 overlay,
+                #[strong]
+                synced,
+                #[strong]
+                apply_queue,
                 #[weak]
                 unlock_gnome_keyring_row,
                 #[weak]
@@ -1585,6 +1606,12 @@ fn build_config_dialog(
                                     row.set_subtitle(&trf("{state}. After enabling, run {command} in a terminal to enroll or replace it. Run gaze doctor to check login integration. Requires liveness and encryption.", &[("state", state), ("command", command)]));
                                 }
                             }
+                            // An edit made during the read is about to be saved, which reloads again.
+                            if !config_apply_idle(&apply_queue) {
+                                load_in_flight.set(false);
+                                return;
+                            }
+                            is_loading.set(true);
                             populate_config_rows(
                                 &cfg,
                                 &rows,
@@ -1594,6 +1621,7 @@ fn build_config_dialog(
                                 },
                             );
 
+                            *synced.borrow_mut() = cfg.clone();
                             *config.borrow_mut() = cfg;
                             is_loading.set(false);
                             config_loaded.set(true);
@@ -1672,6 +1700,8 @@ fn build_config_dialog(
         apply_queue,
         #[strong]
         load_config,
+        #[strong]
+        synced,
         async move {
             let Ok(proxy) = live_proxy(&proxy_cell).await else {
                 return;
@@ -1696,7 +1726,16 @@ fn build_config_dialog(
                 };
                 let config_changed = args.changed_properties().contains_key("Config")
                     || args.invalidated_properties().contains(&"Config");
-                if config_changed && config_apply_idle(&apply_queue) {
+                if !config_changed {
+                    continue;
+                }
+                while !config_apply_idle(&apply_queue) {
+                    glib::timeout_future(CONFIG_APPLY_DEBOUNCE).await;
+                }
+                let current = load_config_with_keyring_from_daemon(&proxy).await;
+                let shown = synced.borrow().to_toml().ok();
+                let changed = current.is_ok_and(|(current, _)| current.to_toml().ok() != shown);
+                if changed && config_apply_idle(&apply_queue) {
                     load_config();
                 }
             }

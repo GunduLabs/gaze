@@ -67,9 +67,10 @@ pub async fn run(proxy: &GazeProxy<'_>) -> anyhow::Result<()> {
                 .interact()?
         {
             proxy.authorize_settings().await?;
+            let loaded = config.clone();
             config.auth.start_delay_ms = 3000;
             config.auth.start_delay_scope = "screen_lock".into();
-            gaze_core::dbus::apply_config_with_keyring_to_daemon(proxy, &config).await?;
+            gaze_core::dbus::apply_config_changes_to_daemon(proxy, &loaded, &config, true).await?;
             println!("✓ Lock-screen delay saved; sudo and login prompts still start immediately.");
         }
         println!(

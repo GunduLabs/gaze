@@ -106,6 +106,12 @@ systemd does not restart the daemon after this exit. Follow the
 [repair procedure](/guide/configuration#repair-a-store-rejected-at-startup), or
 re-enroll if the store's account ownership cannot be trusted.
 
+If logs mention `the sealed template key is missing`, encrypted templates are still
+in `/var/lib/gaze/users` but `/var/lib/gaze/tpm/dek.blob` is gone. `gazed` stays
+stopped instead of creating a key that cannot read them. Restore `dek.blob` from a
+protected backup and restart. If there is no backup, remove both directories as for a
+reset TPM above and re-enroll.
+
 If logs mention an `incomplete legacy TPM key pair`, restore the missing `dek.pub`
 or `dek.priv` from a protected backup. Do not delete the surviving file to bypass
 the error; a new key cannot decrypt the existing templates. An invalid `dek.blob`

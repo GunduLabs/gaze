@@ -296,8 +296,8 @@ impl AuthDaemon {
 
     async fn verify_timeout_ms(&self, #[zbus(header)] header: Header<'_>) -> fdo::Result<u32> {
         Self::ensure_config_read_access(&header).await?;
-        let cameras = self.current_config().await.cameras;
-        Ok(gaze_core::dbus::verify_client_timeout(&cameras).as_millis() as u32)
+        let config = self.current_config().await;
+        Ok(gaze_core::dbus::verify_client_timeout(&config).as_millis() as u32)
     }
 
     async fn set_ir_frame_size(
@@ -1463,6 +1463,22 @@ impl AuthDaemon {
             unlock_kwallet,
             Some((width, height)),
         )
+        .await?;
+        self.config_invalidate(&ctxt).await.map_err(Into::into)
+    }
+
+    async fn update_config(
+        &self,
+        #[zbus(signal_emitter)] ctxt: SignalEmitter<'_>,
+        #[zbus(header)] header: Header<'_>,
+        changes: Vec<(String, String)>,
+    ) -> fdo::Result<()> {
+        Self::ensure_authorized(&header, POLKIT_ACTION_MANAGE_CONFIG).await?;
+        self.apply_config(move |current| {
+            current
+                .with_changes(&changes)
+                .map_err(|e| fdo::Error::InvalidArgs(e.to_string()))
+        })
         .await?;
         self.config_invalidate(&ctxt).await.map_err(Into::into)
     }

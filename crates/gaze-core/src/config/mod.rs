@@ -428,6 +428,12 @@ impl LivenessConfig {
         }
     }
 
+    pub fn time_beyond_default(&self) -> std::time::Duration {
+        std::time::Duration::from_secs_f64(
+            (self.effective_max_seconds() - DEFAULT_LIVENESS_MAX_SECONDS).max(0.0),
+        )
+    }
+
     pub fn effective_max_frames(&self, fps: f64) -> u32 {
         let frames = (self.effective_max_seconds() * sanitized_fps(fps)).round() as u32;
         frames.max(MIN_LIVENESS_FRAMES)
@@ -1089,6 +1095,10 @@ const OPTIONAL_CONFIG_KEYS: [(&str, &str); 5] = [
     ("cameras", "fallback"),
 ];
 
+const IR_FRAME_SIZE_KEY: &str = "cameras.ir_frame_size";
+const IR_FRAME_DIMENSION_KEYS: [&str; 2] = ["cameras.ir_frame_width", "cameras.ir_frame_height"];
+const IR_FRAME_SIZE_AUTO: &str = "auto";
+
 const CAMERA_SYSTEM_KEYS: [&str; 7] = [
     "rgb",
     "ir",
@@ -1282,6 +1292,29 @@ fn persist_file_atomically<'a>(path: &'a Path, contents: &str) -> std::io::Resul
     Ok(parent)
 }
 
+fn is_file_only(section: &str, key: &str) -> bool {
+    FILE_ONLY_CONFIG_KEYS.contains(&key) || FILE_ONLY_CONFIG_SECTIONS.contains(&section)
+}
+
+fn setting_values(config: &Config) -> anyhow::Result<std::collections::BTreeMap<String, String>> {
+    let doc = toml_edit::ser::to_document(config)?;
+    let mut values = std::collections::BTreeMap::new();
+    for (section, item) in doc.iter() {
+        let Some(table) = item.as_table_like() else {
+            continue;
+        };
+        for (leaf, item) in table.iter() {
+            let key = format!("{section}.{leaf}");
+            if let Some(value) = item.as_value()
+                && !is_file_only(section, &key)
+            {
+                values.insert(key, value.to_string().trim().to_string());
+            }
+        }
+    }
+    Ok(values)
+}
+
 impl Config {
     pub fn load() -> anyhow::Result<Self> {
         Self::load_from(CONFIG_PATH)
@@ -1318,6 +1351,16 @@ impl Config {
     }
 
     pub fn get_stored_key(&self, key: &str) -> anyhow::Result<String> {
+        let size = self.cameras.ir_frame_size();
+        if key == IR_FRAME_SIZE_KEY {
+            return Ok(size.map_or_else(
+                || IR_FRAME_SIZE_AUTO.to_string(),
+                |(width, height)| format!("{width}x{height}"),
+            ));
+        }
+        if size.is_none() && IR_FRAME_DIMENSION_KEYS.contains(&key) {
+            return Ok(IR_FRAME_SIZE_AUTO.to_string());
+        }
         let doc = toml_edit::ser::to_document(self)?;
         let mut item = doc.as_item();
         for part in key.split('.') {
@@ -1337,12 +1380,50 @@ impl Config {
         })
     }
 
+    fn requested_ir_frame_size(
+        &self,
+        key: &str,
+        raw: &str,
+    ) -> anyhow::Result<Option<Option<(u32, u32)>>> {
+        let whole_size = key == IR_FRAME_SIZE_KEY;
+        if !whole_size && !IR_FRAME_DIMENSION_KEYS.contains(&key) {
+            return Ok(None);
+        }
+        if raw == IR_FRAME_SIZE_AUTO {
+            return Ok(Some(None));
+        }
+        if whole_size {
+            let size = raw
+                .split_once('x')
+                .and_then(|(width, height)| Some((width.parse().ok()?, height.parse().ok()?)));
+            return match size {
+                Some(size) => Ok(Some(Some(size))),
+                None => anyhow::bail!(
+                    "`{key}` takes WIDTHxHEIGHT, for example 640x480, or {IR_FRAME_SIZE_AUTO}"
+                ),
+            };
+        }
+        if self.cameras.ir_frame_size().is_none() {
+            anyhow::bail!(
+                "the IR frame size is automatic; set the width and height together with \
+                 `gaze config set {IR_FRAME_SIZE_KEY} 640x480`"
+            );
+        }
+        Ok(None)
+    }
+
     pub fn with_key(&self, key: &str, raw: &str) -> anyhow::Result<Config> {
         let (section, leaf) = key
             .rsplit_once('.')
             .ok_or_else(|| anyhow::anyhow!("use section.setting, for example `security.level`"))?;
-        if FILE_ONLY_CONFIG_KEYS.contains(&key) || FILE_ONLY_CONFIG_SECTIONS.contains(&section) {
+        if is_file_only(section, key) {
             anyhow::bail!("`{key}` can only be set in {CONFIG_PATH}; edit it and restart gazed");
+        }
+        if let Some(size) = self.requested_ir_frame_size(key, raw.trim())? {
+            let mut config = self.clone();
+            config.cameras.set_ir_frame_size(size);
+            config.cameras.validate()?;
+            return Ok(config);
         }
         let mut doc = toml_edit::ser::to_document(self)?;
         let mut table = doc.as_item_mut();
@@ -1401,6 +1482,46 @@ impl Config {
         config.duress.validate()?;
         config.auth.validate()?;
         Ok(config)
+    }
+
+    pub fn changes_since(&self, base: &Config) -> anyhow::Result<Vec<(String, String)>> {
+        let (before, after) = (setting_values(base)?, setting_values(self)?);
+        let keys: std::collections::BTreeSet<&String> = before.keys().chain(after.keys()).collect();
+        Ok(keys
+            .into_iter()
+            .filter(|key| before.get(*key) != after.get(*key))
+            .map(|key| (key.clone(), after.get(key).cloned().unwrap_or_default()))
+            .collect())
+    }
+
+    pub fn with_changes(&self, changes: &[(String, String)]) -> anyhow::Result<Config> {
+        let mut doc = toml_edit::ser::to_document(self)?;
+        for (key, raw) in changes {
+            let unknown = || anyhow::anyhow!("unknown setting `{key}`");
+            let (section, leaf) = key.split_once('.').ok_or_else(unknown)?;
+            if is_file_only(section, key) {
+                anyhow::bail!(
+                    "`{key}` can only be set in {CONFIG_PATH}; edit it and restart gazed"
+                );
+            }
+            let table = doc
+                .get_mut(section)
+                .and_then(|item| item.as_table_like_mut())
+                .ok_or_else(unknown)?;
+            let optional = OPTIONAL_CONFIG_KEYS.contains(&(section, leaf));
+            if !optional && !table.contains_key(leaf) {
+                return Err(unknown());
+            }
+            if raw.is_empty() && optional {
+                table.remove(leaf);
+                continue;
+            }
+            let value: toml_edit::Value = raw
+                .parse()
+                .map_err(|e| anyhow::anyhow!("invalid value for `{key}`: {e}"))?;
+            table.insert(leaf, toml_edit::value(value));
+        }
+        toml_edit::de::from_document(doc).map_err(|e| anyhow::anyhow!("invalid settings: {e}"))
     }
 
     pub fn migrate_file(path: &str) {
@@ -2047,6 +2168,66 @@ mod tests {
                 DEFAULT_LIVENESS_MAX_SECONDS,
                 "{stale} must fall back to the default rather than gate auth"
             );
+        }
+    }
+
+    #[test]
+    fn two_clients_changing_different_settings_both_survive() {
+        let base = Config::default();
+        let mut gui = base.clone();
+        gui.auth.abort_if_lid_closed = !base.auth.abort_if_lid_closed;
+        gui.cameras.rgb = CameraSources::Ordered(vec!["usb:1:2".into(), "primary".into()]);
+        gui.cameras.set_ir_frame_size(Some((340, 340)));
+        let cli = base.with_key("enrollment.max_templates", "7").unwrap();
+
+        let after_cli = base
+            .with_changes(&cli.changes_since(&base).unwrap())
+            .unwrap();
+        let both = after_cli
+            .with_changes(&gui.changes_since(&base).unwrap())
+            .unwrap();
+        assert_eq!(both.enrollment.max_templates, 7);
+        assert_eq!(both.auth.abort_if_lid_closed, gui.auth.abort_if_lid_closed);
+        assert_eq!(both.cameras.rgb, gui.cameras.rgb);
+        assert_eq!(both.cameras.ir_frame_size(), Some((340, 340)));
+
+        let automatic = both
+            .with_changes(&base.changes_since(&gui).unwrap())
+            .unwrap();
+        assert_eq!(automatic.cameras.ir_frame_size(), None);
+        assert_eq!(automatic.enrollment.max_templates, 7);
+        assert!(base.changes_since(&base).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_partial_update_cannot_touch_file_only_or_unknown_settings() {
+        let base = Config::default();
+        let mut edited = base.clone();
+        edited.duress.enabled = true;
+        edited.auth.require_attention = !base.auth.require_attention;
+        assert!(edited.changes_since(&base).unwrap().is_empty());
+        for (key, value) in [
+            ("duress.enabled", "true"),
+            ("auth.require_attention", "true"),
+            ("auth.typo", "true"),
+            ("version", "2"),
+            ("liveness.enabled", ""),
+            ("liveness.enabled", "maybe"),
+            ("liveness.enabled", "3"),
+        ] {
+            let change = [(key.to_string(), value.to_string())];
+            assert!(base.with_changes(&change).is_err(), "{key} = {value:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_longer_scan_than_the_default_extends_client_deadlines() {
+        for (max_seconds, extra) in [(0.5, 0.0), (2.0, 0.0), (30.0, 28.0), (-1.0, 0.0)] {
+            let liveness = LivenessConfig {
+                max_seconds,
+                ..LivenessConfig::default()
+            };
+            assert_eq!(liveness.time_beyond_default().as_secs_f64(), extra);
         }
     }
 
@@ -3330,6 +3511,36 @@ level = "low""#,
 
         assert_eq!(config.cameras.ir_frame_size(), None);
         config.cameras.validate().unwrap();
+    }
+
+    #[test]
+    fn the_ir_frame_size_can_be_set_and_returned_to_automatic_by_key() {
+        let automatic = Config::default();
+        for key in [IR_FRAME_SIZE_KEY, IR_FRAME_DIMENSION_KEYS[0]] {
+            assert_eq!(automatic.get_key(key).unwrap(), "auto");
+        }
+        let error = automatic
+            .with_key("cameras.ir_frame_width", "640")
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("cameras.ir_frame_size"), "{error}");
+
+        let forced = automatic.with_key(IR_FRAME_SIZE_KEY, "640x480").unwrap();
+        assert_eq!(forced.get_key(IR_FRAME_SIZE_KEY).unwrap(), "640x480");
+        assert_eq!(forced.get_key("cameras.ir_frame_height").unwrap(), "480");
+        let wider = forced.with_key("cameras.ir_frame_width", "800").unwrap();
+        assert_eq!(wider.cameras.ir_frame_size(), Some((800, 480)));
+
+        for key in [IR_FRAME_SIZE_KEY, "cameras.ir_frame_width"] {
+            let cleared = forced.with_key(key, "auto").unwrap();
+            assert_eq!(cleared.cameras.ir_frame_size(), None);
+        }
+        for invalid in ["", "640", "640x", "0x480", "640x5000", "-1x480", "wide"] {
+            assert!(
+                automatic.with_key(IR_FRAME_SIZE_KEY, invalid).is_err(),
+                "{invalid}"
+            );
+        }
     }
 
     #[test]
