@@ -623,6 +623,8 @@ configure_pam_arch() {
         return 0
     fi
 
+    had_gate=0
+    $SUDO grep -qxF -- '-auth       requisite     pam_faillock.so preauth' "$pam_file" 2>/dev/null && had_gate=1
     if awk '
         /^[[:space:]]*-?auth[[:space:]]/ && !done {
             if ($0 ~ /pam_faillock\.so/ && $0 ~ /preauth/) {
@@ -644,7 +646,10 @@ configure_pam_arch() {
         {
             $SUDO mkdir -p /etc/gaze &&
                 { $SUDO grep -qxF "$pam_file" /etc/gaze/pam-arch.configured 2>/dev/null ||
-                    printf '%s\n' "$pam_file" | $SUDO tee -a /etc/gaze/pam-arch.configured >/dev/null; }
+                    printf '%s\n' "$pam_file" | $SUDO tee -a /etc/gaze/pam-arch.configured >/dev/null; } &&
+                { [ "$had_gate" -eq 0 ] ||
+                    $SUDO grep -qxF "$pam_file" /etc/gaze/pam-arch.faillock-kept 2>/dev/null ||
+                    printf '%s\n' "$pam_file" | $SUDO tee -a /etc/gaze/pam-arch.faillock-kept >/dev/null; }
         } || true
     else
         warn "Could not configure PAM for sudo automatically."
