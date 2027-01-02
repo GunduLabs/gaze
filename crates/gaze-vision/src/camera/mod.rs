@@ -856,7 +856,11 @@ impl Camera {
     }
 
     pub fn next_interruptible(&mut self, stop: &AtomicBool) -> Option<Mat> {
-        while !stop.load(Ordering::Relaxed) {
+        self.next_until(|| stop.load(Ordering::Relaxed))
+    }
+
+    pub fn next_until(&mut self, stop: impl Fn() -> bool) -> Option<Mat> {
+        while !stop() {
             match self.poll_frame(INTERRUPTIBLE_POLL_TIMEOUT_MS as i32) {
                 FramePoll::Frame(frame) => return Some(frame),
                 FramePoll::Timeout => {}
@@ -1414,6 +1418,19 @@ mod tests {
                 .expect("camera read must observe cancellation")
         );
         worker.join().expect("camera worker must exit");
+    }
+
+    #[test]
+    fn a_read_deadline_ends_a_stream_without_frames() {
+        let mut camera =
+            Camera::open("appsrc is-live=true format=time").expect("live pipeline without frames");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(50);
+        assert!(
+            camera
+                .next_until(|| std::time::Instant::now() >= deadline)
+                .is_none()
+        );
+        assert!(camera.take_stream_error().is_none());
     }
 
     #[test]
