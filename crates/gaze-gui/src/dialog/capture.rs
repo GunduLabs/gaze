@@ -417,7 +417,7 @@ pub fn show_capture_dialog(
         move |btn| {
             // `gazed` captures from the backing V4L2 node, so pause even a PipeWire preview
             // before starting enrollment.
-            feed.stop_and_wait();
+            let camera_released = feed.stop_and_release();
             feed.hide_frame();
             camera_mode.set_text(&trf("{camera} · starting capture", &[("camera", camera_kind)]));
 
@@ -513,6 +513,8 @@ pub fn show_capture_dialog(
                     };
 
                     let mut preview_stream = proxy.receive_preview_frame().await.ok();
+
+                    camera_released.await;
 
                     // Claim only when capture starts, not while the name-entry dialog is idle.
                     if let Err(err) = proxy.claim(&username).await {
