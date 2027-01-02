@@ -428,6 +428,12 @@ impl LivenessConfig {
         }
     }
 
+    pub fn time_beyond_default(&self) -> std::time::Duration {
+        std::time::Duration::from_secs_f64(
+            (self.effective_max_seconds() - DEFAULT_LIVENESS_MAX_SECONDS).max(0.0),
+        )
+    }
+
     pub fn effective_max_frames(&self, fps: f64) -> u32 {
         let frames = (self.effective_max_seconds() * sanitized_fps(fps)).round() as u32;
         frames.max(MIN_LIVENESS_FRAMES)
@@ -1089,6 +1095,10 @@ const OPTIONAL_CONFIG_KEYS: [(&str, &str); 5] = [
     ("cameras", "fallback"),
 ];
 
+const IR_FRAME_SIZE_KEY: &str = "cameras.ir_frame_size";
+const IR_FRAME_DIMENSION_KEYS: [&str; 2] = ["cameras.ir_frame_width", "cameras.ir_frame_height"];
+const IR_FRAME_SIZE_AUTO: &str = "auto";
+
 const CAMERA_SYSTEM_KEYS: [&str; 7] = [
     "rgb",
     "ir",
@@ -1318,6 +1328,16 @@ impl Config {
     }
 
     pub fn get_stored_key(&self, key: &str) -> anyhow::Result<String> {
+        let size = self.cameras.ir_frame_size();
+        if key == IR_FRAME_SIZE_KEY {
+            return Ok(size.map_or_else(
+                || IR_FRAME_SIZE_AUTO.to_string(),
+                |(width, height)| format!("{width}x{height}"),
+            ));
+        }
+        if size.is_none() && IR_FRAME_DIMENSION_KEYS.contains(&key) {
+            return Ok(IR_FRAME_SIZE_AUTO.to_string());
+        }
         let doc = toml_edit::ser::to_document(self)?;
         let mut item = doc.as_item();
         for part in key.split('.') {
@@ -1337,12 +1357,50 @@ impl Config {
         })
     }
 
+    fn requested_ir_frame_size(
+        &self,
+        key: &str,
+        raw: &str,
+    ) -> anyhow::Result<Option<Option<(u32, u32)>>> {
+        let whole_size = key == IR_FRAME_SIZE_KEY;
+        if !whole_size && !IR_FRAME_DIMENSION_KEYS.contains(&key) {
+            return Ok(None);
+        }
+        if raw == IR_FRAME_SIZE_AUTO {
+            return Ok(Some(None));
+        }
+        if whole_size {
+            let size = raw
+                .split_once('x')
+                .and_then(|(width, height)| Some((width.parse().ok()?, height.parse().ok()?)));
+            return match size {
+                Some(size) => Ok(Some(Some(size))),
+                None => anyhow::bail!(
+                    "`{key}` takes WIDTHxHEIGHT, for example 640x480, or {IR_FRAME_SIZE_AUTO}"
+                ),
+            };
+        }
+        if self.cameras.ir_frame_size().is_none() {
+            anyhow::bail!(
+                "the IR frame size is automatic; set the width and height together with \
+                 `gaze config set {IR_FRAME_SIZE_KEY} 640x480`"
+            );
+        }
+        Ok(None)
+    }
+
     pub fn with_key(&self, key: &str, raw: &str) -> anyhow::Result<Config> {
         let (section, leaf) = key
             .rsplit_once('.')
             .ok_or_else(|| anyhow::anyhow!("use section.setting, for example `security.level`"))?;
         if FILE_ONLY_CONFIG_KEYS.contains(&key) || FILE_ONLY_CONFIG_SECTIONS.contains(&section) {
             anyhow::bail!("`{key}` can only be set in {CONFIG_PATH}; edit it and restart gazed");
+        }
+        if let Some(size) = self.requested_ir_frame_size(key, raw.trim())? {
+            let mut config = self.clone();
+            config.cameras.set_ir_frame_size(size);
+            config.cameras.validate()?;
+            return Ok(config);
         }
         let mut doc = toml_edit::ser::to_document(self)?;
         let mut table = doc.as_item_mut();
@@ -2047,6 +2105,17 @@ mod tests {
                 DEFAULT_LIVENESS_MAX_SECONDS,
                 "{stale} must fall back to the default rather than gate auth"
             );
+        }
+    }
+
+    #[test]
+    fn only_a_longer_scan_than_the_default_extends_client_deadlines() {
+        for (max_seconds, extra) in [(0.5, 0.0), (2.0, 0.0), (30.0, 28.0), (-1.0, 0.0)] {
+            let liveness = LivenessConfig {
+                max_seconds,
+                ..LivenessConfig::default()
+            };
+            assert_eq!(liveness.time_beyond_default().as_secs_f64(), extra);
         }
     }
 
@@ -3330,6 +3399,36 @@ level = "low""#,
 
         assert_eq!(config.cameras.ir_frame_size(), None);
         config.cameras.validate().unwrap();
+    }
+
+    #[test]
+    fn the_ir_frame_size_can_be_set_and_returned_to_automatic_by_key() {
+        let automatic = Config::default();
+        for key in [IR_FRAME_SIZE_KEY, IR_FRAME_DIMENSION_KEYS[0]] {
+            assert_eq!(automatic.get_key(key).unwrap(), "auto");
+        }
+        let error = automatic
+            .with_key("cameras.ir_frame_width", "640")
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("cameras.ir_frame_size"), "{error}");
+
+        let forced = automatic.with_key(IR_FRAME_SIZE_KEY, "640x480").unwrap();
+        assert_eq!(forced.get_key(IR_FRAME_SIZE_KEY).unwrap(), "640x480");
+        assert_eq!(forced.get_key("cameras.ir_frame_height").unwrap(), "480");
+        let wider = forced.with_key("cameras.ir_frame_width", "800").unwrap();
+        assert_eq!(wider.cameras.ir_frame_size(), Some((800, 480)));
+
+        for key in [IR_FRAME_SIZE_KEY, "cameras.ir_frame_width"] {
+            let cleared = forced.with_key(key, "auto").unwrap();
+            assert_eq!(cleared.cameras.ir_frame_size(), None);
+        }
+        for invalid in ["", "640", "640x", "0x480", "640x5000", "-1x480", "wide"] {
+            assert!(
+                automatic.with_key(IR_FRAME_SIZE_KEY, invalid).is_err(),
+                "{invalid}"
+            );
+        }
     }
 
     #[test]

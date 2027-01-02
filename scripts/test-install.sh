@@ -186,8 +186,26 @@ for original in "$stock" "$gated"; do
         expect "sudo after Arch removal ($optout)" "$original" "$(cat "$sudo_pam")"
     done
 done
-rm -f "$sudo_pam" "$root/etc/pam.d/polkit-1"
+rm -f "$sudo_pam" "$root/etc/pam.d/polkit-1" "$root/etc/gaze/pam.optout"
 echo 'PASS: Arch removal keeps a faillock gate that was there before Gaze.'
+
+polkit="$root/etc/pam.d/polkit-1"
+rm -f "$polkit"
+sh "$root/postinst-arch.sh" 2>/dev/null || fail 'the Arch install scriptlet fails'
+grep -q pam_gaze "$polkit" || fail 'Arch install did not create a polkit stack'
+cp "$polkit" "$root/polkit.created"
+sh "$root/prerm-arch.sh" 2>/dev/null || fail 'the Arch removal scriptlet fails'
+[ ! -e "$polkit" ] || fail 'Arch removal kept its own polkit stack'
+for edit in 'auth required pam_wheel.so use_uid' '# site policy'; do
+    sh "$root/postinst-arch.sh" 2>/dev/null
+    { head -1 "$root/polkit.created"; echo "$edit"; tail -n +2 "$root/polkit.created"; } >"$polkit"
+    sh "$root/prerm-arch.sh" 2>"$root/stderr"
+    grep -qxF "$edit" "$polkit" || fail "Arch removal dropped an admin's polkit edit: $edit"
+    if grep -q pam_gaze "$polkit"; then fail 'Arch removal left Gaze in an edited polkit stack'; fi
+    grep -q 'Kept your edited' "$root/stderr" || fail 'no notice about the kept polkit stack'
+    rm -f "$polkit"
+done
+echo 'PASS: Arch removal keeps an edited polkit stack.'
 
 # installer_function <name>
 installer_function() {

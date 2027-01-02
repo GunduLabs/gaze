@@ -131,7 +131,8 @@ else
   sudo sed -i "$gaze_lines" /etc/pam.d/sudo
 fi
 if [ -f /etc/gaze/pam-arch.polkit-configured ]; then
-  # Gaze created this file, so polkit goes back to its packaged one.
+  # Gaze created this file, so polkit goes back to its packaged one. If you edited it,
+  # run `sudo sed -i "$gaze_lines" /etc/pam.d/polkit-1` instead to keep your changes.
   sudo rm -f /etc/pam.d/polkit-1
 elif [ -f /etc/pam.d/polkit-1 ]; then
   sudo sed -i "$gaze_lines" /etc/pam.d/polkit-1
@@ -229,7 +230,7 @@ sudo dnf makecache
 pacman -Q | awk '/^gaze-.*-debug /{print $1}' | xargs -r sudo pacman -Rns --noconfirm
 # AUR installs do not add a Gundu Labs pacman repo.
 # Only run this if you previously configured the old pacman repo.
-sudo sed -i '/^\[gaze\]/,/^$/d' /etc/pacman.conf
+sudo sed -i '/^[[:space:]]*\[gaze\]/,/^[[:space:]]*\[/{/^[[:space:]]*\[gaze\]/d;/^[[:space:]]*\(\[\|#\|$\)/!d}' /etc/pacman.conf
 sudo rm -f /etc/pacman.d/gaze-mirrorlist
 sudo pacman -Sy
 ```

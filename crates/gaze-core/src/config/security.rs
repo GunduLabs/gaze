@@ -240,6 +240,13 @@ impl SecurityLevel {
         }
     }
 
+    pub fn custom_draft(&self) -> CustomSecurityForm {
+        let mut draft = self.clone();
+        draft.level = "custom".to_string();
+        draft.fill_custom_gaps_from(self);
+        draft.custom_form()
+    }
+
     pub fn fill_custom_gaps_from(&mut self, previous: &SecurityLevel) {
         let form = previous.custom_form();
         if !MODEL_QUALITY_OPTIONS.contains(&self.detector.as_str()) {
@@ -473,6 +480,20 @@ impl SecurityLevel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_custom_draft_keeps_stored_values_and_fills_the_rest_from_the_preset() {
+        let mut stored = SecurityLevel::medium();
+        assert_eq!(stored.custom_draft(), stored.custom_form());
+
+        stored.rgb_threshold = 0.55;
+        stored.hybrid_policy = "and".to_string();
+        let draft = stored.custom_draft();
+        assert_eq!(draft.rgb_threshold, 0.55);
+        assert_eq!(draft.hybrid_policy, "and");
+        assert_eq!(draft.ir_threshold, stored.custom_form().ir_threshold);
+        assert_eq!(draft.detector, "standard");
+    }
     use crate::config::Config;
 
     #[test]
