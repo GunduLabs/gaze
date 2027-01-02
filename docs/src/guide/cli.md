@@ -273,6 +273,8 @@ gaze config set cameras.dark_luma_threshold 40
 
 `set` checks the value against the setting's type and the same validation the daemon uses, then applies it through `gazed`. `get` reports the same resolved security values as `--show`. Setting one of them while a preset is active stores it for later and says so; it takes effect once `security.level` is `custom`. Switching to `custom` keeps any custom values already in the file and fills the rest from the preset you were on.
 
+The IR frame size needs a width and a height together, so set both at once with `gaze config set cameras.ir_frame_size 640x480`. `auto` returns to the size Gaze negotiates.
+
 Settings that are only read from `/etc/gaze/config.toml`, such as `liveness.ir_model`, `auth.require_attention`, `cameras.auto_rotate`, and the `[duress]` section, cannot be changed with `set`; it refuses them and names the file to edit.
 
 ## Shell completions

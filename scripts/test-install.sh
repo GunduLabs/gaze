@@ -164,6 +164,27 @@ touch "$root/etc/gaze/lock-disabled"
 expect 'KDE upgrade after disable' 'helper ran' "$(sh "$root/postinst-kde.sh")"
 echo 'PASS: a KDE upgrade does not claim disabled face unlock is on.'
 
+mkdir -p "$root/usr/share"
+relocate_scriptlet postinst-arch
+relocate_scriptlet prerm-arch
+polkit="$root/etc/pam.d/polkit-1"
+rm -f "$polkit"
+sh "$root/postinst-arch.sh" 2>/dev/null || fail 'the Arch install scriptlet fails'
+grep -q pam_gaze "$polkit" || fail 'Arch install did not create a polkit stack'
+cp "$polkit" "$root/polkit.created"
+sh "$root/prerm-arch.sh" 2>/dev/null || fail 'the Arch removal scriptlet fails'
+[ ! -e "$polkit" ] || fail 'Arch removal kept its own polkit stack'
+for edit in 'auth required pam_wheel.so use_uid' '# site policy'; do
+    sh "$root/postinst-arch.sh" 2>/dev/null
+    { head -1 "$root/polkit.created"; echo "$edit"; tail -n +2 "$root/polkit.created"; } >"$polkit"
+    sh "$root/prerm-arch.sh" 2>"$root/stderr"
+    grep -qxF "$edit" "$polkit" || fail "Arch removal dropped an admin's polkit edit: $edit"
+    if grep -q pam_gaze "$polkit"; then fail 'Arch removal left Gaze in an edited polkit stack'; fi
+    grep -q 'Kept your edited' "$root/stderr" || fail 'no notice about the kept polkit stack'
+    rm -f "$polkit"
+done
+echo 'PASS: Arch removal keeps an edited polkit stack.'
+
 # installer_function <name>
 installer_function() {
     relocate "$repo/docs/public/install.sh" | sed -n "/^$1() {/,/^}/p"
