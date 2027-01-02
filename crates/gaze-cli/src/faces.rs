@@ -149,7 +149,17 @@ pub async fn handle_list_faces(
                         face
                     ))?;
                 }
-                if !stale.is_empty() {
+                let improvable = proxy.improvable_faces(user).await.unwrap_or_default();
+                for face in &improvable {
+                    term.write_line(&format!(
+                        "{} '{}' was captured by an older Gaze. It still works, but `gaze refine-face {}{}` makes recognition more reliable.",
+                        style("!").yellow().bold(),
+                        face,
+                        user_flag,
+                        face
+                    ))?;
+                }
+                if !stale.is_empty() || !improvable.is_empty() {
                     term.write_line("")?;
                 }
             }

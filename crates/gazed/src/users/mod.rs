@@ -23,6 +23,8 @@ type FaceMap = HashMap<String, HashMap<String, (Array1<f32>, Spectrum)>>;
 pub type FaceScore = (String, f32, f32, bool, u32);
 
 const RECOGNIZER_TAG: &str = "recognizer";
+const CHANNEL_ORDER_TAG: &str = "channel-order";
+const CHANNEL_ORDER: &str = "rgb";
 const PRIVATE_PREFIX: &str = ".gaze-";
 const FORMAT_FILE: &str = ".gaze-store.format";
 
@@ -397,17 +399,21 @@ impl UserDatabase {
     }
 
     fn write_recognizer_tag(dir: &Path, recognizer: &str) -> std::io::Result<()> {
+        Self::write_tag(dir, RECOGNIZER_TAG, recognizer)
+    }
+
+    fn write_tag(dir: &Path, name: &str, value: &str) -> std::io::Result<()> {
         let mut file = match OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(0o600)
-            .open(dir.join(RECOGNIZER_TAG))
+            .open(dir.join(name))
         {
             Ok(file) => file,
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Ok(()),
             Err(e) => return Err(e),
         };
-        file.write_all(recognizer.as_bytes())?;
+        file.write_all(value.as_bytes())?;
         file.sync_all()?;
         sync_dir(dir)
     }
@@ -754,6 +760,7 @@ impl UserDatabase {
         let staged = StagingDir::new(&face_dir, ".gaze-stage-")?;
         if let Some(recognizer) = &self.recognizer {
             Self::write_recognizer_tag(&staged.0, recognizer)?;
+            Self::write_tag(&staged.0, CHANNEL_ORDER_TAG, CHANNEL_ORDER)?;
         }
         for (embed, spectrum) in embeddings {
             let suffix = match spectrum {
@@ -1043,6 +1050,24 @@ impl UserDatabase {
     }
 
     pub fn stale_faces(&self, username: &str) -> Result<Vec<String>, UserDbError> {
+        self.faces_with_template(username, |dir, _, current| {
+            Self::recognizer_tag(dir).is_some_and(|tag| tag != current)
+        })
+    }
+
+    pub fn improvable_faces(&self, username: &str) -> Result<Vec<String>, UserDbError> {
+        self.faces_with_template(username, |dir, template, current| {
+            !template.ends_with("_ir.bin")
+                && Self::recognizer_tag(dir).is_none_or(|tag| tag == current)
+                && !dir.join(CHANNEL_ORDER_TAG).exists()
+        })
+    }
+
+    fn faces_with_template(
+        &self,
+        username: &str,
+        matches: impl Fn(&Path, &str, &str) -> bool,
+    ) -> Result<Vec<String>, UserDbError> {
         self.ensure_available()?;
         Self::validate_username(username)?;
         let Some(face_map) = self.users.get(username) else {
@@ -1051,7 +1076,7 @@ impl UserDatabase {
         let Some(current) = &self.recognizer else {
             return Ok(Vec::new());
         };
-        let mut stale = Vec::new();
+        let mut matching = Vec::new();
         for face_name in face_map.keys() {
             let mut stack = vec![self.face_dir(username, face_name)];
             let mut found = false;
@@ -1059,13 +1084,12 @@ impl UserDatabase {
                 let Ok(entries) = fs::read_dir(&dir) else {
                     continue;
                 };
-                let tag = Self::recognizer_tag(&dir);
                 for entry in entries.flatten() {
                     let path = entry.path();
                     if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
                         stack.push(path);
                     } else if path.extension().and_then(|e| e.to_str()) == Some("bin")
-                        && tag.as_ref().is_some_and(|tag| tag != current)
+                        && matches(&dir, &entry.file_name().to_string_lossy(), current)
                     {
                         found = true;
                     }
@@ -1075,11 +1099,11 @@ impl UserDatabase {
                 }
             }
             if found {
-                stale.push(face_name.clone());
+                matching.push(face_name.clone());
             }
         }
-        stale.sort();
-        Ok(stale)
+        matching.sort();
+        Ok(matching)
     }
 
     pub fn has_enrolled_faces(&self, username: &str) -> Result<bool, UserDbError> {
@@ -2319,6 +2343,49 @@ mod tests {
             sorted_faces(&db, "alice"),
             vec![("work".to_string(), 1, true, false)]
         );
+    }
+
+    #[test]
+    fn rgb_captures_from_before_the_channel_order_fix_still_match_but_can_be_improved() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut db = UserDatabase::new(temp.path().to_str().unwrap(), 1).unwrap();
+        db.use_recognizer("w600k_mbf.onnx").unwrap();
+        let rgb = || rgb_embeds(vec![embedding(&[1.0, 0.0])]);
+        db.add_template("alice", "work", "1", rgb()).unwrap();
+        db.add_template(
+            "alice",
+            "infrared",
+            "1",
+            vec![(embedding(&[1.0, 0.0]), Spectrum::Ir)],
+        )
+        .unwrap();
+        assert!(db.improvable_faces("alice").unwrap().is_empty());
+
+        for face in ["work", "infrared"] {
+            fs::remove_file(
+                temp.path()
+                    .join("alice")
+                    .join(face)
+                    .join("1")
+                    .join(CHANNEL_ORDER_TAG),
+            )
+            .unwrap();
+        }
+        db.use_recognizer("w600k_mbf.onnx").unwrap();
+        assert_eq!(db.improvable_faces("alice").unwrap(), ["work"]);
+        assert!(db.stale_faces("alice").unwrap().is_empty());
+        assert!(
+            db.match_faces("alice", &embedding(&[1.0, 0.0]), 0.5, Spectrum::Rgb)
+                .unwrap()
+                .iter()
+                .any(|score| score.3)
+        );
+
+        db.add_template("alice", "work", "2", rgb()).unwrap();
+        assert!(db.improvable_faces("alice").unwrap().is_empty());
+
+        db.use_recognizer("w600k_r50.onnx").unwrap();
+        assert!(db.improvable_faces("alice").unwrap().is_empty());
     }
 
     #[test]

@@ -1085,6 +1085,11 @@ pub fn build_window(app: &libadwaita::Application, username: &str) {
                                     .into_iter()
                                     .collect()
                             };
+                            let improvable_faces = if faces.is_empty() {
+                                Vec::new()
+                            } else {
+                                proxy.improvable_faces(&username).await.unwrap_or_default()
+                            };
                             if refresh_generation.get() != generation {
                                 return;
                             }
@@ -1120,6 +1125,8 @@ pub fn build_window(app: &libadwaita::Application, username: &str) {
                                     row.set_title(&face_name);
                                     row.set_subtitle(&if stale_faces.contains(&face_name) {
                                         tr("Enrolled with a different face model. Improve this face to capture it again.").to_string()
+                                    } else if improvable_faces.contains(&face_name) {
+                                        tr("Captured by an older version. It still works, but improving it makes recognition more reliable.").to_string()
                                     } else if count == 1 {
                                         tr("1 capture").to_string()
                                     } else {

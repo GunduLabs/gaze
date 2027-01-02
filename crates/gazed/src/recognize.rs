@@ -61,10 +61,9 @@ impl FaceRecognizer {
             let b = (pixel[2] as f32 - 127.5) / 127.5;
             let idx = y as usize * width + x as usize;
 
-            // ArcFace was trained on BGR tensors (OpenCV convention).
-            data[idx] = b;
+            data[idx] = r;
             data[plane_len + idx] = g;
-            data[2 * plane_len + idx] = r;
+            data[2 * plane_len + idx] = b;
         }
     }
 
@@ -91,7 +90,7 @@ mod tests {
     use image::Rgb;
 
     #[test]
-    fn pre_process_outputs_nchw_bgr_tensor() {
+    fn pre_process_outputs_nchw_rgb_tensor() {
         let mut img = RgbImage::new(2, 1);
         img.put_pixel(0, 0, Rgb([255, 127, 0]));
         img.put_pixel(1, 0, Rgb([0, 128, 255]));
@@ -99,12 +98,12 @@ mod tests {
         let tensor = FaceRecognizer::pre_process(&img);
 
         assert_eq!(tensor.shape(), &[1, 3, 1, 2]);
-        assert_eq!(tensor[[0, 0, 0, 0]], -1.0);
+        assert_eq!(tensor[[0, 0, 0, 0]], 1.0);
         assert!((tensor[[0, 1, 0, 0]] - ((127.0 - 127.5) / 127.5)).abs() < f32::EPSILON);
-        assert_eq!(tensor[[0, 2, 0, 0]], 1.0);
-        assert_eq!(tensor[[0, 0, 0, 1]], 1.0);
+        assert_eq!(tensor[[0, 2, 0, 0]], -1.0);
+        assert_eq!(tensor[[0, 0, 0, 1]], -1.0);
         assert!((tensor[[0, 1, 0, 1]] - ((128.0 - 127.5) / 127.5)).abs() < f32::EPSILON);
-        assert_eq!(tensor[[0, 2, 0, 1]], -1.0);
+        assert_eq!(tensor[[0, 2, 0, 1]], 1.0);
     }
 
     #[test]
@@ -134,10 +133,10 @@ mod tests {
         let scale = |value: u8| (value as f32 - 127.5) / 127.5;
 
         assert_eq!(tensor.shape(), &[1, 3, 2, 2]);
-        // Plane 0 is blue, plane 1 green, plane 2 red, each in (x, y) raster order.
-        assert_eq!(&flat[0..4], &[scale(30), scale(60), scale(90), scale(120)]);
+        // Plane 0 is red, plane 1 green, plane 2 blue, each in (x, y) raster order.
+        assert_eq!(&flat[0..4], &[scale(10), scale(40), scale(70), scale(100)]);
         assert_eq!(&flat[4..8], &[scale(20), scale(50), scale(80), scale(110)]);
-        assert_eq!(&flat[8..12], &[scale(10), scale(40), scale(70), scale(100)]);
+        assert_eq!(&flat[8..12], &[scale(30), scale(60), scale(90), scale(120)]);
     }
 
     #[test]
@@ -217,7 +216,7 @@ mod tests {
 
         FaceRecognizer::pre_process_into(&img, &mut tensor);
         assert_eq!(tensor.as_ptr(), initial_ptr);
-        assert!((tensor[[0, 0, 0, 0]] + 1.0).abs() < 1e-6);
-        assert!((tensor[[0, 2, 0, 0]] - 1.0).abs() < 1e-6);
+        assert!((tensor[[0, 0, 0, 0]] - 1.0).abs() < 1e-6);
+        assert!((tensor[[0, 2, 0, 0]] + 1.0).abs() < 1e-6);
     }
 }

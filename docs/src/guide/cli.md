@@ -177,6 +177,8 @@ gaze remove-face <name>
 
 An RGB-only machine therefore shows a green `[RGB]` and a grey `[IR]`, not a failure. `gaze list-faces --json` prints the same list as JSON.
 
+It also names faces captured by an older release whose recognition gets more reliable after `gaze refine-face <name>`. Those faces keep working in the meantime. See [Troubleshooting](/guide/troubleshooting).
+
 `gaze remove-face` and `gaze rename-face` exit with status `1` when the face does not exist.
 
 ## Delete all faces for current user
