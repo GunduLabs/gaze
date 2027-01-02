@@ -62,13 +62,26 @@ fn unseal_stored(
         .map_err(|e| anyhow!("failed to parse sealed TPM private blob: {e}"))?;
     unseal_in(context, public, private).context(
         "could not unseal the template key; if the TPM was cleared, delete the TPM state \
-         directory and re-enroll",
+         directory and the template store, then re-enroll",
     )
+}
+
+fn missing_key_error(state_dir: &Path) -> anyhow::Error {
+    anyhow!(
+        "the sealed template key is missing from {} but encrypted templates exist; refusing to \
+         generate a replacement key that could not read them. Restore the key from a backup, or \
+         remove the template store as well and re-enroll",
+        state_dir.display()
+    )
+    .context(KeyUnusable)
 }
 
 /// The DEK stays inside a `Zeroizing` wrapper. Callers borrow it to set up the
 /// cipher, and the wrapper wipes it on drop so it does not remain in freed memory.
-pub fn load_or_create_dek(state_dir: &Path) -> anyhow::Result<SealedKey> {
+pub fn load_or_create_dek(
+    state_dir: &Path,
+    encrypted_templates_exist: bool,
+) -> anyhow::Result<SealedKey> {
     if present_devices().is_empty() && !tcti_override_present() {
         return Err(anyhow!(
             "no TPM device found (looked for {TPM_RM_DEVICE} and {TPM_RAW_DEVICE})"
@@ -91,6 +104,10 @@ pub fn load_or_create_dek(state_dir: &Path) -> anyhow::Result<SealedKey> {
         // Upgrade only after unsealing has verified that the legacy pair is usable.
         persist_bundle(state_dir, &public_bytes, &private_bytes)?;
         return Ok(dek);
+    }
+
+    if encrypted_templates_exist {
+        return Err(missing_key_error(state_dir));
     }
 
     let mut dek = Zeroizing::new([0u8; KEY_LEN]);
@@ -204,6 +221,18 @@ mod tests {
     }
 
     #[test]
+    fn a_missing_key_with_encrypted_templates_is_permanent_and_explains_recovery() {
+        let error = missing_key_error(Path::new("/state"));
+        assert!(error.is::<KeyUnusable>());
+        let message = format!("{error:#}");
+        assert!(message.contains("/state"), "{message}");
+        assert!(
+            message.contains("Restore the key from a backup"),
+            "{message}"
+        );
+    }
+
+    #[test]
     fn a_damaged_key_file_is_permanent() {
         let (_temp, dir) = scratch();
         ensure_private_dir(&dir).unwrap();
@@ -285,8 +314,8 @@ mod tests {
     fn seal_unseal_round_trip() {
         let _guard = TPM_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let (_temp, dir) = scratch();
-        let first = load_or_create_dek(&dir).expect("seal");
-        let second = load_or_create_dek(&dir).expect("unseal");
+        let first = load_or_create_dek(&dir, false).expect("seal");
+        let second = load_or_create_dek(&dir, true).expect("unseal");
         assert_eq!(first, second, "reloading must yield the same DEK");
     }
 
@@ -305,7 +334,7 @@ mod tests {
         let users_dir = root.join("users");
         let users = users_dir.to_str().unwrap();
 
-        let dek = load_or_create_dek(&tpm_dir).expect("seal DEK");
+        let dek = load_or_create_dek(&tpm_dir, false).expect("seal DEK");
         let mut db =
             UserDatabase::new_with_cipher(users, 4, Some(EmbeddingCipher::new(&dek))).unwrap();
         db.add_template(
@@ -319,7 +348,7 @@ mod tests {
         let plain = UserDatabase::new(users, 4).unwrap();
         assert_eq!(plain.get_user_embeddings("alice").map(|v| v.len()), Some(0));
 
-        let dek2 = load_or_create_dek(&tpm_dir).expect("unseal DEK");
+        let dek2 = load_or_create_dek(&tpm_dir, true).expect("unseal DEK");
         assert_eq!(dek, dek2);
         let db2 =
             UserDatabase::new_with_cipher(users, 4, Some(EmbeddingCipher::new(&dek2))).unwrap();
@@ -483,7 +512,7 @@ mod tests {
         }
         let (_temp, dir) = scratch();
 
-        let err = load_or_create_dek(&dir).expect_err("there is no TPM to seal against");
+        let err = load_or_create_dek(&dir, false).expect_err("there is no TPM to seal against");
         let message = err.to_string();
 
         assert!(message.contains("no TPM device found"), "{message}");

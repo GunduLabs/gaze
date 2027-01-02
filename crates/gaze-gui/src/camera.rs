@@ -90,6 +90,12 @@ fn status_label(status: CaptureStatus) -> &'static str {
     }
 }
 
+async fn join_in_background(handle: Option<thread::JoinHandle<()>>) {
+    if let Some(handle) = handle {
+        let _ = gtk4::gio::spawn_blocking(move || handle.join()).await;
+    }
+}
+
 pub struct CameraFeed {
     pub picture: gtk4::Picture,
     guide: gtk4::DrawingArea,
@@ -123,8 +129,8 @@ impl CameraFeed {
                 }
             };
 
-            // `stop_and_wait` joins this thread from the GTK main loop, so poll interruptibly;
-            // plain iteration would block there until a frame arrives, forever on a dead camera.
+            // Enrollment waits for this thread to release the camera, so poll interruptibly;
+            // plain iteration would hold it until a frame arrives, forever on a dead camera.
             while let Some(frame) = cam.next_interruptible(&stop_clone) {
                 let Ok(bytes) = frame_to_bytes(&frame) else {
                     continue;
@@ -293,14 +299,12 @@ impl CameraFeed {
         }
     }
 
-    /// Release the camera before another owner, such as `gazed`, opens it. Only called once a
-    /// live preview has proven frames arrive, so the join returns after at most one more frame.
-    pub fn stop_and_wait(&self) {
+    /// Resolves once the camera is free for another owner, such as `gazed`. A camera that is
+    /// still opening can take many seconds, so the wait must not run on the GTK main loop.
+    pub fn stop_and_release(&self) -> impl Future<Output = ()> + use<> {
         self.stop_flag.store(true, Ordering::Relaxed);
         self.stop_pump();
-        if let Some(handle) = self.thread_handle.borrow_mut().take() {
-            let _ = handle.join();
-        }
+        join_in_background(self.thread_handle.borrow_mut().take())
     }
 
     fn stop_pump(&self) {
@@ -412,6 +416,30 @@ pub fn build_camera_widget(feed: &CameraFeed) -> gtk4::AspectFrame {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn waiting_for_a_slow_camera_keeps_the_main_loop_running() {
+        let context = glib::MainContext::new();
+        let ticks = Rc::new(Cell::new(0));
+        let slow = thread::spawn(|| thread::sleep(std::time::Duration::from_millis(300)));
+        context
+            .with_thread_default(|| {
+                let counter = ticks.clone();
+                context.block_on(async move {
+                    let released = join_in_background(Some(slow));
+                    let ticking = async {
+                        loop {
+                            glib::timeout_future(std::time::Duration::from_millis(10)).await;
+                            counter.set(counter.get() + 1);
+                        }
+                    };
+                    futures::pin_mut!(released, ticking);
+                    futures::future::select(released, ticking).await;
+                });
+            })
+            .unwrap();
+        assert!(ticks.get() > 3, "the main loop ran {} times", ticks.get());
+    }
 
     #[test]
     fn aspect_ratio_follows_width_over_height() {
