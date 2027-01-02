@@ -23,9 +23,9 @@ use faces::{
 use futures::StreamExt;
 use gaze_core::config::Config;
 use gaze_core::dbus::{
-    CaptureStatus, EnrollPrompt, GazeProxy, VerifyResult, apply_config_to_daemon,
-    apply_config_with_keyring_to_daemon, connect_gaze, daemon_unavailable_hint, dbus_error_message,
-    dbus_is_access_denied, dbus_is_not_activatable, load_config_with_keyring_from_daemon,
+    CaptureStatus, EnrollPrompt, GazeProxy, VerifyResult, apply_config_changes_to_daemon,
+    connect_gaze, daemon_unavailable_hint, dbus_error_message, dbus_is_access_denied,
+    dbus_is_not_activatable, load_config_with_keyring_from_daemon,
 };
 use output::PlainOutput;
 use std::{future::Future, time::Duration};
@@ -1159,12 +1159,14 @@ async fn run() -> anyhow::Result<()> {
                 Some(ConfigAction::Set { key, value }) => {
                     let updated = config.with_key(&key, &value)?;
                     let camera_warning = configure::check_camera_setting(&key, &updated)?;
-                    let saved = if keyring_supported.gnome || keyring_supported.kwallet {
-                        apply_config_with_keyring_to_daemon(&proxy, &updated).await
-                    } else {
-                        apply_config_to_daemon(&proxy, &updated).await
-                    };
-                    saved.map_err(|e| anyhow::anyhow!("Failed to save configuration: {e}"))?;
+                    apply_config_changes_to_daemon(
+                        &proxy,
+                        &config,
+                        &updated,
+                        keyring_supported.gnome || keyring_supported.kwallet,
+                    )
+                    .await
+                    .map_err(|e| anyhow::anyhow!("Failed to save configuration: {e}"))?;
                     configure::print_apply_notes(&config, &updated)?;
                     if let Some(warning) = camera_warning {
                         eprintln!("{} {warning}", style("!").yellow().bold());

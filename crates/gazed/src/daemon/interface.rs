@@ -1454,6 +1454,22 @@ impl AuthDaemon {
         self.config_invalidate(&ctxt).await.map_err(Into::into)
     }
 
+    async fn update_config(
+        &self,
+        #[zbus(signal_emitter)] ctxt: SignalEmitter<'_>,
+        #[zbus(header)] header: Header<'_>,
+        changes: Vec<(String, String)>,
+    ) -> fdo::Result<()> {
+        Self::ensure_authorized(&header, POLKIT_ACTION_MANAGE_CONFIG).await?;
+        self.apply_config(move |current| {
+            current
+                .with_changes(&changes)
+                .map_err(|e| fdo::Error::InvalidArgs(e.to_string()))
+        })
+        .await?;
+        self.config_invalidate(&ctxt).await.map_err(Into::into)
+    }
+
     async fn get_gdm_face_auth(&self, #[zbus(header)] header: Header<'_>) -> fdo::Result<bool> {
         Self::ensure_config_read_access(&header).await?;
         run_gdm_task(&self.rt_handle, "read", || {

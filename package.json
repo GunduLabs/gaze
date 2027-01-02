@@ -7,9 +7,6 @@
     "vitepress": "2.0.0-alpha.21",
     "vitepress-plugin-mermaid": "2.0.17"
   },
-  "overrides": {
-    "katex": "0.19.4"
-  },
   "scripts": {
     "docs:prepare": "./scripts/prepare-docs.sh",
     "docs:dev": "bun run docs:prepare && vitepress dev docs",
