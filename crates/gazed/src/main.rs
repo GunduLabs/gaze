@@ -140,10 +140,13 @@ fn main() -> anyhow::Result<()> {
         warn!("{warning}");
     }
     if args.len() == 1 && args[0] == "--migrate-legacy-templates" {
-        let dek = tpm::load_or_create_dek(std::path::Path::new(tpm::STATE_DIR))?;
-        let cipher = crypto::EmbeddingCipher::new(&dek);
         let db =
             UserDatabase::new_unloaded(USERS_DIR, config.enrollment.max_templates as usize, None)?;
+        let dek = tpm::load_or_create_dek(
+            std::path::Path::new(tpm::STATE_DIR),
+            db.has_encrypted_templates()?,
+        )?;
+        let cipher = crypto::EmbeddingCipher::new(&dek);
         let migrated = db.migrate_legacy_with(&cipher)?;
         info!(
             migrated,
@@ -288,7 +291,13 @@ async fn run(mut config: Config, mut config_file: Option<Vec<u8>>) -> anyhow::Re
                 "template encryption is enabled ([storage] encrypt_templates) but this machine has no TPM, so the daemon is refusing to start rather than write unprotected biometric data. Set encrypt_templates = false to accept plaintext storage",
             );
         }
-        let dek = match tpm::load_or_create_dek(std::path::Path::new(tpm::STATE_DIR)) {
+        let encrypted_templates_exist =
+            UserDatabase::new_unloaded(USERS_DIR, config.enrollment.max_templates as usize, None)?
+                .has_encrypted_templates()?;
+        let dek = match tpm::load_or_create_dek(
+            std::path::Path::new(tpm::STATE_DIR),
+            encrypted_templates_exist,
+        ) {
             Ok(dek) => dek,
             Err(e) => {
                 let message = format!(
@@ -340,7 +349,7 @@ async fn run(mut config: Config, mut config_file: Option<Vec<u8>>) -> anyhow::Re
     if !encrypt_templates && db.has_encrypted_templates()? {
         // Without the TPM the templates stay unreadable, but refusing to start would also
         // block the troubleshooting fix of turning encryption off when the TPM is gone.
-        match tpm::load_or_create_dek(std::path::Path::new(tpm::STATE_DIR))
+        match tpm::load_or_create_dek(std::path::Path::new(tpm::STATE_DIR), true)
             .and_then(|dek| db.decrypt_all_with(&crypto::EmbeddingCipher::new(&dek)))
         {
             Ok(n) => {
