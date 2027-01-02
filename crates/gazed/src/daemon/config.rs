@@ -37,6 +37,7 @@ impl TrackedFile {
     }
 
     fn save(&self, config: &Config) -> anyhow::Result<()> {
+        self.ensure_unchanged()?;
         config.save_to(&self.path)?;
         *self
             .contents
@@ -435,6 +436,14 @@ impl PreparedConfig {
     }
 }
 
+fn settings_error(error: anyhow::Error) -> fdo::Error {
+    error.downcast::<fdo::Error>().unwrap_or_else(|error| {
+        fdo::Error::Failed(format!(
+            "Failed to apply template storage settings: {error}"
+        ))
+    })
+}
+
 impl AuthDaemon {
     /// A size of zero by zero means automatic; `None` keeps the stored size.
     pub(super) async fn replace_config(
@@ -529,11 +538,7 @@ impl AuthDaemon {
                                 None => requested.save_to(CONFIG_PATH),
                             },
                         )
-                        .map_err(|e| {
-                            fdo::Error::Failed(format!(
-                                "Failed to apply template storage settings: {e}"
-                            ))
-                        })?;
+                        .map_err(settings_error)?;
                     if encryption_changed {
                         let format = if requested.storage.encrypt_templates {
                             crate::users::StoreFormat::Encrypted
@@ -664,6 +669,27 @@ mod tests {
         std::fs::write(path, edited).unwrap();
         let error = file.ensure_unchanged().unwrap_err().to_string();
         assert!(error.contains("restart gazed"), "{error}");
+    }
+
+    #[test]
+    fn a_hand_edit_made_while_a_change_is_prepared_survives_the_save() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("config.toml");
+        let path = path.to_str().unwrap();
+        Config::default().save_to(path).unwrap();
+        let settings =
+            ConfigState::new(Config::default()).tracking_file(path, std::fs::read(path).ok());
+        let file = settings.tracked_file().unwrap();
+        file.ensure_unchanged().unwrap();
+
+        let mut edited = std::fs::read_to_string(path).unwrap();
+        edited.push_str("\n# hand edit\n");
+        std::fs::write(path, &edited).unwrap();
+
+        let error = settings_error(file.save(&Config::default()).unwrap_err()).to_string();
+        assert!(error.contains("changed on disk"), "{error}");
+        assert!(!error.contains("template storage"), "{error}");
+        assert_eq!(std::fs::read_to_string(path).unwrap(), edited);
     }
 
     #[test]
