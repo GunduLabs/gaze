@@ -8,6 +8,8 @@ PAM_STATE=/etc/gaze/pam-arch.configured
 PAM_POLKIT_STATE=/etc/gaze/pam-arch.polkit-configured
 PAM_SUDO_OPTOUT=/etc/gaze/pam-sudo.optout
 PAM_OPTOUT=/etc/gaze/pam.optout
+PAM_FAILLOCK_KEPT=/etc/gaze/pam-arch.faillock-kept
+PAM_FAILLOCK_GATE='-auth       requisite     pam_faillock.so preauth'
 
 cpu_lacks_avx2() {
 	case "$(uname -m)" in
@@ -30,6 +32,11 @@ record_edited_pam_file() {
 	mkdir -p /etc/gaze
 	grep -qxF "$1" "$PAM_STATE" 2>/dev/null && return 0
 	printf '%s\n' "$1" >> "$PAM_STATE"
+}
+
+record_existing_faillock_gate() {
+	grep -qxF "$1" "$PAM_FAILLOCK_KEPT" 2>/dev/null && return 0
+	printf '%s\n' "$1" >> "$PAM_FAILLOCK_KEPT"
 }
 
 gaze_configured_pam_file() {
@@ -78,6 +85,8 @@ insert_pam_gaze() {
 	# a recognized password stack and after any leading faillock preauth gates.
 	# Requisite fails a locked-out account before face authentication; -auth
 	# tolerates a missing faillock module.
+	had_gate=0
+	grep -qxF -- "$PAM_FAILLOCK_GATE" "$pam_file" 2>/dev/null && had_gate=1
 	tmp=$(mktemp)
 	awk '
 		/^[[:space:]]*-?auth[[:space:]]/ && !done {
@@ -96,6 +105,7 @@ insert_pam_gaze() {
 
 	if grep -q "pam_gaze" "$pam_file" 2>/dev/null; then
 		record_edited_pam_file "$pam_file"
+		[ "$had_gate" -eq 0 ] || record_existing_faillock_gate "$pam_file"
 		return 0
 	fi
 
