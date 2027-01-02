@@ -325,6 +325,7 @@ pub unsafe fn scanned_in_this_pass(pamh: PamHandle) -> bool {
 }
 
 pub const DURESS_CLEAR_DATA_KEY: &CStr = c"gaze_duress_clear";
+const UNIX_VERDICT_DATA_KEY: &CStr = c"unix_setcred_return";
 const DURESS_CLEAR_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 
 pub fn setcred_follows_authentication(flags: c_int) -> bool {
@@ -337,12 +338,44 @@ pub(crate) unsafe fn existing_token_has_password(token: *const c_char) -> bool {
     !token.is_null() && unsafe { *token } != 0
 }
 
-// Fingerprint and other password-free modules leave no token, so only a typed password clears.
-// Linux-PAM hides PAM_AUTHTOK from the application, which rules out a pam_end cleanup check.
-unsafe fn password_was_entered(pamh: PamHandle) -> bool {
-    let mut token: *const c_void = ptr::null();
-    let rc = unsafe { pam_get_item(pamh, PAM_AUTHTOK, &mut token) };
-    rc == PAM_SUCCESS && unsafe { existing_token_has_password(token.cast()) }
+// Linux-PAM wipes PAM_AUTHTOK before setcred, so the verdict pam_unix keeps for its own setcred
+// is the only proof of a password login. A new verdict always has a new address.
+unsafe fn unix_verdict(pamh: PamHandle) -> *const c_int {
+    let mut data: *const c_void = ptr::null();
+    let rc = unsafe { pam_get_data(pamh, UNIX_VERDICT_DATA_KEY.as_ptr(), &mut data) };
+    if rc == PAM_SUCCESS {
+        data.cast()
+    } else {
+        ptr::null()
+    }
+}
+
+unsafe fn password_was_accepted(verdict: *const c_int, before_scan: usize) -> bool {
+    !verdict.is_null() && verdict as usize != before_scan && unsafe { *verdict } == PAM_SUCCESS
+}
+
+// zbus leaves a helper thread that outlives the call. Unless it blocks signals, it can take the
+// SIGCHLD that sudo blocks around its fork, and sudo then waits forever for its command.
+struct BlockedSignals {
+    previous: libc::sigset_t,
+}
+
+impl BlockedSignals {
+    fn install() -> Self {
+        unsafe {
+            let mut all: libc::sigset_t = std::mem::zeroed();
+            let mut previous: libc::sigset_t = std::mem::zeroed();
+            libc::sigfillset(&mut all);
+            libc::pthread_sigmask(libc::SIG_BLOCK, &all, &mut previous);
+            Self { previous }
+        }
+    }
+}
+
+impl Drop for BlockedSignals {
+    fn drop(&mut self) {
+        unsafe { libc::pthread_sigmask(libc::SIG_SETMASK, &self.previous, ptr::null_mut()) };
+    }
 }
 
 pub fn clear_duress_lockout(username: &str) {
@@ -351,6 +384,7 @@ pub fn clear_duress_lockout(username: &str) {
     if unsafe { libc::geteuid() } != 0 {
         return;
     }
+    let _blocked = BlockedSignals::install();
     let Ok(rt) = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -370,9 +404,18 @@ pub fn clear_duress_lockout(username: &str) {
     rt.shutdown_timeout(DURESS_CLEAR_TIMEOUT);
 }
 
-unsafe extern "C" fn free_duress_username(_pamh: PamHandle, data: *mut c_void, _status: c_int) {
+struct PendingDuressClear {
+    username: String,
+    unix_verdict_before: usize,
+}
+
+unsafe extern "C" fn free_pending_duress_clear(
+    _pamh: PamHandle,
+    data: *mut c_void,
+    _status: c_int,
+) {
     if !data.is_null() {
-        drop(unsafe { Box::from_raw(data as *mut String) });
+        drop(unsafe { Box::from_raw(data as *mut PendingDuressClear) });
     }
 }
 
@@ -384,13 +427,16 @@ pub unsafe fn track_duress_clear(pamh: PamHandle, face_result: c_int) {
     let Some(username) = (unsafe { get_username(pamh) }) else {
         return;
     };
-    let boxed = Box::into_raw(Box::new(username));
+    let boxed = Box::into_raw(Box::new(PendingDuressClear {
+        username,
+        unix_verdict_before: unsafe { unix_verdict(pamh) } as usize,
+    }));
     let rc = unsafe {
         pam_set_data(
             pamh,
             DURESS_CLEAR_DATA_KEY.as_ptr(),
             boxed as *mut c_void,
-            Some(free_duress_username),
+            Some(free_pending_duress_clear),
         )
     };
     if rc != PAM_SUCCESS {
@@ -408,10 +454,11 @@ pub unsafe fn clear_duress_after_credentials(pamh: PamHandle, flags: c_int) {
     {
         return;
     }
-    if !unsafe { password_was_entered(pamh) } {
+    let pending = unsafe { &*(data as *const PendingDuressClear) };
+    if !unsafe { password_was_accepted(unix_verdict(pamh), pending.unix_verdict_before) } {
         return;
     }
-    let username = unsafe { &*(data as *const String) }.clone();
+    let username = pending.username.clone();
     unsafe { pam_set_data(pamh, DURESS_CLEAR_DATA_KEY.as_ptr(), ptr::null_mut(), None) };
     clear_duress_lockout(&username);
 }
@@ -1748,6 +1795,42 @@ mod tests {
             auth_outcome(VerifyResult::VerifyMatch, Some(CaptureStatus::TooDark)),
             AuthOutcome::Match
         );
+    }
+
+    #[test]
+    fn threads_started_while_signals_are_blocked_never_take_the_hosts_sigchld() {
+        fn blocks_sigchld() -> bool {
+            unsafe {
+                let mut mask: libc::sigset_t = std::mem::zeroed();
+                libc::pthread_sigmask(libc::SIG_BLOCK, ptr::null(), &mut mask);
+                libc::sigismember(&mask, libc::SIGCHLD) == 1
+            }
+        }
+        let guard = BlockedSignals::install();
+        let (release, wait) = std::sync::mpsc::channel::<()>();
+        let helper = thread::spawn(move || {
+            let _ = wait.recv();
+            blocks_sigchld()
+        });
+        drop(guard);
+        assert!(!blocks_sigchld());
+        release.send(()).unwrap();
+        assert!(helper.join().unwrap());
+    }
+
+    #[test]
+    fn only_a_new_successful_password_verdict_clears_duress() {
+        let accepted = PAM_SUCCESS;
+        let rejected = PAM_AUTH_ERR;
+        unsafe {
+            assert!(password_was_accepted(&accepted, 0));
+            assert!(!password_was_accepted(&rejected, 0));
+            assert!(!password_was_accepted(ptr::null(), 0));
+            assert!(!password_was_accepted(
+                &accepted,
+                &accepted as *const c_int as usize
+            ));
+        }
     }
 
     #[test]
