@@ -124,7 +124,12 @@ sudo pam-config --update 2>/dev/null || true
 ```bash [Arch Linux]
 # Gaze adds two lines: pam_gaze.so and the faillock gate above it.
 gaze_lines='/pam_gaze/d; /^-auth       requisite     pam_faillock\.so preauth$/d'
-sudo sed -i "$gaze_lines" /etc/pam.d/sudo
+if grep -qxF /etc/pam.d/sudo /etc/gaze/pam-arch.faillock-kept 2>/dev/null; then
+  # The faillock gate was there before Gaze, so only the Gaze line goes.
+  sudo sed -i '/pam_gaze/d' /etc/pam.d/sudo
+else
+  sudo sed -i "$gaze_lines" /etc/pam.d/sudo
+fi
 if [ -f /etc/gaze/pam-arch.polkit-configured ]; then
   # Gaze created this file, so polkit goes back to its packaged one.
   sudo rm -f /etc/pam.d/polkit-1

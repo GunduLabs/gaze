@@ -164,6 +164,31 @@ touch "$root/etc/gaze/lock-disabled"
 expect 'KDE upgrade after disable' 'helper ran' "$(sh "$root/postinst-kde.sh")"
 echo 'PASS: a KDE upgrade does not claim disabled face unlock is on.'
 
+mkdir -p "$root/usr/share"
+relocate_scriptlet postinst-arch
+relocate_scriptlet prerm-arch
+sudo_pam="$root/etc/pam.d/sudo"
+gate='-auth       requisite     pam_faillock.so preauth'
+stock=$(printf '#%%PAM-1.0\nauth\t\tinclude\t\tsystem-auth\naccount\t\tinclude\t\tsystem-auth')
+gated=$(printf '#%%PAM-1.0\n%s\nauth\t\tinclude\t\tsystem-auth' "$gate")
+for original in "$stock" "$gated"; do
+    for optout in '' pam.optout; do
+        rm -rf "$root/etc/gaze" "$root/etc/pam.d/polkit-1"
+        mkdir -p "$root/etc/gaze"
+        [ -z "$optout" ] || touch "$root/etc/gaze/$optout"
+        echo "$original" >"$sudo_pam"
+        sh "$root/postinst-arch.sh" 2>/dev/null || fail 'the Arch install scriptlet fails'
+        if [ -z "$optout" ]; then
+            grep -q pam_gaze "$sudo_pam" || fail 'Arch install did not configure sudo'
+            expect 'one faillock gate' 1 "$(grep -cxF -- "$gate" "$sudo_pam")"
+        fi
+        sh "$root/prerm-arch.sh" 2>/dev/null || fail 'the Arch removal scriptlet fails'
+        expect "sudo after Arch removal ($optout)" "$original" "$(cat "$sudo_pam")"
+    done
+done
+rm -f "$sudo_pam" "$root/etc/pam.d/polkit-1"
+echo 'PASS: Arch removal keeps a faillock gate that was there before Gaze.'
+
 # installer_function <name>
 installer_function() {
     relocate "$repo/docs/public/install.sh" | sed -n "/^$1() {/,/^}/p"
