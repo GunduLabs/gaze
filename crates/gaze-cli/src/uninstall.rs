@@ -144,6 +144,10 @@ fn remove_unmanaged_install_artifacts_cmd() -> String {
 
 fn remove_arch_pam_configuration_cmd() -> String {
     [
+        "created_pam_file_is_unedited() {",
+        r#"rest=$(sed '/pam_gaze/d; /^-auth       requisite     pam_faillock\.so preauth$/d; /^#%PAM-1\.0$/d; /^[[:space:]]*$/d' "$1" | awk '{ $1 = $1; print }');"#,
+        r#"[ "$rest" = "$(printf '%s include system-auth\n' auth account password session)" ];"#,
+        "};",
         "for flag in /etc/gaze/pam-arch.configured /etc/gaze/pam-arch.dev-configured; do",
         r#"[ -f "$flag" ] || continue;"#,
         r#"while IFS= read -r f; do"#,
@@ -155,7 +159,9 @@ fn remove_arch_pam_configuration_cmd() -> String {
         "for flag in /etc/gaze/pam-arch.polkit-configured /etc/gaze/pam-arch.polkit-dev-configured; do",
         r#"[ -f "$flag" ] || continue;"#,
         r#"while IFS= read -r f; do"#,
-        r#"sudo rm -f "$f" || true;"#,
+        r#"[ -f "$f" ] || continue;"#,
+        r#"if created_pam_file_is_unedited "$f"; then sudo rm -f "$f" || true;"#,
+        r#"else sudo sed -i '/pam_gaze/d; /^-auth       requisite     pam_faillock\.so preauth$/d' "$f" || true; fi;"#,
         "done < \"$flag\";",
         r#"sudo rm -f "$flag" || true;"#,
         "done",
