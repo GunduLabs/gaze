@@ -365,7 +365,7 @@ fn populate_config_rows(cfg: &Config, rows: &ConfigRows, choices: CameraChoices<
         &rows.hybrid,
     );
 
-    let seed = cfg.security.custom_form();
+    let seed = cfg.security.custom_draft();
     rows.detector
         .set_selected(SecurityLevel::model_quality_index(&seed.detector));
     rows.recognizer
@@ -1255,7 +1255,7 @@ fn build_config_dialog(
             let hybrid_policy = SecurityLevel::hybrid_policy_from_index(hybrid_idx);
 
             if let Some(level) = SecurityLevel::preset_from_index(level_row.selected() as usize) {
-                cfg.security = level;
+                cfg.security.level = level.level;
             } else if level_row.selected() == SecurityLevel::CUSTOM_LEVEL_INDEX {
                 let det = SecurityLevel::model_quality_from_index(detector_row.selected() as usize);
                 let rec =

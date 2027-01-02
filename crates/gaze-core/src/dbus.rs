@@ -577,8 +577,15 @@ pub async fn gazed_unit_state_on(connection: &zbus::Connection) -> anyhow::Resul
 pub const VERIFY_CLIENT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
 pub const ENROLLMENT_CLIENT_DEADLINE: std::time::Duration = std::time::Duration::from_secs(240);
 
-pub fn verify_client_timeout(cameras: &CameraConfig) -> std::time::Duration {
-    VERIFY_CLIENT_TIMEOUT + cameras.fallback_budget()
+pub fn verify_client_timeout(config: &Config) -> std::time::Duration {
+    VERIFY_CLIENT_TIMEOUT + config.liveness.time_beyond_default() + config.cameras.fallback_budget()
+}
+
+pub async fn load_verify_client_timeout(proxy: &GazeProxy<'_>) -> std::time::Duration {
+    match proxy.verify_timeout_ms().await {
+        Ok(ms) => std::time::Duration::from_millis(ms.into()),
+        Err(_) => verify_client_timeout(&Config::load().unwrap_or_default()),
+    }
 }
 
 pub async fn connect_gaze() -> zbus::Result<GazeProxy<'static>> {

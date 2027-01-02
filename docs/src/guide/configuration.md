@@ -452,7 +452,8 @@ ir_frame_height = 340
   to negotiating the size, so a wrong value never leaves face authentication without a camera.
 - The override applies only to the IR camera. On Dell and Realtek modules that
   Gaze forces into 640x480 YUY2 mode, it replaces that 640x480.
-- In the GUI, turn on **IR Frame Size Override** under Hardware.
+- In the GUI, turn on **IR Frame Size Override** under Hardware. From a terminal, run
+  `gaze config set cameras.ir_frame_size 340x340`, or use `auto` to go back to negotiating.
 - The daemon must be at least as new as the GUI or CLI that sets the override.
   An older daemon rejects it and leaves the rest of the configuration unchanged.
 
@@ -940,7 +941,7 @@ How it works:
 - If an eye stays closed for `hold_ms`, Gaze rejects the attempt and locks face authentication for that user. While locked, face unlock reports itself as unavailable and falls straight through to the password prompt without touching the camera.
 - The lock is stored in `/var/lib/gaze/duress`, so a reboot or daemon restart does not clear it.
 - Deleting your last face does not clear it, so enrolling a new face does not get around it either.
-- It clears after a successful login with your password on a service that runs as root, has `pam_gaze.so` in its auth stack, and establishes credentials afterwards: the login greeters (`gdm-password`, SDDM, LightDM, greetd), `login`, `sudo` and `su`. A fingerprint or other password-free login does not clear it, and neither do polkit prompts, which never establish credentials. Lock screens that run as you (hyprlock, swaylock, the KDE lock screen) cannot clear it, because the daemon cannot tell that a password was used there; unlock with your password and then run `sudo -v`, or log in again. Network logins such as SSH or IMAP do not clear it. You can also clear it with `gaze duress --clear`, which requires fresh administrator authentication. `gaze clear-user` clears it as well, and asks for the same fresh authentication while the lock is set. Deleting the account also removes it.
+- It clears after a successful login with your password on a service that runs as root, has `pam_gaze.so` in its auth stack, and establishes credentials afterwards: the login greeters (`gdm-password`, SDDM, LightDM, greetd), `login`, `sudo` and `su`. A fingerprint or other password-free login does not clear it, and neither do polkit prompts, which never establish credentials. Lock screens that run as you (hyprlock, swaylock, the KDE lock screen) cannot clear it, because the daemon cannot tell that a password was used there; unlock with your password and then run `sudo -v`, or log in again. Network logins such as SSH or IMAP do not clear it, and neither does a password checked by a module other than `pam_unix`, such as `pam_sss` for a domain account. You can also clear it with `gaze duress --clear`, which requires fresh administrator authentication. `gaze clear-user` clears it as well, and asks for the same fresh authentication while the lock is set. Deleting the account also removes it.
 
 Settings:
 

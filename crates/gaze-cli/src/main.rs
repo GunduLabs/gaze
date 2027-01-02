@@ -710,6 +710,7 @@ async fn handle_test(
         None
     };
 
+    let client_timeout = gaze_core::dbus::load_verify_client_timeout(proxy).await;
     if let Err(e) = proxy.verify_start("any").await {
         drop(terminal);
         let _ = proxy.release().await;
@@ -723,8 +724,7 @@ async fn handle_test(
     let mut timed_out = false;
     let mut verify_result = None;
     let mut diagnostics = Vec::new();
-    let cameras = Config::load().unwrap_or_default().cameras;
-    let deadline = tokio::time::Instant::now() + gaze_core::dbus::verify_client_timeout(&cameras);
+    let deadline = tokio::time::Instant::now() + client_timeout;
 
     loop {
         if let Some(ref mut terminal) = terminal {

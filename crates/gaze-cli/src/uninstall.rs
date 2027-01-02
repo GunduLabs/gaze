@@ -144,6 +144,10 @@ fn remove_unmanaged_install_artifacts_cmd() -> String {
 
 fn remove_arch_pam_configuration_cmd() -> String {
     [
+        "created_pam_file_is_unedited() {",
+        r#"rest=$(sed '/pam_gaze/d; /^-auth       requisite     pam_faillock\.so preauth$/d; /^#%PAM-1\.0$/d; /^[[:space:]]*$/d' "$1" | awk '{ $1 = $1; print }');"#,
+        r#"[ "$rest" = "$(printf '%s include system-auth\n' auth account password session)" ];"#,
+        "};",
         "for flag in /etc/gaze/pam-arch.configured /etc/gaze/pam-arch.dev-configured; do",
         r#"[ -f "$flag" ] || continue;"#,
         r#"while IFS= read -r f; do"#,
@@ -155,7 +159,9 @@ fn remove_arch_pam_configuration_cmd() -> String {
         "for flag in /etc/gaze/pam-arch.polkit-configured /etc/gaze/pam-arch.polkit-dev-configured; do",
         r#"[ -f "$flag" ] || continue;"#,
         r#"while IFS= read -r f; do"#,
-        r#"sudo rm -f "$f" || true;"#,
+        r#"[ -f "$f" ] || continue;"#,
+        r#"if created_pam_file_is_unedited "$f"; then sudo rm -f "$f" || true;"#,
+        r#"else sudo sed -i '/pam_gaze/d; /^-auth       requisite     pam_faillock\.so preauth$/d' "$f" || true; fi;"#,
         "done < \"$flag\";",
         r#"sudo rm -f "$flag" || true;"#,
         "done",
@@ -229,6 +235,8 @@ fn remove_rpm_repo_and_key_cmd(repo_file: &str) -> String {
     )
 }
 
+const REMOVE_PACMAN_REPO_SED: &str = r"/^[[:space:]]*\[gaze\]/,/^[[:space:]]*\[/{/^[[:space:]]*\[gaze\]/d;/^[[:space:]]*\(\[\|#\|$\)/!d}";
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum PackageManager {
     Apt,
@@ -300,9 +308,10 @@ fn append_package_manager_uninstall_steps(
             plan.push(("Remove pacman packages", remove_pacman_packages_cmd()));
             plan.push((
                 "Remove old pacman repo entry",
-                "sudo sed -i '/^\\[gaze\\]/,/^$/d' /etc/pacman.conf && \\
-                  sudo rm -f /etc/pacman.d/gaze-mirrorlist"
-                    .into(),
+                format!(
+                    "sudo sed -i '{REMOVE_PACMAN_REPO_SED}' /etc/pacman.conf && \\
+                      sudo rm -f /etc/pacman.d/gaze-mirrorlist"
+                ),
             ));
         }
     }
@@ -917,6 +926,37 @@ mod tests {
                 .output()
                 .unwrap();
             assert_eq!(String::from_utf8_lossy(&output.stdout), expected);
+        }
+    }
+
+    #[test]
+    fn pacman_repo_removal_keeps_every_other_section() {
+        let gaze =
+            "[gaze]\nSigLevel = Optional TrustAll\nInclude = /etc/pacman.d/gaze-mirrorlist\n";
+        let core = "[core]\nInclude = /etc/pacman.d/mirrorlist\n";
+        let extra = "# more packages\n[extra]\nInclude = /etc/pacman.d/mirrorlist\n";
+        let split = gaze.replace("Include", "\nInclude");
+        for (before, after) in [
+            (format!("{core}\n{gaze}"), format!("{core}\n")),
+            (format!("{core}{gaze}{extra}"), format!("{core}{extra}")),
+            (format!("{gaze}{core}{extra}"), format!("{core}{extra}")),
+            (
+                format!("{core}{gaze} \n{extra}"),
+                format!("{core} \n{extra}"),
+            ),
+            (format!("{split}{core}"), format!("\n{core}")),
+            (format!("{core}{extra}"), format!("{core}{extra}")),
+        ] {
+            let temp = tempfile::tempdir().unwrap();
+            let conf = temp.path().join("pacman.conf");
+            std::fs::write(&conf, &before).unwrap();
+            let status = std::process::Command::new("sed")
+                .args(["-i", REMOVE_PACMAN_REPO_SED])
+                .arg(&conf)
+                .status()
+                .unwrap();
+            assert!(status.success());
+            assert_eq!(std::fs::read_to_string(&conf).unwrap(), after, "{before}");
         }
     }
 
