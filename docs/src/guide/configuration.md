@@ -452,7 +452,8 @@ ir_frame_height = 340
   to negotiating the size, so a wrong value never leaves face authentication without a camera.
 - The override applies only to the IR camera. On Dell and Realtek modules that
   Gaze forces into 640x480 YUY2 mode, it replaces that 640x480.
-- In the GUI, turn on **IR Frame Size Override** under Hardware.
+- In the GUI, turn on **IR Frame Size Override** under Hardware. From a terminal, run
+  `gaze config set cameras.ir_frame_size 340x340`, or use `auto` to go back to negotiating.
 - The daemon must be at least as new as the GUI or CLI that sets the override.
   An older daemon rejects it and leaves the rest of the configuration unchanged.
 
