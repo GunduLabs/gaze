@@ -14,7 +14,7 @@
     },
   },
   "overrides": {
-    "katex": "0.19.4",
+    "katex": "0.19.5",
   },
   "packages": {
     "@babel/helper-string-parser": ["@babel/helper-string-parser@7.29.20", "", {}, "sha512-sPRQqeKNPZPktD7DhGmytVyH0Ay2SSAMww5db18ElaHSYjeQAJU6sDteBQSNRK9lJyOMPReVD5AzsFDAE2vhew=="],
