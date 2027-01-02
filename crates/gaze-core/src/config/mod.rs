@@ -1282,6 +1282,29 @@ fn persist_file_atomically<'a>(path: &'a Path, contents: &str) -> std::io::Resul
     Ok(parent)
 }
 
+fn is_file_only(section: &str, key: &str) -> bool {
+    FILE_ONLY_CONFIG_KEYS.contains(&key) || FILE_ONLY_CONFIG_SECTIONS.contains(&section)
+}
+
+fn setting_values(config: &Config) -> anyhow::Result<std::collections::BTreeMap<String, String>> {
+    let doc = toml_edit::ser::to_document(config)?;
+    let mut values = std::collections::BTreeMap::new();
+    for (section, item) in doc.iter() {
+        let Some(table) = item.as_table_like() else {
+            continue;
+        };
+        for (leaf, item) in table.iter() {
+            let key = format!("{section}.{leaf}");
+            if let Some(value) = item.as_value()
+                && !is_file_only(section, &key)
+            {
+                values.insert(key, value.to_string().trim().to_string());
+            }
+        }
+    }
+    Ok(values)
+}
+
 impl Config {
     pub fn load() -> anyhow::Result<Self> {
         Self::load_from(CONFIG_PATH)
@@ -1341,7 +1364,7 @@ impl Config {
         let (section, leaf) = key
             .rsplit_once('.')
             .ok_or_else(|| anyhow::anyhow!("use section.setting, for example `security.level`"))?;
-        if FILE_ONLY_CONFIG_KEYS.contains(&key) || FILE_ONLY_CONFIG_SECTIONS.contains(&section) {
+        if is_file_only(section, key) {
             anyhow::bail!("`{key}` can only be set in {CONFIG_PATH}; edit it and restart gazed");
         }
         let mut doc = toml_edit::ser::to_document(self)?;
@@ -1401,6 +1424,46 @@ impl Config {
         config.duress.validate()?;
         config.auth.validate()?;
         Ok(config)
+    }
+
+    pub fn changes_since(&self, base: &Config) -> anyhow::Result<Vec<(String, String)>> {
+        let (before, after) = (setting_values(base)?, setting_values(self)?);
+        let keys: std::collections::BTreeSet<&String> = before.keys().chain(after.keys()).collect();
+        Ok(keys
+            .into_iter()
+            .filter(|key| before.get(*key) != after.get(*key))
+            .map(|key| (key.clone(), after.get(key).cloned().unwrap_or_default()))
+            .collect())
+    }
+
+    pub fn with_changes(&self, changes: &[(String, String)]) -> anyhow::Result<Config> {
+        let mut doc = toml_edit::ser::to_document(self)?;
+        for (key, raw) in changes {
+            let unknown = || anyhow::anyhow!("unknown setting `{key}`");
+            let (section, leaf) = key.split_once('.').ok_or_else(unknown)?;
+            if is_file_only(section, key) {
+                anyhow::bail!(
+                    "`{key}` can only be set in {CONFIG_PATH}; edit it and restart gazed"
+                );
+            }
+            let table = doc
+                .get_mut(section)
+                .and_then(|item| item.as_table_like_mut())
+                .ok_or_else(unknown)?;
+            let optional = OPTIONAL_CONFIG_KEYS.contains(&(section, leaf));
+            if !optional && !table.contains_key(leaf) {
+                return Err(unknown());
+            }
+            if raw.is_empty() && optional {
+                table.remove(leaf);
+                continue;
+            }
+            let value: toml_edit::Value = raw
+                .parse()
+                .map_err(|e| anyhow::anyhow!("invalid value for `{key}`: {e}"))?;
+            table.insert(leaf, toml_edit::value(value));
+        }
+        toml_edit::de::from_document(doc).map_err(|e| anyhow::anyhow!("invalid settings: {e}"))
     }
 
     pub fn migrate_file(path: &str) {
@@ -2047,6 +2110,55 @@ mod tests {
                 DEFAULT_LIVENESS_MAX_SECONDS,
                 "{stale} must fall back to the default rather than gate auth"
             );
+        }
+    }
+
+    #[test]
+    fn two_clients_changing_different_settings_both_survive() {
+        let base = Config::default();
+        let mut gui = base.clone();
+        gui.auth.abort_if_lid_closed = !base.auth.abort_if_lid_closed;
+        gui.cameras.rgb = CameraSources::Ordered(vec!["usb:1:2".into(), "primary".into()]);
+        gui.cameras.set_ir_frame_size(Some((340, 340)));
+        let cli = base.with_key("enrollment.max_templates", "7").unwrap();
+
+        let after_cli = base
+            .with_changes(&cli.changes_since(&base).unwrap())
+            .unwrap();
+        let both = after_cli
+            .with_changes(&gui.changes_since(&base).unwrap())
+            .unwrap();
+        assert_eq!(both.enrollment.max_templates, 7);
+        assert_eq!(both.auth.abort_if_lid_closed, gui.auth.abort_if_lid_closed);
+        assert_eq!(both.cameras.rgb, gui.cameras.rgb);
+        assert_eq!(both.cameras.ir_frame_size(), Some((340, 340)));
+
+        let automatic = both
+            .with_changes(&base.changes_since(&gui).unwrap())
+            .unwrap();
+        assert_eq!(automatic.cameras.ir_frame_size(), None);
+        assert_eq!(automatic.enrollment.max_templates, 7);
+        assert!(base.changes_since(&base).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_partial_update_cannot_touch_file_only_or_unknown_settings() {
+        let base = Config::default();
+        let mut edited = base.clone();
+        edited.duress.enabled = true;
+        edited.auth.require_attention = !base.auth.require_attention;
+        assert!(edited.changes_since(&base).unwrap().is_empty());
+        for (key, value) in [
+            ("duress.enabled", "true"),
+            ("auth.require_attention", "true"),
+            ("auth.typo", "true"),
+            ("version", "2"),
+            ("liveness.enabled", ""),
+            ("liveness.enabled", "maybe"),
+            ("liveness.enabled", "3"),
+        ] {
+            let change = [(key.to_string(), value.to_string())];
+            assert!(base.with_changes(&change).is_err(), "{key} = {value:?}");
         }
     }
 
