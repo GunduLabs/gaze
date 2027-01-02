@@ -151,6 +151,13 @@ fn remember_parallel_capture_failure(key: &str) {
     }
 }
 
+fn forget_parallel_capture_failure(key: &str) {
+    PARALLEL_CAPTURE_FAILED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .retain(|failed| failed != key);
+}
+
 pub(super) fn retries_serially(
     serial_capture: bool,
     run_rgb: bool,
@@ -1619,6 +1626,9 @@ impl AuthDaemon {
                                 let _ = Self::verify_status(&ctxt, VerifyResult::VerifyNoMatch, Vec::new(), rgb_status, ir_status).await;
                                 break;
                             };
+                            if serial_capture && matches!(msg, VerifyMsg::Unavailable(..)) {
+                                forget_parallel_capture_failure(&parallel_key);
+                            }
                             match msg {
                                 VerifyMsg::PhaseStarted(spectrum) => {
                                     if frame_budget.phase_started(spectrum, serial_capture) {
@@ -2311,6 +2321,17 @@ mod tests {
         remember_parallel_capture_failure(key);
         assert!(parallel_capture_failed(key));
         assert!(!parallel_capture_failed("other-pair|/dev/video9"));
+    }
+
+    #[test]
+    fn a_pair_captures_in_parallel_again_once_its_failure_is_forgotten() {
+        let key = "busy-pair|/dev/video9";
+        let other = "broken-pair|/dev/video9";
+        remember_parallel_capture_failure(key);
+        remember_parallel_capture_failure(other);
+        forget_parallel_capture_failure(key);
+        assert!(!parallel_capture_failed(key));
+        assert!(parallel_capture_failed(other));
     }
 
     #[test]
