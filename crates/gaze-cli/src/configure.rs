@@ -10,7 +10,7 @@ use gaze_core::config::{
     MIN_ENROLLMENT_FACE_SIZE_RATIO, MIN_LIVENESS_MAX_SECONDS, MIN_LIVENESS_THRESHOLD,
     MIN_SECURITY_THRESHOLD, MODEL_QUALITY_OPTIONS, START_DELAY_SCOPE_LABELS, SecurityLevel,
 };
-use gaze_core::dbus::{GazeProxy, apply_config_to_daemon, apply_config_with_keyring_to_daemon};
+use gaze_core::dbus::{GazeProxy, apply_config_changes_to_daemon};
 use gaze_vision::camera::CameraChoice;
 
 use crate::output::PlainOutput;
@@ -287,11 +287,13 @@ pub async fn run_config_wizard(
                     crate::tui::Tone::Info,
                     false,
                     async {
-                        if keyring_supported.gnome || keyring_supported.kwallet {
-                            apply_config_with_keyring_to_daemon(proxy, &config).await
-                        } else {
-                            apply_config_to_daemon(proxy, &config).await
-                        }
+                        apply_config_changes_to_daemon(
+                            proxy,
+                            &original,
+                            &config,
+                            keyring_supported.gnome || keyring_supported.kwallet,
+                        )
+                        .await
                     },
                 )
                 .await?;
