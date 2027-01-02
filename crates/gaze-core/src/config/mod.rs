@@ -428,6 +428,12 @@ impl LivenessConfig {
         }
     }
 
+    pub fn time_beyond_default(&self) -> std::time::Duration {
+        std::time::Duration::from_secs_f64(
+            (self.effective_max_seconds() - DEFAULT_LIVENESS_MAX_SECONDS).max(0.0),
+        )
+    }
+
     pub fn effective_max_frames(&self, fps: f64) -> u32 {
         let frames = (self.effective_max_seconds() * sanitized_fps(fps)).round() as u32;
         frames.max(MIN_LIVENESS_FRAMES)
@@ -2047,6 +2053,17 @@ mod tests {
                 DEFAULT_LIVENESS_MAX_SECONDS,
                 "{stale} must fall back to the default rather than gate auth"
             );
+        }
+    }
+
+    #[test]
+    fn only_a_longer_scan_than_the_default_extends_client_deadlines() {
+        for (max_seconds, extra) in [(0.5, 0.0), (2.0, 0.0), (30.0, 28.0), (-1.0, 0.0)] {
+            let liveness = LivenessConfig {
+                max_seconds,
+                ..LivenessConfig::default()
+            };
+            assert_eq!(liveness.time_beyond_default().as_secs_f64(), extra);
         }
     }
 

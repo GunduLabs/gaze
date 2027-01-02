@@ -355,7 +355,12 @@ unsafe fn do_authenticate_sequential(pamh: PamHandle, flags: c_int, options: Pam
         let prompt_line =
             unsafe { announce_prompt(pamh, service.as_deref(), silent, prompt, is_internal) };
 
-        let budget = camera_auth_timeout(&config.auth, &config.cameras, service.as_deref());
+        let budget = camera_auth_timeout(
+            &config.auth,
+            &config.liveness,
+            &config.cameras,
+            service.as_deref(),
+        );
 
         let require_keyring = keyring_backend(service.as_deref(), &config).is_some();
         let verdict = verify_within(
@@ -914,7 +919,7 @@ unsafe fn do_authenticate_simultaneous(
             &proxy,
             &username,
             service.as_deref(),
-            camera_auth_timeout(&auth, &config.cameras, service.as_deref()),
+            camera_auth_timeout(&auth, &config.liveness, &config.cameras, service.as_deref()),
             require_keyring,
         ));
         if let Some(handoff) = sequential_handoff(&verdict) {
@@ -949,7 +954,7 @@ unsafe fn do_authenticate_simultaneous(
         &proxy,
         &username,
         service.as_deref(),
-        camera_auth_timeout(&auth, &config.cameras, service.as_deref()),
+        camera_auth_timeout(&auth, &config.liveness, &config.cameras, service.as_deref()),
         require_keyring,
     );
     let password_fut = notify.notified();
