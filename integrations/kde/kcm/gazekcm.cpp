@@ -255,11 +255,17 @@ bool GazeKcm::busy() const
     return m_enrollState == QLatin1String("running") || m_testState == QLatin1String("running");
 }
 
-void GazeKcm::claimAnd(const QString &method, const QVariantList &args, std::function<void(const QString &)> failed, std::function<void()> started)
+void GazeKcm::claimAnd(const QString &method, const QVariantList &args, std::function<bool()> active, std::function<void(const QString &)> failed, std::function<void()> started)
 {
-    call(QStringLiteral("Claim"), {m_user}, [this, method, args, failed, started](const QDBusMessage &claim) {
+    call(QStringLiteral("Claim"), {m_user}, [this, method, args, active, failed, started](const QDBusMessage &claim) {
         if (claim.type() == QDBusMessage::ErrorMessage) {
             failed(GazeBus::errorText(claim));
+            return;
+        }
+        if (!active()) {
+            if (!busy()) {
+                release();
+            }
             return;
         }
         call(method, args, [failed, started](const QDBusMessage &start) {
@@ -323,7 +329,7 @@ void GazeKcm::startEnroll(const QString &name)
             finishEnroll(QStringLiteral("failed"), GazeBus::errorText(reply));
             return;
         }
-        claimAnd(QStringLiteral("EnrollStart"), {name}, [this, active](const QString &error) {
+        claimAnd(QStringLiteral("EnrollStart"), {name}, active, [this, active](const QString &error) {
             if (active()) {
                 finishEnroll(QStringLiteral("failed"), error);
             }
@@ -421,6 +427,9 @@ void GazeKcm::startTest()
 {
     claimAnd(
         QStringLiteral("VerifyStart"), {QStringLiteral("any")},
+        [this] {
+            return m_testState == QLatin1String("running");
+        },
         [this](const QString &error) {
             if (m_testState != QLatin1String("running")) {
                 return;
