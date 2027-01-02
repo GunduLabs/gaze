@@ -528,7 +528,7 @@ them untouched; restart with `sudo systemctl restart gazed` after editing.
 
 By default (`parallel_capture = "auto"`), verification captures RGB and IR at the same time when they are separate hardware functions, and one at a time (RGB, then IR) when they share one. Capturing sequentially lets single-function webcams that cannot stream their RGB and IR sensors at once (for example the Logitech BRIO 4K, `046d:085e`) still use hybrid authentication, at the cost of latency: the two capture phases add up.
 
-If a parallel attempt loses a camera stream anyway, gazed retries that attempt one camera at a time and keeps that camera pair serial until it restarts. To always capture serially:
+If a parallel attempt loses a camera stream anyway, gazed retries that attempt one camera at a time and keeps that camera pair serial until it restarts. If a camera also fails on its own, for example because a video call is using it, gazed goes back to parallel capture on the next attempt. To always capture serially:
 
 ```toml
 [cameras]
